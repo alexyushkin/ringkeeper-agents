@@ -1,0 +1,166 @@
+// Every address the home answers, in plain web Requests and Responses, so tests run it without Cloudflare.
+import type { Core } from "./core.ts";
+import { APP_CSS, APP_JS, homePage, noPasswordPage, signInPage } from "./page.ts";
+import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
+import { Problem } from "./shared/check.ts";
+import type { FinishJob, GiveBack, SaveItem } from "./shared/types.ts";
+
+/** What the app may ask of the home's logic. */
+export type CallName =
+  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "ask" | "stop"
+  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage";
+
+/** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
+export interface Home {
+  call<K extends CallName>(name: K, ...args: Parameters<Core[K]>): Promise<{ value: ReturnType<Core[K]> } | { problem: string }>;
+  /** Opens the live connection: "page", or "helper:<id>". */
+  live(request: Request, who: string): Promise<Response>;
+}
+
+export interface Settings {
+  password: string;
+  now: () => number;
+}
+
+export const KEY_PREFIX = "rah_";
+export const MIN_PASSWORD = 10;
+const MAX_BODY = 1_000_000;
+// No 0, O, 1, I or L: they look alike when typed from a phone.
+const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+const SAFE = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json" } });
+const page = (body: string, status = 200, extra: Record<string, string> = {}) =>
+  new Response(body, { status, headers: { ...SAFE, "Content-Type": "text/html; charset=utf-8", ...extra } });
+const asset = (body: string, type: string) => new Response(body, { headers: { ...SAFE, "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-cache" } });
+const goHome = (cookie: string) => new Response(null, { status: 303, headers: { ...SAFE, Location: "/", "Set-Cookie": cookie } });
+const problem = (message: string, status = 400) => json({ problem: message }, status);
+
+class Refused extends Error {
+  readonly response: Response;
+  constructor(response: Response) {
+    super("refused");
+    this.response = response;
+  }
+}
+
+export function pairingCode(): string {
+  let code = "";
+  while (code.length < 8) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && code.length < 8) code += LETTERS[b % LETTERS.length];
+  return code;
+}
+
+/** As typed: any case, with or without the dash. */
+const cleanCode = (typed: unknown) => String(typed ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+
+async function body(request: Request): Promise<Record<string, unknown>> {
+  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY) throw new Refused(problem("That's too big to save.", 413));
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new Refused(problem("That's too big to save.", 413));
+  try {
+    const v: unknown = JSON.parse(text);
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {
+    // Answered below.
+  }
+  throw new Refused(problem("That request isn't readable."));
+}
+
+export async function handle(request: Request, settings: Settings, home: Home): Promise<Response> {
+  try {
+    return await route(request, settings, home);
+  } catch (e) {
+    if (e instanceof Refused) return e.response;
+    if (e instanceof Problem) return problem(e.message);
+    // The details go to the log only, without what was sent.
+    console.error("The home had a problem:", e instanceof Error ? e.message.slice(0, 300) : "unknown");
+    return problem("The home had a problem. Nothing was changed. Try again in a minute.", 500);
+  }
+}
+
+async function route(request: Request, settings: Settings, home: Home): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  const at = `${request.method} ${pathname}`;
+  const call = async <K extends CallName>(name: K, ...args: Parameters<Core[K]>): Promise<ReturnType<Core[K]>> => {
+    const r = await home.call(name, ...args);
+    if ("problem" in r) throw new Problem(r.problem);
+    return r.value;
+  };
+
+  if (at === "GET /app.js") return asset(APP_JS, "text/javascript");
+  if (at === "GET /app.css") return asset(APP_CSS, "text/css");
+  if (pathname.startsWith("/helper/")) return helperRoute(request, at, home, call);
+
+  if (settings.password.length < MIN_PASSWORD) return page(noPasswordPage(), 503);
+  if (at === "POST /sign-in") {
+    if (!sameOrigin(request)) return problem("That didn't come from this page.", 403);
+    if (!(await call("mayTryPassword"))) return page(signInPage("Too many wrong passwords. Wait 10 minutes, then try again."), 429);
+    const typed = String(new URLSearchParams((await request.text()).slice(0, 2_000)).get("password") ?? "");
+    if (await samePassword(typed, settings.password)) return goHome(setCookie(await makeSession(settings.password, settings.now())));
+    await call("passwordWrong");
+    return page(signInPage("That password isn't right. Try again."), 403);
+  }
+
+  const signedIn = await validSession(cookieValue(request), settings.password, settings.now());
+  if (at === "GET /") return page(signedIn ? homePage() : signInPage());
+  if (!pathname.startsWith("/api/")) return page("Not found", 404);
+  if (!signedIn) return problem("You're signed out. Reload the page and sign in.", 401);
+  if (at === "GET /api/live") return sameOrigin(request) ? home.live(request, "page") : problem("That didn't come from this page.", 403);
+  if (request.method !== "GET" && !sameOrigin(request)) return problem("That didn't come from this page.", 403);
+
+  if (at === "GET /api/overview") return json(await call("overview"));
+  if (at === "POST /api/runs") {
+    const b = await body(request);
+    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? "")));
+  }
+  if (at === "POST /api/pairing") {
+    const code = pairingCode();
+    const { until } = await call("addPairing", await sha256(code));
+    return json({ code: `${code.slice(0, 4)}-${code.slice(4)}`, until });
+  }
+  if (at === "POST /api/sign-out") return new Response("{}", { headers: { ...SAFE, "Content-Type": "application/json", "Set-Cookie": clearCookie() } });
+  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove))?$/.exec(pathname);
+  if (one) {
+    const id = Number(one[2]);
+    if (one[1] === "runs" && !one[3] && request.method === "GET") {
+      const run = await call("runPage", id);
+      return run ? json(run) : problem("That work isn't here any more.", 404);
+    }
+    if (one[1] === "runs" && one[3] === "stop" && request.method === "POST") return json({ stopped: await call("stop", id) });
+    if (one[1] === "helpers" && one[3] === "remove" && request.method === "POST") return json({ removed: await call("removeHelper", id) });
+  }
+  return problem("Not found.", 404);
+}
+
+async function helperRoute(
+  request: Request, at: string, home: Home,
+  call: <K extends CallName>(name: K, ...args: Parameters<Core[K]>) => Promise<ReturnType<Core[K]>>,
+): Promise<Response> {
+  if (at === "POST /helper/pair") {
+    const b = await body(request);
+    const ais = Array.isArray(b.ais) ? b.ais.filter((a): a is string => typeof a === "string") : [];
+    const key = KEY_PREFIX + randomHex(32);
+    const paired = await call("pair", await sha256(cleanCode(b.code)), await sha256(key), String(b.name ?? ""), ais);
+    if (!paired) return problem("That code is wrong, already used or too old. Make a new one in the home, under Computers.", 403);
+    return json({ ...paired, key });
+  }
+  const key = /^Bearer (rah_[0-9a-f]{64})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const helper = key ? await call("helperByKey", await sha256(key)) : null;
+  if (helper === null) return json({ problem: "This computer was removed from the home. Add it again to use it.", removed: true }, 401);
+  if (at === "GET /helper/live") return home.live(request, `helper:${helper}`);
+  // Shapes are checked by the logic itself, so an odd value is refused there in plain words.
+  if (at === "POST /helper/next") return json(await call("next", helper));
+  const sent = request.method === "POST" ? await body(request) : {};
+  if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
+  if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
+  if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));
+  if (at === "POST /helper/alive") return json(await call("alive", helper, Number(sent.job), Number(sent.handover)));
+  return problem("Not found.", 404);
+}

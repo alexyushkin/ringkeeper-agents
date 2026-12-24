@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import { handle, pairingCode } from "../src/app.ts";
+import type { Home } from "../src/app.ts";
+import * as page from "../src/page.ts";
+import { PASSWORD, plainHome } from "./local-home.ts";
+import { testHome } from "./memory.ts";
+import type { TestHome } from "./memory.ts";
+
+const URL_ = "https://home.example.test";
+let t: TestHome;
+let home: Home;
+let password = PASSWORD;
+beforeEach(() => {
+  t = testHome();
+  home = plainHome(t);
+  password = PASSWORD;
+});
+
+const send = (method: string, path: string, opts: { body?: unknown; headers?: Record<string, string>; from?: string | null } = {}) =>
+  handle(
+    new Request(URL_ + path, {
+      method,
+      headers: { ...(opts.from === null ? {} : { "Sec-Fetch-Site": opts.from ?? "same-origin" }), ...opts.headers },
+      body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
+    }),
+    { password, now: () => t.clock.now }, home,
+  );
+
+const signIn = async () => {
+  const r = await send("POST", "/sign-in", { body: `password=${PASSWORD}` });
+  assert.equal(r.status, 303);
+  return { Cookie: r.headers.get("Set-Cookie")!.split(";")[0] };
+};
+const addHelper = async (me: Record<string, string>, name = "Laptop A") => {
+  const { code } = (await (await send("POST", "/api/pairing", { headers: me, body: {} })).json()) as { code: string };
+  const r = await send("POST", "/helper/pair", { from: null, body: { code: code.toLowerCase(), name, ais: ["ai-one"] } });
+  assert.equal(r.status, 200);
+  const got = (await r.json()) as { id: number; key: string };
+  return { ...got, code, auth: { Authorization: `Bearer ${got.key}` } };
+};
+
+describe("signing in", () => {
+  test("nothing is shown or changed without the password", async () => {
+    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["GET", "/api/live"]]) {
+      assert.equal((await send(m, p, m === "POST" ? { body: {} } : {})).status, 401, p);
+    }
+    assert.match(await (await send("GET", "/")).text(), /Your home's password/);
+    assert.equal((await send("POST", "/sign-in", { body: "password=wrong" })).status, 403);
+    const me = await signIn();
+    assert.equal((await send("GET", "/api/overview", { headers: me })).status, 200);
+  });
+
+  test("a forged, old or other-password session is refused", async () => {
+    const me = await signIn();
+    const forged = me.Cookie.replace(/=\d+/, "=99999999999999");
+    assert.equal((await send("GET", "/api/overview", { headers: { Cookie: forged } })).status, 401);
+    t.clock.now += 31 * 86_400_000;
+    assert.equal((await send("GET", "/api/overview", { headers: me })).status, 401);
+    t.clock.now -= 31 * 86_400_000;
+    password = "another-made-up-password";
+    assert.equal((await send("GET", "/api/overview", { headers: me })).status, 401);
+  });
+
+  test("a home without a proper password stays closed", async () => {
+    password = "short";
+    assert.equal((await send("GET", "/")).status, 503);
+    assert.equal((await send("POST", "/sign-in", { body: "password=short" })).status, 503);
+  });
+
+  test("another website can't make changes", async () => {
+    const me = await signIn();
+    for (const from of ["cross-site", "same-site", null]) {
+      assert.equal((await send("POST", "/api/runs", { headers: me, from, body: { team: 1, request: "x", once: "12345678" } })).status, 403);
+    }
+    assert.equal((await send("GET", "/api/live", { headers: me, from: "cross-site" })).status, 403);
+  });
+
+  test("guessing the password is stopped", async () => {
+    for (let i = 0; i < 10; i++) await send("POST", "/sign-in", { body: "password=wrong" });
+    const r = await send("POST", "/sign-in", { body: `password=${PASSWORD}` });
+    assert.equal(r.status, 429);
+    assert.match(await r.text(), /Wait 10 minutes/);
+  });
+});
+
+describe("helpers", () => {
+  test("a code pairs one computer once, and only a hash of its key is kept", async () => {
+    const h = await addHelper(await signIn());
+    assert.match(h.key, /^rah_[0-9a-f]{64}$/);
+    const again = await send("POST", "/helper/pair", { from: null, body: { code: h.code, name: "Thief", ais: ["ai-one"] } });
+    assert.equal(again.status, 403);
+    assert.match(await again.text(), /wrong, already used or too old/);
+    const stored = JSON.stringify(t.sql("SELECT * FROM helpers"));
+    assert.ok(!stored.includes(h.key) && !stored.includes(h.code.replace("-", "")));
+  });
+
+  test("a helper's key opens nothing but helper calls, and a session opens no helper calls", async () => {
+    const me = await signIn();
+    const h = await addHelper(me);
+    assert.equal((await send("POST", "/helper/next", { from: null, headers: h.auth, body: {} })).status, 200);
+    assert.equal((await send("GET", "/api/overview", { headers: h.auth })).status, 401);
+    assert.equal((await send("POST", "/helper/next", { headers: me, body: {} })).status, 401);
+    assert.equal((await send("POST", "/helper/next", { headers: { Authorization: `Bearer rah_${"0".repeat(64)}` }, body: {} })).status, 401);
+  });
+
+  test("a removed helper is told so on its next call", async () => {
+    const me = await signIn();
+    const h = await addHelper(me);
+    await send("POST", `/api/helpers/${h.id}/remove`, { headers: me, body: {} });
+    const r = await send("POST", "/helper/next", { from: null, headers: h.auth, body: {} });
+    assert.equal(r.status, 401);
+    assert.equal(((await r.json()) as { removed: boolean }).removed, true);
+  });
+
+  test("broken or huge requests get a plain answer and change nothing", async () => {
+    const h = await addHelper(await signIn());
+    for (const body of ["not json", "[]", "null"]) assert.equal((await send("POST", "/helper/save", { from: null, headers: h.auth, body })).status, 400);
+    assert.equal((await send("POST", "/helper/save", { from: null, headers: h.auth, body: "x".repeat(1_000_001) })).status, 413);
+    for (const path of ["save", "finish", "give-back", "alive"]) {
+      for (const body of [{}, { job: "1", handover: null, n: {}, item: 4 }, { job: 1e99, handover: -1 }]) {
+        const r = await send("POST", `/helper/${path}`, { from: null, headers: h.auth, body });
+        assert.equal(r.status, 200, `${path} ${JSON.stringify(body)}`);
+        assert.match(((await r.json()) as { status: string }).status, /^(moved|rejected)$/);
+      }
+    }
+  });
+});
+
+describe("the page", () => {
+  test("its script is valid and shows text only as text", () => {
+    assert.doesNotThrow(() => new Function(page.APP_JS));
+    assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(page.APP_JS));
+  });
+
+  test("uses plain words", () => {
+    const all = [page.APP_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "");
+    assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all));
+  });
+
+  test("may only load and call the home itself", async () => {
+    const r = await send("GET", "/");
+    assert.match(r.headers.get("Content-Security-Policy")!, /default-src 'none'; script-src 'self'/);
+  });
+
+  test("pairing codes have no look-alike letters", () => {
+    for (let i = 0; i < 200; i++) assert.match(pairingCode(), /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
+  });
+});

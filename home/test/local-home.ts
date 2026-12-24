@@ -1,0 +1,60 @@
+// The whole home without Cloudflare: the same routes and logic, over Node's own web server.
+// There are no live connections here, so helpers fall back to asking.
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { handle } from "../src/app.ts";
+import type { Home } from "../src/app.ts";
+import { Problem } from "../src/shared/check.ts";
+import { testHome } from "./memory.ts";
+import type { TestHome } from "./memory.ts";
+
+export const PASSWORD = "a-made-up-password";
+
+export function plainHome(t: TestHome): Home {
+  return {
+    async call(name, ...args) {
+      try {
+        return { value: (t.core[name] as (...a: unknown[]) => never).apply(t.core, args) };
+      } catch (e) {
+        if (e instanceof Problem) return { problem: e.message };
+        throw e;
+      }
+    },
+    async live() {
+      return new Response("No live connections here.", { status: 426 });
+    },
+  };
+}
+
+export async function startLocalHome(hold?: number) {
+  const t = testHome(hold);
+  // Real time, from the test clock's start, plus whatever a test adds.
+  const began = Date.now() - t.clock.now;
+  Object.defineProperty(t.clock, "now", { get: () => Date.now() - began + shift.ms, set: () => {} });
+  const shift = { ms: 0 };
+  const home = plainHome(t);
+  /** Set by a test to answer as if the internet were down. */
+  const net = { down: false, seen: [] as string[], drop: null as null | ((path: string) => boolean) };
+  const server = createServer((req, res) => {
+    const parts: Buffer[] = [];
+    req.on("data", (b: Buffer) => parts.push(b));
+    req.on("end", async () => {
+      if (net.down) return req.socket.destroy();
+      const body = Buffer.concat(parts);
+      const r = await handle(
+        new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: body.length ? body : undefined }),
+        { password: PASSWORD, now: () => t.clock.now }, home,
+      );
+      net.seen.push(`${req.method} ${req.url} ${r.status}`);
+      // The home did it, but its answer never arrives.
+      if (net.drop?.(req.url ?? "")) return req.socket.destroy();
+      res.writeHead(r.status, Object.fromEntries(r.headers));
+      res.end(Buffer.from(await r.arrayBuffer()));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    ...t, net, shift, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    stop: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }),
+  };
+}

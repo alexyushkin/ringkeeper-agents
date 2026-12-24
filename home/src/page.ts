@@ -1,0 +1,194 @@
+// The home's page. Everything shown comes in as text and is set as text, never as HTML, so nothing an AI or a web page
+// wrote can run here or draw a button.
+
+const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const shell = (title: string, body: string, script = false) =>
+  `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+  `<title>${escape(title)}</title><link rel="stylesheet" href="/app.css">${script ? '<script src="/app.js" defer></script>' : ""}<body>${body}</body></html>`;
+
+export const signInPage = (error = "") =>
+  shell("Ringkeeper Agents", `<main class="narrow"><h1>Ringkeeper Agents</h1>${error ? `<p class="problem" role="alert">${escape(error)}</p>` : ""}
+<form method="post" action="/sign-in"><label for="password">Your home's password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus><button class="main">Sign in</button></form></main>`);
+
+export const noPasswordPage = () =>
+  shell("Ringkeeper Agents", `<main class="narrow"><h1>Set a password first</h1><p>This home has no password yet, or it's shorter than 10 characters, so it stays closed.</p>
+<p>In Cloudflare, open Workers &amp; Pages, choose this home, then Settings, then Variables and Secrets. Add a secret named HOME_PASSWORD, then reload this page.</p></main>`);
+
+export const homePage = () =>
+  shell("Ringkeeper Agents", `<header><a href="#/">Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
+<p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
+
+export const APP_CSS = `
+:root{--bg:#f6f6f3;--card:#fff;--ink:#1d2125;--soft:#5d666f;--line:#dcdeda;--main:#1f5fbf;--good:#1a7043;--warn:#8a5300;--bad:#a92a22;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e9ebed;--soft:#a3abb3;--line:#343a40;--main:#82b1f7;--good:#6fce9a;--warn:#e9b45f;--bad:#f2968f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
+header a{font-weight:600;color:inherit;text-decoration:none}
+main{max-width:70rem;margin:0 auto;padding:1rem;display:grid;gap:1rem}
+main.narrow{max-width:26rem;padding-top:4rem;display:block}
+@media(min-width:56rem){main.two{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}}
+.col{display:grid;gap:1rem;min-width:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;min-width:0}
+h1{font-size:1.35rem;margin:0 0 .5rem}h2{font-size:1rem;margin:0 0 .5rem}h3{font-size:1rem;margin:0}
+p{margin:.25rem 0}ul{list-style:none;margin:0;padding:0}
+li{padding:.7rem 0;border-top:1px solid var(--line)}li:first-child{border-top:0;padding-top:0}
+label{display:block;margin-bottom:.25rem}
+input,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
+textarea{min-height:5.5rem;resize:vertical}
+button{font:inherit;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);background:transparent;color:inherit;cursor:pointer}
+button.main{background:var(--main);border-color:var(--main);color:var(--card);font-weight:600}
+button.quiet{border-color:transparent;color:var(--soft)}
+button:disabled{opacity:.5;cursor:default}
+a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+.soft{color:var(--soft);font-size:.9rem}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit{color:var(--warn)}.tag.stuck{color:var(--bad)}
+.problem{background:var(--card);border:1px solid var(--bad);border-left-width:5px;border-radius:8px;padding:.6rem .8rem;margin:1rem}
+.narrow .problem{margin:0 0 1rem}
+.code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
+pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
+.answer{white-space:pre-wrap}details{margin-top:.35rem}summary{cursor:pointer}
+progress{width:100%;height:.6rem;accent-color:var(--main)}
+`;
+
+// Plain browser JavaScript, kept small. String.raw so backslashes stay as written.
+export const APP_JS = String.raw`
+"use strict";
+const main = document.getElementById("main");
+const problemBox = document.getElementById("problem");
+const words = { waiting: "Waiting", working: "Working", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
+let pairing = null, draft = "", once = newOnce(), asking = false, opened = new Set();
+
+function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "class") node.className = v;
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== "") node.append(kid);
+  return node;
+}
+const tag = (status, text) => el("span", { class: "tag " + status }, text || words[status]);
+const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const link = (s) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.title;
+function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
+
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch { throw new Error("Can't reach your home. Check this device's internet connection."); }
+  if (r.status === 401) { location.reload(); throw new Error("You're signed out."); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.problem || "The home had a problem. Try again in a minute.");
+  return data;
+}
+const act = (fn) => async () => { try { say(""); await fn(); } catch (e) { say(e.message); } show(); };
+
+function runRow(r) {
+  return el("li", {},
+    el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.waitingFor ? "waiting" : r.status)),
+    r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
+    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt)),
+    r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
+}
+
+function computers(o) {
+  const code = pairing && pairing.until > o.now ? el("div", {},
+    el("p", {}, "On the other computer, start the helper with this code:"), el("p", { class: "code" }, pairing.code),
+    el("pre", {}, "npm run helper -- pair " + location.origin + " " + pairing.code),
+    el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + ".")) : null;
+  return el("section", {}, el("h2", {}, "Computers"),
+    o.helpers.length ? el("ul", {}, o.helpers.map((h) => el("li", {},
+      el("div", { class: "row" }, el("h3", {}, h.name), tag(h.online ? "online" : "offline", h.online ? "Online" : "Offline")),
+      el("p", { class: "soft" }, h.ais.join(", ") + (h.online || !h.seenAt ? "" : " · last seen " + time(h.seenAt))),
+      h.doing ? el("p", {}, h.doing) : null,
+      el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished job goes to another computer.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
+      : el("p", {}, "No computer is added yet. Your team's work runs on a computer you add."),
+    code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
+}
+
+function askBox(o) {
+  const team = o.teams[0];
+  const box = el("textarea", { id: "ask", maxlength: 10000, placeholder: "For example: find 10 suppliers of paper bags" });
+  box.value = draft;
+  box.addEventListener("input", () => { draft = box.value; });
+  return el("section", {}, el("h2", {}, team.name), el("p", { class: "soft" }, "For: " + team.client), el("p", { class: "soft" }, team.members.map((m) => m.name + (m.role === "lead" && m.name !== "Lead" ? " (lead)" : "")).join(", ") +
+    " · stops after " + team.limits.jobs + " jobs or " + team.limits.minutes + " minutes"),
+    el("label", { for: "ask" }, "What should the team do?"), box,
+    el("button", { class: "main", disabled: asking, onclick: async () => {
+      if (asking) return;
+      asking = true;
+      try { say(""); const r = await api("runs", { team: team.id, request: draft, once }); draft = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
+      catch (e) { say(e.message); }
+      asking = false; show();
+    } }, "Ask the team"));
+}
+
+function result(d) {
+  const key = d.member + d.n + d.title;
+  const more = el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } },
+    el("summary", {}, "Details and sources"), el("p", { class: "answer" }, d.text),
+    el("ul", {}, d.points.map((p) => el("li", {}, p.text, " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
+    d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
+  return el("li", {}, el("h3", {}, d.n + ". " + d.title), el("p", { class: "soft" }, d.member + " · " + d.helper + " · " + d.ai + " · " + time(d.savedAt)), more);
+}
+
+function workPage(r) {
+  const jobs = r.jobs.filter((j) => j.kind === "member");
+  const waiting = r.jobs.find((j) => j.waitingFor);
+  main.className = "two";
+  main.replaceChildren(
+    el("div", { class: "col" },
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(r.status)), el("p", { class: "answer" }, r.request),
+        r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
+        r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
+      r.answer ? el("section", {}, el("h2", {}, "The lead's answer"), el("p", { class: "answer" }, r.answer)) : null,
+      jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
+        el("p", { class: "soft" }, j.member + " · " + j.done.length + " of " + j.items + " done"), j.note ? el("p", {}, j.note) : null,
+        el("ul", {}, j.done.map(result))))),
+    el("div", { class: "col" },
+      el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),
+        el("p", {}, Math.round(((r.endedAt || Date.now()) - r.startedAt) / 60000) + " of " + r.limits.minutes + " minutes"), el("p", {}, "Cost: unknown")),
+      el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
+}
+
+function homeView(o) {
+  main.className = "two";
+  main.replaceChildren(el("div", { class: "col" }, askBox(o), el("section", {}, el("h2", {}, "Work"),
+    o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask the team above."))), el("div", { class: "col" }, computers(o)));
+}
+
+let showing = 0;
+async function show() {
+  const turn = ++showing;
+  const m = /^#\/work\/(\d+)$/.exec(location.hash);
+  const typing = document.activeElement && document.activeElement.id === "ask" ? document.activeElement.selectionStart : null;
+  try {
+    const data = await api(m ? "runs/" + m[1] : "overview");
+    if (turn !== showing) return;
+    m ? workPage(data) : homeView(data);
+    const box = document.getElementById("ask");
+    if (typing !== null && box) { box.focus(); box.setSelectionRange(typing, typing); }
+  } catch (e) { if (turn === showing) say(e.message); }
+}
+
+// The live connection only says "look". While it is down, the page looks once a minute.
+let socket = null, later = 0, retry = 1000;
+function connect() {
+  if (document.hidden || socket) return;
+  socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/api/live");
+  socket.onopen = () => { retry = 1000; say(""); show(); };
+  socket.onmessage = (e) => { if (e.data !== "look") return; clearTimeout(later); later = setTimeout(show, 300); };
+  socket.onclose = () => { socket = null; setTimeout(connect, retry); retry = Math.min(retry * 2, 60000); };
+}
+setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
+window.addEventListener("hashchange", () => { say(""); window.scrollTo(0, 0); show(); });
+document.getElementById("out").addEventListener("click", act(async () => { await api("sign-out", {}); location.reload(); }));
+show(); connect();
+`;
