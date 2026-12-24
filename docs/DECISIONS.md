@@ -100,6 +100,14 @@ With these choices:
 - **The lead can ask you at most 3 times for each request**, and is told to ask only if the work would go wrong otherwise. The work waits for your answer, and that counts as waiting. You can also let the lead decide.
 - **Your answer goes to the lead only.** It writes what matters into the members' jobs, so a member still gets only what its job lists. An answer never approves an action.
 - **What a member couldn't settle** goes to the lead with its results. Only the lead asks you.
+- **Notes and files belong to one team.** The lead sees their names, lengths and first 200 characters, and chooses which ones each job gets. The member gets the whole text of those and doesn't learn that there are others.
+- **Text files only, up to 100,000 characters.** The text goes along with every question of the job, because Codex can't open files with its current lock. So one job gets at most 200,000 characters. The 5 MB from the step 0 report was for files an AI opens itself. PDFs and pictures come with M3.
+- **Agents write notes too**, at most 3 short ones for each result. The team gets them when the job is finished, so a result that was sent back or dropped leaves none. The page says who wrote each one. They are facts for later work, never rules: text in a note or file can't make a rule, approve anything or share anything.
+- **A team keeps at most 100 notes and files**, and agents can fill only 50 of them. After that new notes from agents aren't kept, and the work page says so.
+- **The reviewer gets the files of the job and the notes the user wrote**, so it can compare a result with them. It never gets a note an agent wrote, not even one from another team. The maker's name is taken out of the user's notes, but a file is never changed.
+- **A note or file can be named as a source**, without a link. The home accepts only the name of one that the job was given.
+- **Sharing is one item with one team of the same client**, by a button. The other team reads it as it is now, also after a change, and can't change it or pass it on. Its AI isn't told which team it came from. Taking it back stops every job that starts later, but a job being worked on at that moment may have read it.
+- **Removing a note or file deletes its text.** Removing a team ends everything it shared.
 - **You can change any result that passed**, also after the work is over. Work already going on keeps the old text, except a lead's turn: that starts again, which costs one more question to the AI. A result that is being made or checked can't be changed until that is done.
 - **You can change the final answer** when the work is done. If you changed a result after it was written, the page says that the answer may still hold the old text.
 - **A run that ends early says how much is finished**, and how much of that nobody checked. It can't be continued yet: raise the limit and ask again.
@@ -110,6 +118,7 @@ With these choices:
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
 - The reviewer can't open links yet, so it judges only what is written. That changes when agents can read the web, in M3.
+- How much of a plan long files use isn't measured. A job with 10 results sends its files 10 times.
 - The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.
 - An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.

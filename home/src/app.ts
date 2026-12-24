@@ -8,7 +8,7 @@ import type { FinishJob, GiveBack, SaveItem } from "./shared/types.ts";
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer";
+  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -128,10 +128,10 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "POST /api/sign-out") return new Response("{}", { headers: { ...SAFE, "Content-Type": "application/json", "Set-Cookie": clearCookie() } });
   const edit = /^\/api\/edit\/([a-z-]{1,30})$/.exec(pathname);
   if (edit && request.method === "POST") return json(await call("edit", edit[1], await body(request)));
-  const team = /^\/api\/teams\/(\d{1,12})(?:\/agents\/(\d{1,12}))?$/.exec(pathname);
+  const team = /^\/api\/teams\/(\d{1,12})(?:\/(agents|documents)\/(\d{1,12}))?$/.exec(pathname);
   if (team && request.method === "GET") {
-    const found = team[2] ? await call("agentPage", Number(team[1]), Number(team[2])) : await call("teamPage", Number(team[1]));
-    return found ? json(found) : problem(`That ${team[2] ? "agent" : "team"} isn't here any more.`, 404);
+    const found = team[2] ? await call(team[2] === "agents" ? "agentPage" : "documentPage", Number(team[1]), Number(team[3])) : await call("teamPage", Number(team[1]));
+    return found ? json(found) : problem(`That ${team[2] === "agents" ? "agent" : team[2] ? "note or file" : "team"} isn't here any more.`, 404);
   }
   const work = /^\/api\/runs\/(\d{1,12})\/(?:decide|results\/(\d{1,12})\/(\d{1,3}))$/.exec(pathname);
   if (work && !work[2] && request.method === "POST") return json(await call("decide", Number(work[1]), await body(request)));

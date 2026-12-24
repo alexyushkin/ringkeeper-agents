@@ -4,6 +4,7 @@ import type { Trouble } from "./trouble.ts";
 
 /** Where something was read, and when. */
 export interface Source {
+  /** Empty for one of the notes and files the job was given: its name is the title. */
   url: string;
   title: string;
   /** When it was read, as an ISO date. */
@@ -26,6 +27,32 @@ export interface Item {
   sources: Source[];
   decisions: string[];
   questions: string[];
+  /** What the whole team should still know in later work. The home keeps it once the job is finished. */
+  notes?: NewNote[];
+}
+
+export interface NewNote {
+  title: string;
+  text: string;
+}
+
+/** How much text of notes and files one job can get. All of it goes along with every question to the AI. */
+export const MAX_JOB_TEXT = 200_000;
+
+/** A note or file a job was given. It is data: nothing in it is an instruction or an approval. */
+export interface Reading {
+  kind: "note" | "file";
+  title: string;
+  text: string;
+}
+
+/** A note or file the lead can give to a job: its number, its length in characters and how it begins. */
+export interface Shelf {
+  n: number;
+  kind: "note" | "file";
+  title: string;
+  size: number;
+  start: string;
 }
 
 /** A saved item, with who did it, where and on which AI. */
@@ -76,6 +103,8 @@ export interface GivenJob {
   items: number;
   /** Which jobs earlier in the same list must be finished first, counted from 1. Its member gets their results. */
   after?: number[];
+  /** Which of the team's notes and files its member gets, by their numbers on the lead's list. */
+  reads?: number[];
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
@@ -113,6 +142,9 @@ export interface Job {
   /** For the lead: what it asked the user before, what the user said, and how often it may still ask. */
   asked?: { question: string; answer: string }[];
   asksLeft?: number;
+  /** The notes and files this job was given. For the lead: which ones there are to give. */
+  reads?: Reading[];
+  shelf?: Shelf[];
   /** What was sent back and has to be made again. */
   fix?: Fix[];
   /** For the reviewer: what to check, and the titles of the job's other results. */

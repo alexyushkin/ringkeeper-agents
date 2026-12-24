@@ -2,6 +2,8 @@
 // Skills are stored under their agent and rules under their team, so there is no way to read one without naming its
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
 import type { Row, Sql, Value } from "./core.ts";
+import { DOCUMENT_TABLES, Documents } from "./documents.ts";
+import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import type { Limits } from "./shared/types.ts";
@@ -33,15 +35,18 @@ export const TEAM_TABLES = [
   // status: used, replaced or removed. agent_id is empty for a rule of the whole team. Lessons (M4) use the same table.
   `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
     source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+  ...DOCUMENT_TABLES,
 ];
 
-/** What a job was given when it was made: skills with their version, and rules. */
+/** What a job was given when it was made: skills with their version, rules, and notes and files. */
 interface Gets {
   skills?: [id: number, version: number][];
   rules?: number[];
+  /** For the lead: all there are to give, of which it sees only the beginning. */
+  reads?: Listed[];
 }
 
-export interface TeamPage {
+export interface TeamPage extends TeamDocuments {
   id: number;
   name: string;
   client: { id: number; name: string };
@@ -77,10 +82,12 @@ const same = (a: Value, b: string) => String(a).toLowerCase() === b.toLowerCase(
 export class Teams {
   private readonly sql: Sql;
   private readonly now: () => number;
+  readonly documents: Documents;
 
   constructor(sql: Sql, now: () => number) {
     this.sql = sql;
     this.now = now;
+    this.documents = new Documents(sql, now);
   }
 
   /** The first team, so a new home can be used at once. */
@@ -92,10 +99,11 @@ export class Teams {
   // ---------- What a job is given ----------
 
   /** Written on the job when it is made. The home sends nothing that isn't on this list. rulesOf: take the rules of that list. */
-  listFor(teamId: number, agentId: number, rulesOf?: Value): string {
+  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value): string {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
+      reads,
     };
     return JSON.stringify(gets);
   }
@@ -110,6 +118,11 @@ export class Teams {
       }),
       rules: (gets.rules ?? []).map((id) => String(this.sql("SELECT text FROM rules WHERE team_id = ? AND id = ?", teamId, id)[0].text)),
     };
+  }
+
+  /** The notes and files on a job's list. */
+  reads(list: Value): Listed[] {
+    return (JSON.parse(String(list)) as Gets).reads ?? [];
   }
 
   /** What the home checks itself, of the rules on a job's list. */
@@ -140,8 +153,13 @@ export class Teams {
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)),
       })),
       rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
-      writing: this.writing(id, this.listFor(id, 0)),
+      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id),
     };
+  }
+
+  documentPage(teamId: number, id: number): DocumentPage | null {
+    const t = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
+    return t ? this.documents.page(t, id) : null;
   }
 
   agentPage(teamId: number, agentId: number): AgentPage | null {
@@ -171,6 +189,10 @@ export class Teams {
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
       case "save-writing": return this.saveWriting(sent);
+      case "save-document": return this.documents.save(this.team(sent.team), sent);
+      case "remove-document": return this.documents.remove(this.team(sent.team), sent.id);
+      case "share": return this.documents.share(this.team(sent.team), sent.id, this.team(sent.to));
+      case "take-back": return this.documents.takeBack(this.team(sent.team), sent.id, sent.to);
       default: throw new Problem("Something went wrong on this page. Reload it and try again.");
     }
   }
@@ -231,6 +253,7 @@ export class Teams {
     const id = Number(this.team(sent.team).id);
     if (this.sql("SELECT 1 FROM runs WHERE team_id = ? AND status = 'working' LIMIT 1", id).length) throw new Problem("This team is still working. Stop its work first.");
     this.sql("UPDATE teams SET removed = 1 WHERE id = ?", id);
+    this.documents.teamRemoved(id);
     return { id };
   }
 

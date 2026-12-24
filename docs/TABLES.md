@@ -25,17 +25,16 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | rules | Team rules, and in M4 agents' own lessons: the text, who sees it, where it came from and when, its status, and which rule it replaced. For a writing rule, also what the home itself checks. Stored under its team | one team, and one agent if it's that agent's own |
 | checks | What was said about one version of a result: the verdict and notes of the home's own check, the reviewer or the user | one job |
 | questions | What the lead asked the user in a run, and the answer | one run |
+| documents | Notes and files: the name, the text, and who wrote it in which run, or that the user did. A removed one keeps only its number | one team |
+| shares | One note or file that the user let one other team read | the team that may read it |
 
-Each job has a list of what it was given: the versions of its agent's skills, and the rules that were in use. Changing or removing one later doesn't change a job already given out. Teams can be removed, but their finished work stays.
+Each job has a list of what it was given: the versions of its agent's skills, the rules that were in use, and the notes and files the lead chose for it. Changing or removing a skill or rule later doesn't change a job already given out. Notes and files are facts, so a job gets the text as it is when a computer takes the job, and nothing that was removed or taken back since. Teams can be removed, but their finished work stays.
 
 ## Added later
 
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
-| notes | Notes from the work: text, who wrote it, in which run | one team | M2 |
-| files | Files a job needs, up to 5 MB each | one team | M2 |
-| shares | One note or file that the user let one other team read | the team that may read it | M2 |
-| messages | The conversation with the lead, questions to the user, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
+| messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 | actions | One row per outside change: details, approval, whether it ran | one job | M3 |
 | schedules | When a team runs by itself | one team | M4 |
 
@@ -44,15 +43,16 @@ That is 19, five more than in the step 0 report. "rules" takes the place of "mem
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
 - **checks**, because several checkers can judge the same version, and none may see another's verdict before giving its own.
-- **notes**, because they outlast a run and belong to the whole team.
+- **documents**, because notes outlast a run and belong to the whole team. Files are kept, listed on jobs and shared in the same way, so both are in one table.
+- **questions**, because the work waits for each one until it is answered.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept
 
-- **Between teams.** Notes, files and rules carry their team's number, and every read asks for one team. There is no call that reads across teams.
+- **Between teams.** Notes, files and rules carry their team's number, and every read asks for one team. The only way to another team's note or file is through a share.
 - **Sharing.** Only a button pressed by the signed-in user makes a share. The home checks that both teams have the same client when it is made and again each time it is read.
 - **Inside a team.** Every member gets the team rules. An agent's own lessons go only to that agent. Everything else a member gets is listed on its job (a new column on tasks in M2), and the home sends nothing that isn't on the list. Connections are kept per agent, and a job is given only its own agent's.
-- **Checkers.** The home builds a checker's job from the work, its sources, the job and the team rules. Who made it, on which AI, the maker's notes, the "checked" labels and other verdicts are separate fields, so they are left out by never being read. The lead can't add anything to it.
+- **Checkers.** The home builds a checker's job from the work, its sources, the job and the team rules. Who made it, on which AI, the notes agents wrote, the "checked" labels and other verdicts are separate fields, so they are left out by never being read. The lead can't add anything to it.
 - **Learning.** A rule in use comes from the user: stated, or a suggestion the user accepted. Each rule keeps its source, so "where did this come from" always has an answer. A replaced rule is kept until its Undo is no longer offered, so Undo can bring it back. A comment on one piece of work is a message about that piece, not a rule.
 - **What a rule can't do.** It is text for the AI, like a skill. Connections, approvals, limits and what a checker sees are stored elsewhere, and nothing reads them from a rule.
 - **Skills.** A skill is text, given to the AI with the agent's instructions, so it works on any AI. It has no field for a connection or a permission. A job records the version of each skill it used, as it does for the instructions.
