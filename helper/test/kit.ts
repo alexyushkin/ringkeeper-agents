@@ -10,6 +10,7 @@ import { startLocalHome } from "../../home/test/local-home.ts";
 import type { Ai, Practice } from "../src/ai.ts";
 import { practiceAi } from "../src/ai.ts";
 import { HomeClient } from "../src/client.ts";
+import { invent } from "../src/invent.ts";
 import { Helper } from "../src/helper.ts";
 import type { Timing } from "../src/helper.ts";
 import { Store } from "../src/store.ts";
@@ -40,6 +41,23 @@ export const setPractice = (folder: string, p: Practice) => writeFileSync(join(f
 /** Which steps the AI was asked to do, in order. */
 export const asked = (folder: string) => (existsSync(join(folder, "practice.log")) ? readFileSync(join(folder, "practice.log"), "utf8").trim().split("\n") : []);
 
+/** A made-up AI inside the test, for tests that aren't about programs: they can take half a second to start each.
+ * It answers the same, and leaves the same files behind. */
+export function quickAi(which: "one" | "two", slow = 5): Ai {
+  return {
+    name: `Practice AI ${which}`,
+    async ask(brief, folder, signal) {
+      const found = readdirSync(folder);
+      writeFileSync(join(folder, `${brief.kind}-${brief.n}.txt`), JSON.stringify(brief));
+      await new Promise<void>((done) => {
+        const t = setTimeout(done, slow);
+        signal.addEventListener("abort", () => (clearTimeout(t), done()), { once: true });
+      });
+      return { status: "ok", value: invent(which, brief, found) };
+    },
+  };
+}
+
 type LocalHome = Awaited<ReturnType<typeof startLocalHome>>;
 
 export class World {
@@ -65,24 +83,24 @@ export class World {
     return code;
   }
 
-  async pair(name: string, which: "one" | "two", practice: Practice = {}, ai = `Practice AI ${which}`): Promise<{ folder: string; settings: Settings }> {
+  async pair(name: string, which: "one" | "two", practice: Practice = {}, ais = [`Practice AI ${which}`]): Promise<{ folder: string; settings: Settings }> {
     const { createHash } = await import("node:crypto");
     const code = this.code(name);
     this.home.core.addPairing(createHash("sha256").update(code).digest("hex"));
     const folder = this.folder();
     setPractice(folder, practice);
-    const settings = await HomeClient.pair(this.home.url, code, name, ai);
+    const settings = await HomeClient.pair(this.home.url, code, name, ais);
     const store = new Store(folder);
     store.saveSettings(settings);
     return { folder, settings };
   }
 
   /** Starts a helper inside this test. */
-  start(folder: string, which: "one" | "two", ai: Ai = practiceAi(which, folder)): { helper: Helper; done: Promise<unknown>; lines: string[] } {
+  start(folder: string, which: "one" | "two", ais: Ai[] = [practiceAi(which, folder)], atOnce = 1): { helper: Helper; done: Promise<unknown>; lines: string[] } {
     const store = new Store(folder);
     const settings = store.settings()!;
     const lines: string[] = [];
-    const helper = new Helper({ store, client: new HomeClient(settings), key: settings.key, ai, say: (l) => lines.push(l), timing: FAST });
+    const helper = new Helper({ store, client: new HomeClient(settings), key: settings.key, ais, atOnce, say: (l) => lines.push(l), timing: FAST });
     const done = helper.run().catch((e: unknown) => e);
     this.helpers.push({ helper, done });
     return { helper, done, lines };

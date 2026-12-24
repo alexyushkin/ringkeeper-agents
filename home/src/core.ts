@@ -7,7 +7,7 @@ import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { JobStatus, RunStatus } from "./shared/status.ts";
 import { isTrouble, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
-import { TEAM_TABLES, Teams } from "./teams.ts";
+import { TEAM_TABLES, Teams, limitsOf } from "./teams.ts";
 import type { AgentPage, TeamPage } from "./teams.ts";
 import type { DoneItem, FinishJob, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem } from "./shared/types.ts";
 
@@ -36,7 +36,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
     code_hash TEXT, code_until INTEGER, key_hash TEXT, ais TEXT NOT NULL DEFAULT '[]',
-    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}')`,
+    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}')`,
   // A client or project. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
@@ -52,7 +52,8 @@ const TABLES = [
     agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
     items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0,
     hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ended_at INTEGER,
-    failed_on TEXT NOT NULL DEFAULT '[]', others_until INTEGER, given_back INTEGER NOT NULL DEFAULT 0, gets TEXT NOT NULL DEFAULT '{}')`,
+    failed_on TEXT NOT NULL DEFAULT '[]', others_until INTEGER, given_back INTEGER NOT NULL DEFAULT 0, gets TEXT NOT NULL DEFAULT '{}',
+    waits_for TEXT NOT NULL DEFAULT '[]', ai TEXT)`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
   `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
   `CREATE TABLE IF NOT EXISTS progress (task_id INTEGER NOT NULL, n INTEGER NOT NULL, handover INTEGER NOT NULL,
@@ -82,11 +83,24 @@ const TO_VERSION_2 = [
 /** From version 2: there was one team, and no page to change it. New tables are made by TABLES. */
 const TO_VERSION_3 = ["ALTER TABLE teams ADD COLUMN removed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN gets TEXT NOT NULL DEFAULT '{}'"];
 
+/** From version 3: a computer had one AI, and no job waited for another. */
+const TO_VERSION_4 = [
+  "ALTER TABLE tasks ADD COLUMN waits_for TEXT NOT NULL DEFAULT '[]'",
+  "ALTER TABLE tasks ADD COLUMN ai TEXT",
+  "ALTER TABLE helpers ADD COLUMN rests TEXT NOT NULL DEFAULT '{}'",
+  "UPDATE helpers SET rests = json_object(json_extract(ais, '$[0]'), resting_until) WHERE resting_until IS NOT NULL AND json_array_length(ais) > 0",
+];
+
 const oneLine = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
 const list = (v: Value | undefined) => JSON.parse(String(v)) as number[];
 const troubles = (h: Row) => JSON.parse(String(h.trouble)) as Record<string, Trouble>;
 /** The AIs of a computer that can be used now. */
 const usable = (h: Row) => (JSON.parse(String(h.ais)) as string[]).filter((a) => !Object.hasOwn(troubles(h), a));
+/** Until when each AI that ran out of capacity rests. The helper's resting_until is the first of these. */
+const restsOf = (h: Row) => JSON.parse(String(h.rests)) as Record<string, number>;
+/** The AIs of a computer that can work right now. */
+const free = (h: Row, now: number) => usable(h).filter((a) => !(restsOf(h)[a] > now));
+const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};
 
@@ -116,7 +130,11 @@ export interface RunPage {
   endedAt: number | null;
   /** Neither fake AIs nor plans report a cost, so it is unknown, not zero. */
   cost: null;
-  jobs: { id: number; kind: "lead" | "member"; member: string; version: number; title: string; status: JobStatus; note: string; items: number; done: DoneItem[]; waitingFor: string }[];
+  jobs: { id: number; kind: "lead" | "member"; member: string; version: number; title: string; status: JobStatus; note: string; items: number; done: DoneItem[]; waitingFor: string;
+    /** The jobs it waits or waited for, by title. */
+    after: string[];
+    /** While it is worked on: where, and on which AI. */
+    on: string }[];
   events: { at: number; text: string }[];
 }
 
@@ -140,11 +158,12 @@ export class Core {
   private setUp(): void {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
-    if (version === "3") return;
+    if (version === "4") return;
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
-    if (version) for (const change of TO_VERSION_3) this.sql(change);
+    if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
+    if (version) for (const change of TO_VERSION_4) this.sql(change);
     else this.teams.first();
-    this.set("version", "3");
+    this.set("version", "4");
   }
 
   /** What changed since the last call: look = helpers should ask for work or check their job, news = open pages should refresh. */
@@ -250,7 +269,7 @@ export class Core {
       if (before) return { id: Number(before.id) };
       const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
-      const limits = JSON.parse(String(team.limits)) as Limits;
+      const limits = limitsOf(team);
       const now = this.now();
       const id = Number(
         this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
@@ -293,34 +312,60 @@ export class Core {
 
   // ---------- Helpers: work ----------
 
-  /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one. */
-  next(helperId: number, started = false): NextAnswer {
+  /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one.
+   * `holding`: the jobs the helper is at now. One that does a job at a time doesn't say, and is at none when it asks. */
+  next(helperId: number, started = false, holding: number[] = []): NextAnswer {
     return this.tx(() => {
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
       if (started) this.clearTrouble(h);
       this.expire();
       this.seen(h);
-      const rest = num(h.resting_until);
-      if (rest && rest > this.now()) return { status: "resting", until: rest };
-      const ais = usable(h);
-      // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
+      const now = this.now();
+      const able = usable(h);
+      const ais = free(h, now);
+      if (able.length && !ais.length) return { status: "resting", until: Math.min(...able.map((a) => restsOf(h)[a])) };
+      const mine = this.sql("SELECT t.*, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'working' AND t.helper_id = ? ORDER BY t.id", helperId);
+      const aiFor = (t: Row): string | undefined => {
+        const need = this.aiFor(t);
+        if (need !== "any") return ais.find((a) => a === need);
+        // Whichever has the least to do here.
+        const busy = (a: string) => mine.filter((m) => m.ai === a && m.id !== t.id).length;
+        return ais.toSorted((a, b) => busy(a) - busy(b))[0];
+      };
       const t =
-        this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? ORDER BY id LIMIT 1", helperId)[0] ??
+        // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
+        mine.find((m) => !holding.includes(Number(m.id)) && aiFor(m)) ??
+        // One computer works for one team at a time, so no AI ever works next to another team's files.
         this.sql(
-          `SELECT t.* FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.status = 'waiting'
-           AND (a.main_ai = 'any' OR a.main_ai IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
-          JSON.stringify(ais),
-        ).find((w) => !this.othersFirst(w, helperId));
-      if (!t || !ais.length) return { status: "nothing" };
+          `SELECT t.*, r.limits FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting' AND (? IS NULL OR r.team_id = ?)
+           AND NOT (t.helper_id IS ? AND t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
+          mine[0]?.team_id ?? null, mine[0]?.team_id ?? null, helperId, JSON.stringify(holding),
+        ).find((w) => aiFor(w) && this.canStart(w) && !this.othersFirst(w, helperId));
+      if (!t) return { status: "nothing" };
+      const ai = aiFor(t)!;
       const from = num(t.helper_id);
-      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1 });
+      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai });
       const saved = Number(this.sql("SELECT COUNT(*) AS n FROM progress WHERE task_id = ?", t.id)[0].n);
       const moved = from !== null && from !== helperId;
       const carriesOn = saved ? `, carrying on after ${saved} finished` : "";
-      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}"${carriesOn}.`, { task: Number(t.id), helper: helperId });
+      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}"${carriesOn}.`, { task: Number(t.id), helper: helperId, ai });
       return { status: "job", job: this.jobFor(Number(t.id)) };
     });
+  }
+
+  /** The jobs this one still waits for. */
+  private waitsFor(t: Row, all = false): Row[] {
+    return this.sql(`SELECT id, title FROM tasks WHERE run_id = ? AND id IN (SELECT value FROM json_each(?))${all ? "" : " AND status <> 'done'"} ORDER BY id`, t.run_id, t.waits_for);
+  }
+
+  /** Whether the run already does as many jobs at the same time as it may. */
+  private fullUp(t: Row, atOnce: number): boolean {
+    return Number(this.sql("SELECT COUNT(*) AS n FROM tasks WHERE run_id = ? AND status = 'working'", t.run_id)[0].n) >= atOnce;
+  }
+
+  private canStart(t: Row): boolean {
+    return !this.waitsFor(t).length && !this.fullUp(t, limitsOf(t).atOnce);
   }
 
   /** Stores one finished item. Sent twice, it is stored once. From a helper that lost the job, it is refused. */
@@ -359,8 +404,10 @@ export class Core {
       this.jobTo(t, "done", {});
       this.event(Number(t.run_id), `"${t.title}" is finished.`, { task: Number(t.id), helper: helperId, ai });
       if (this.stopAtLimit(t.run_id)) return { status: "saved", message: "The run reached its limit." };
-      const open = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working') LIMIT 1", t.run_id)[0];
-      if (!open) {
+      const open = this.sql("SELECT DISTINCT status FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working')", t.run_id);
+      // A job that waited for this one, or for room, may start now.
+      if (open.some((o) => o.status === "waiting")) this.signals.look = true;
+      if (!open.length) {
         const run = this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0];
         this.addLeadJob(Number(t.run_id), Number(run.team_id), "Put the answer together");
       }
@@ -384,16 +431,20 @@ export class Core {
       this.endRun(run, "done", "");
       return { status: "saved", message: "The answer is saved." };
     }
-    const limits = JSON.parse(String(run.limits)) as Limits;
+    const limits = limitsOf(run);
     if (this.jobsUsed(Number(run.id)) + move.jobs.length > limits.jobs) {
       this.endRun(run, "limit", `This reached its limit of ${limits.jobs} jobs and stopped. Everything finished is kept.`);
       return { status: "saved", message: "The run reached its limit." };
     }
+    const ids: number[] = [];
     for (const j of move.jobs) {
       const m = members.get(j.member.toLowerCase())!;
-      this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?)",
-        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id)));
-      this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}.`, { task: Number(t.id), helper: helperId, ai });
+      ids.push(Number(this.sql(
+        "INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, waits_for) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?, ?) RETURNING id",
+        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id)), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
+      )[0].id));
+      const first = (j.after ?? []).map((n) => `"${move.jobs[n - 1].title}"`);
+      this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}.`, { task: Number(t.id), helper: helperId, ai });
     }
     this.signals = { look: true, news: true };
     this.stopAtLimit(run.id);
@@ -414,7 +465,7 @@ export class Core {
       const held = this.task(sent.job)!;
       if (sent.why === "limit") {
         const until = Math.min(Math.max(Number(sent.until) || 0, this.now() + MINUTE), this.now() + 7 * DAY);
-        this.sql("UPDATE helpers SET resting_until = ? WHERE id = ?", until, helperId);
+        this.rest(h, { ...restsOf(h), [ai]: until });
         this.jobTo(held, "waiting", { note: `${ai} on ${h.name} is out of capacity for now.`, givenBack: true });
         this.event(Number(t.run_id), `${ai} on ${h.name} reached its limit. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
       } else if (sent.why === "trouble" && isTrouble(sent.what)) {
@@ -481,7 +532,7 @@ export class Core {
       this.signals = { look: true, news: true };
     }
     for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ${WAITS_UNTIL} <= ?`, now)) {
-      const { waitingDays } = JSON.parse(String(run.limits)) as Limits;
+      const { waitingDays } = limitsOf(run);
       this.endRun(run, "limit", `This waited ${waitingDays} days in total, which is its limit, and stopped. Everything finished is kept.`);
     }
     // Kept for another computer long enough: now any may take it.
@@ -490,10 +541,16 @@ export class Core {
       this.signals.look = true;
     }
     // A helper whose AI has capacity again should hear about waiting work.
-    for (const h of this.sql("SELECT id FROM helpers WHERE status = 'paired' AND resting_until <= ?", now)) {
-      this.sql("UPDATE helpers SET resting_until = NULL WHERE id = ?", h.id);
+    for (const h of this.sql("SELECT * FROM helpers WHERE status = 'paired' AND resting_until <= ?", now)) {
+      this.rest(h, restsOf(h));
       this.signals.look = true;
     }
+  }
+
+  /** Keeps which AIs of a computer rest, without those whose rest is over, and when to look again. */
+  private rest(h: Row, rests: Record<string, number>): void {
+    const left = Object.entries(rests).filter(([, until]) => until > this.now());
+    this.sql("UPDATE helpers SET rests = ?, resting_until = ? WHERE id = ?", JSON.stringify(Object.fromEntries(left)), left.length ? Math.min(...left.map(([, until]) => until)) : null, h.id);
   }
 
   /** Counts the time since the last count, as work or as waiting. */
@@ -516,7 +573,7 @@ export class Core {
   /** Stops a run that used up its minutes. Checked at every sign of life, so only time a computer really worked counts. */
   private stopAtLimit(runId: Value): boolean {
     const run = this.sql("SELECT * FROM runs WHERE id = ?", runId)[0];
-    const { minutes } = JSON.parse(String(run.limits)) as Limits;
+    const { minutes } = limitsOf(run);
     if (run.status !== "working" || Number(run.worked) < minutes * MINUTE) return false;
     this.endRun(run, "limit", `This reached its limit of ${minutes} minutes of work and stopped. Everything finished is kept.`);
     return true;
@@ -527,7 +584,7 @@ export class Core {
     const failed = list(t.failed_on);
     if (!failed.includes(helperId)) return false;
     return this.sql("SELECT * FROM helpers WHERE status = 'paired'").some((h) => {
-      if (failed.includes(Number(h.id)) || Number(h.resting_until) > this.now() || !this.can(h, t)) return false;
+      if (failed.includes(Number(h.id)) || !this.can(h, t, true)) return false;
       if (this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length) return true;
       return Number(t.others_until) > this.now() && this.now() - Number(h.seen_at) < AROUND;
     });
@@ -538,9 +595,10 @@ export class Core {
     return String(this.sql("SELECT main_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0].main_ai);
   }
 
-  private can(h: Row, t: Row): boolean {
+  /** Whether this computer has the AI for it. now: and that AI isn't out of capacity. */
+  private can(h: Row, t: Row, now = false): boolean {
     const ai = this.aiFor(t);
-    return usable(h).some((a) => ai === "any" || a === ai);
+    return (now ? free(h, this.now()) : usable(h)).some((a) => ai === "any" || a === ai);
   }
 
   // ---------- What the pages show ----------
@@ -552,26 +610,26 @@ export class Core {
       now, ais: this.teams.ais(),
       clients: this.sql("SELECT * FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
       teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.removed = 0 ORDER BY t.id").map((t) => ({
-        id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: JSON.parse(String(t.limits)) as Limits,
+        id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
       })),
       runs: this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id ORDER BY r.id DESC LIMIT 20").map((r) => {
-        const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ?", r.id);
+        const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? ORDER BY id", r.id);
         const mine = jobs.filter((j) => j.kind === "member");
         const done = mine.length ? Number(this.sql("SELECT COUNT(*) AS n FROM progress WHERE task_id IN (SELECT id FROM tasks WHERE run_id = ?)", r.id)[0].n) : 0;
         const waiting = jobs.find((j) => j.status === "waiting");
         return {
           id: Number(r.id), team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
           itemsDone: done, items: mine.reduce((a, j) => a + Number(j.items), 0),
-          waitingFor: waiting && !jobs.some((j) => j.status === "working") ? this.waitingFor(waiting, online) : "",
+          waitingFor: waiting && !jobs.some((j) => j.status === "working") ? this.waitingFor({ ...waiting, limits: r.limits }, online) : "",
         };
       }),
       helpers: helpers.map((h) => {
-        const t = this.sql("SELECT title FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id)[0];
-        const rest = num(h.resting_until);
+        const jobs = this.sql("SELECT title, ai FROM tasks WHERE status = 'working' AND helper_id = ? ORDER BY id", h.id).map((t) => `"${t.title}"${t.ai ? ` with ${t.ai}` : ""}`);
+        const resting = usable(h).filter((a) => !free(h, now).includes(a));
         return {
           id: Number(h.id), name: String(h.name), ais: JSON.parse(String(h.ais)) as string[], online: online.includes(Number(h.id)), seenAt: num(h.seen_at),
-          doing: rest && rest > now ? "Out of capacity for now" : t ? `Working on "${t.title}"` : "", problem: this.problemOf(h),
+          doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
     };
@@ -586,10 +644,11 @@ export class Core {
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
-      limits: JSON.parse(String(r.limits)) as Limits, jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
+      limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       jobs: this.sql("SELECT t.*, a.name AS member, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? ORDER BY t.id", id).map((t) => ({
         id: Number(t.id), kind: t.kind as "lead" | "member", member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
-        note: String(t.note), items: Number(t.items), done: this.itemsOf(t).done, waitingFor: t.status === "waiting" ? this.waitingFor(t, online) : "",
+        note: String(t.note), items: Number(t.items), done: this.itemsOf(t).done, waitingFor: t.status === "waiting" ? this.waitingFor({ ...t, limits: r.limits }, online) : "",
+        after: this.waitsFor(t, true).map((w) => String(w.title)), on: t.status === "working" ? [this.helperName(num(t.helper_id)), t.ai].filter(Boolean).join(", ") : "",
       })),
       events: this.sql("SELECT at, text FROM events WHERE run_id = ? ORDER BY n", id).map((e) => ({ at: Number(e.at), text: String(e.text) })),
     };
@@ -601,8 +660,12 @@ export class Core {
     return said.length ? `${said.join(". ")}, then press Try again.` : "";
   }
 
-  /** Which computer a waiting job is waiting for, in words. */
+  /** What a waiting job is waiting for, in words: other jobs, or which computer. */
   private waitingFor(t: Row, online: number[]): string {
+    const first = this.waitsFor(t).map((w) => `"${w.title}"`);
+    if (first.length) return `Starts when ${and(first)} ${first.length > 1 ? "are" : "is"} finished.`;
+    const { atOnce } = limitsOf(t);
+    if (this.fullUp(t, atOnce)) return `Starts when another job is finished. This team does ${atOnce === 1 ? "one job" : `${atOnce} jobs`} at a time.`;
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
     if (!helpers.length) return "No computer is added yet. Add one to start.";
     const ai = this.aiFor(t);
@@ -611,8 +674,10 @@ export class Core {
     if (!able.length && fix) return fix;
     if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.`;
     const up = able.filter((h) => online.includes(Number(h.id)));
-    const ready = up.filter((h) => !(Number(h.resting_until) > this.now()));
-    if (ready.length) return `Waiting for ${(ready.find((h) => !list(t.failed_on).includes(Number(h.id))) ?? ready[0]).name} to pick it up.`;
+    const ready = up.filter((h) => this.can(h, t, true));
+    const idle = ready.filter((h) => !this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length);
+    if (idle.length) return `Waiting for ${(idle.find((h) => !list(t.failed_on).includes(Number(h.id))) ?? idle[0]).name} to pick it up.`;
+    if (ready.length) return `Waiting for ${ready[0].name}, which is busy with other work.`;
     if (up.length) return `Waiting for ${up[0].name}: its AI is out of capacity for now.${fix && ` ${fix}`}`;
     const last = able.find((h) => Number(h.id) === num(t.helper_id)) ?? able[0];
     return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.${fix && ` ${fix}`}`;
@@ -651,16 +716,16 @@ export class Core {
   }
 
   /** The only place a job's status changes. */
-  private jobTo(t: Row, to: JobStatus, set: { helper?: number; handover?: number; note?: string; failures?: number; failedOn?: number[]; givenBack?: boolean }): void {
+  private jobTo(t: Row, to: JobStatus, set: { helper?: number; handover?: number; note?: string; failures?: number; failedOn?: number[]; givenBack?: boolean; ai?: string }): void {
     const from = t.status as JobStatus;
     if (!JOB_CHANGES[from].includes(to)) throw new Error(`A job can't go from ${from} to ${to}.`);
     this.countBefore(t, to === "working");
     const over = to === "done" || to === "stopped" || to === "stuck";
     const changed = this.sql(
-      "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ?, failed_on = ?, others_until = ?, given_back = ? WHERE id = ? AND status = ? RETURNING id",
+      "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ?, failed_on = ?, others_until = ?, given_back = ?, ai = ? WHERE id = ? AND status = ? RETURNING id",
       to, set.helper ?? t.helper_id, set.handover ?? t.handover, set.note ?? "", set.failures ?? t.failures,
       to === "working" ? this.now() + this.hold : null, over ? this.now() : null,
-      set.failedOn ? JSON.stringify(set.failedOn) : t.failed_on, set.failedOn ? this.now() + OTHERS_FIRST : null, set.givenBack ? t.handover : t.given_back, t.id, from,
+      set.failedOn ? JSON.stringify(set.failedOn) : t.failed_on, set.failedOn ? this.now() + OTHERS_FIRST : null, set.givenBack ? t.handover : t.given_back, set.ai ?? t.ai, t.id, from,
     );
     if (!changed.length) throw new Error("The job changed at the same time.");
     this.signals.news = true;
@@ -712,17 +777,17 @@ export class Core {
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
     return {
-      id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team),
+      id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
       goal: String(run.request), title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions) })) : [],
-      jobsLeft: lead ? (JSON.parse(String(run.limits)) as Limits).jobs - this.jobsUsed(Number(run.id)) : 0,
-      results: lead
-        ? this.sql("SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done' ORDER BY t.id", run.id)
-            .map((m) => ({ title: String(m.title), member: String(m.member), items: this.itemsOf(m).done }))
-        : [],
+      jobsLeft: lead ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
+      results: this.sql(
+        `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
+         AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, lead ? 1 : 0, t.waits_for,
+      ).map((m) => ({ title: String(m.title), member: String(m.member), items: this.itemsOf(m).done })),
     };
   }
 

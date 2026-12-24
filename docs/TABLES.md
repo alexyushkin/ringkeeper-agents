@@ -1,18 +1,18 @@
 # The home's tables
 
-The rule behind all of them: **everything about work belongs to exactly one team, and a team to exactly one client.** A helper is only ever given one job, put together from that job's own team.
+The rule behind all of them: **everything about work belongs to exactly one team, and a team to exactly one client.** Each job a helper gets is put together from that job's own team, and a helper never works for two teams at the same time.
 
 ## In M1
 
 | Table | Holds | Belongs to |
 |---|---|---|
 | settings | Version, sign-in protection | the home |
-| helpers | Each computer, its hashed key or pairing code, its AIs and what is wrong with them | the home |
+| helpers | Each computer, its hashed key or pairing code, its AIs, what is wrong with them and which are out of capacity until when | the home |
 | clients | A client or project. The user's own work is one too | the home |
 | teams | Name and limits. A client can have several teams | one client |
 | agents | One row per version of each agent: instructions, main AI, backup AI. An agent keeps its number for good | one team |
 | runs | One request, its limits, time worked and waited, status and answer | one team |
-| tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on | one run |
+| tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on, which jobs must be finished first, and which AI does it | one run |
 | progress | One finished result, saved at once | one job |
 | results | Every version of a job's result, and who made it: an agent, or the user by editing | one job |
 | events | Who did what, where and on which AI | one run, or the home |

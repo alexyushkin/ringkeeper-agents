@@ -56,7 +56,7 @@ describe("no internet", () => {
     await until("A to let go", () => again.lines.some((l) => /moved on/.test(l)));
     const done = memberJob(run)!.done;
     assert.deepEqual(done.map((d) => d.helper), [...Array(byA).fill("Laptop A"), ...Array(5 - byA).fill("Laptop B")]);
-    assert.deepEqual(new Store(a.folder).state(), { job: null, unsent: [] });
+    assert.deepEqual(new Store(a.folder).state(), { jobs: [], unsent: [] });
   });
 });
 

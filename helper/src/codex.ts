@@ -65,13 +65,16 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
     const file = personalInstructions();
     return file ? unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`) : null;
   };
+  const written = new Set<Brief["kind"]>();
   return {
     name: CODEX, ready,
     async ask(brief, folder, signal) {
       const wrong = await ready();
       if (wrong) return wrong;
-      const shapeFile = join(settings, "codex-answer.json");
-      writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind)));
+      // Written once: another job's Codex may be reading it.
+      const shapeFile = join(settings, `codex-answer-${brief.kind}.json`);
+      if (!written.has(brief.kind)) writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind)));
+      written.add(brief.kind);
       const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder), "-"], question(brief), folder, signal);
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
       return readCodex(ran.out, settings, brief);

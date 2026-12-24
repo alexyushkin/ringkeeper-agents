@@ -43,6 +43,8 @@ export interface GivenJob {
   title: string;
   instructions: string;
   items: number;
+  /** Which jobs earlier in the same list must be finished first, counted from 1. Its member gets their results. */
+  after?: number[];
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
@@ -55,6 +57,10 @@ export interface Job {
   handover: number;
   kind: "lead" | "member";
   team: string;
+  /** A helper never works for two teams at the same time. */
+  teamId?: number;
+  /** Which of the computer's AIs does this job. A home from before a computer could have several doesn't say. */
+  ai?: string;
   member: { name: string; instructions: string; version: number };
   /** Its agent's own skills, and the rules for everyone in the team. A helper from before M2 ignores them. */
   skills: { title: string; text: string }[];
@@ -68,9 +74,10 @@ export interface Job {
   left: number[];
   decisions: string[];
   questions: string[];
-  /** For the lead: who can be given work, how many more jobs fit in the limit, and what came back. */
+  /** For the lead: who can be given work, and how many more jobs fit in the limit. */
   members: { name: string; instructions: string }[];
   jobsLeft: number;
+  /** For the lead: everything that came back. For a member: only from the jobs this one waited for. */
   results: { title: string; member: string; items: DoneItem[] }[];
 }
 
@@ -115,6 +122,8 @@ export interface GiveBack {
 
 export interface Limits {
   jobs: number;
+  /** How many of the run's jobs may be worked on at the same time. */
+  atOnce: number;
   /** Minutes in which at least one computer works on the run. Waiting doesn't count. */
   minutes: number;
   /** Days of waiting in total, for example for a computer that is off. */

@@ -605,9 +605,9 @@ test("a home from before these limits is updated, and its work goes on", () => {
   // Back to how version 1 kept it.
   for (const t of ["skills", "rules"]) home.sql(`DROP TABLE ${t}`);
   home.sql("ALTER TABLE teams DROP COLUMN removed");
-  for (const c of ["failed_on", "others_until", "given_back", "gets"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
+  for (const c of ["failed_on", "others_until", "given_back", "gets", "waits_for", "ai"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
   for (const c of ["worked", "waited", "counted_to"]) home.sql(`ALTER TABLE runs DROP COLUMN ${c}`);
-  home.sql("ALTER TABLE helpers DROP COLUMN trouble");
+  for (const c of ["trouble", "rests"]) home.sql(`ALTER TABLE helpers DROP COLUMN ${c}`);
   home.sql("ALTER TABLE runs ADD COLUMN ends_at INTEGER NOT NULL DEFAULT 5");
   for (const t of ["runs", "teams"]) home.sql(`UPDATE ${t} SET limits = '{"jobs":20,"minutes":120}'`);
   home.sql("UPDATE settings SET value = '1' WHERE key = 'version'");
@@ -615,7 +615,7 @@ test("a home from before these limits is updated, and its work goes on", () => {
   core = home.reopen();
   core.tick();
   const page = core.runPage(run)!;
-  assert.deepEqual([page.status, page.limits], ["working", { jobs: 20, minutes: 120, waitingDays: 7 }]);
+  assert.deepEqual([page.status, page.limits], ["working", { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7 }]);
   assert.deepEqual(take(a).left, [2, 3]);
 });
 

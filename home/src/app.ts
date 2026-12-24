@@ -165,7 +165,10 @@ async function helperRoute(
   if (at === "GET /helper/live") return home.live(request, `helper:${helper}`);
   // Shapes are checked by the logic itself, so an odd value is refused there in plain words.
   const sent = request.method === "POST" ? await body(request) : {};
-  if (at === "POST /helper/next") return json(await call("next", helper, sent.started === true));
+  if (at === "POST /helper/next") {
+    const holding = Array.isArray(sent.holding) ? sent.holding.filter((n): n is number => Number.isInteger(n)).slice(0, 50) : [];
+    return json(await call("next", helper, sent.started === true, holding));
+  }
   if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));

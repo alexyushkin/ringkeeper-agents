@@ -10,14 +10,20 @@ export interface Settings {
   key: string;
   id: number;
   name: string;
-  ai: string;
+  /** The AIs it may use, by name. */
+  ais: string[];
+  /** How many jobs it does at the same time. */
+  atOnce: number;
 }
+
+export const AT_ONCE = 2;
 
 /** Something the home hasn't confirmed yet. Sent in order, and kept until the home answers. */
 export type Unsent = { to: "save"; body: SaveItem } | { to: "finish"; body: FinishJob } | { to: "give-back"; body: GiveBack };
 
 export interface State {
-  job: Job | null;
+  /** The jobs it is at, oldest first. */
+  jobs: Job[];
   unsent: Unsent[];
 }
 
@@ -34,7 +40,11 @@ export class Store {
   }
 
   settings(): Settings | null {
-    return this.read<Settings>("settings.json");
+    const s = this.read<Settings & { ai?: string }>("settings.json");
+    if (!s) return null;
+    // Written when a computer had one AI and did one job at a time.
+    const { ai, ...rest } = s;
+    return { ...rest, ais: s.ais ?? [ai!], atOnce: s.atOnce ?? AT_ONCE };
   }
 
   saveSettings(s: Settings): void {
@@ -46,7 +56,8 @@ export class Store {
   }
 
   state(): State {
-    return this.read<State>("state.json") ?? { job: null, unsent: [] };
+    const s = this.read<Partial<State> & { job?: Job | null }>("state.json");
+    return { jobs: s?.jobs ?? (s?.job ? [s.job] : []), unsent: s?.unsent ?? [] };
   }
 
   saveState(s: State): void {
@@ -61,11 +72,12 @@ export class Store {
   }
 
   /** Removes the folders of every other job. What was finished is in the home. */
-  clearJobFolders(keep: Job | null): void {
+  clearJobFolders(keep: Job[]): void {
     const jobs = join(this.folder, "jobs");
     mkdirSync(jobs, { recursive: true, mode: 0o700 });
+    const kept = new Set(keep.map(folderName));
     for (const name of readdirSync(jobs)) {
-      if (keep && name === folderName(keep)) continue;
+      if (kept.has(name)) continue;
       try {
         rmSync(join(jobs, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
       } catch {
@@ -123,7 +135,7 @@ export class Store {
   }
 }
 
-const folderName = (job: Job) => `${job.id}-${job.handover}`;
+export const folderName = (job: Job) => `${job.id}-${job.handover}`;
 
 function running(pid: number): boolean {
   try {

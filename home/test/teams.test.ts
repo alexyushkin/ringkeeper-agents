@@ -90,9 +90,9 @@ describe("clients and teams", () => {
   test("limits are whole numbers in a sensible range, and count for new requests", () => {
     const old = ask(1);
     const ok = { team: 1, name: "First team", jobs: 5, minutes: 30, waitingDays: 2 };
-    for (const [k, v] of [["jobs", 0], ["jobs", 201], ["jobs", "5"], ["minutes", 1.5], ["minutes", 1441], ["waitingDays", 31], ["waitingDays", null]] as const) refused("save-team", { ...ok, [k]: v }, /whole number/);
+    for (const [k, v] of [["jobs", 0], ["jobs", 201], ["jobs", "5"], ["minutes", 1.5], ["minutes", 1441], ["waitingDays", 31], ["waitingDays", null], ["atOnce", 0], ["atOnce", 11]] as const) refused("save-team", { ...ok, [k]: v }, /whole number/);
     edit("save-team", ok);
-    assert.deepEqual(core.runPage(ask(1))!.limits, { jobs: 5, minutes: 30, waitingDays: 2 });
+    assert.deepEqual(core.runPage(ask(1))!.limits, { jobs: 5, atOnce: 2, minutes: 30, waitingDays: 2 });
     assert.equal(core.runPage(old)!.limits.jobs, 20);
   });
 
@@ -302,7 +302,8 @@ test("a home from M1 is updated: its team, work and answers stay, and it can be 
   give("Mia", 2);
   for (const t of ["skills", "rules"]) home.sql(`DROP TABLE ${t}`);
   home.sql("ALTER TABLE teams DROP COLUMN removed");
-  home.sql("ALTER TABLE tasks DROP COLUMN gets");
+  for (const c of ["gets", "waits_for", "ai"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
+  home.sql("ALTER TABLE helpers DROP COLUMN rests");
   home.sql("UPDATE settings SET value = '2' WHERE key = 'version'");
   core = home.reopen();
   core = home.reopen();
