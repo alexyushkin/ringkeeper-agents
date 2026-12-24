@@ -23,21 +23,25 @@ const WRONG_WINDOW = 10 * MINUTE;
 const DEFAULT_LIMITS: Limits = { jobs: 20, minutes: 120 };
 
 // WITHOUT ROWID where the key is the order we read in: each insert is then one written row, which is what
-// Cloudflare's free plan counts.
+// Cloudflare's free plan counts. Every row about work belongs to one run, and a run to one team: docs/TABLES.md.
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
     code_hash TEXT, code_until INTEGER, key_hash TEXT, ais TEXT NOT NULL DEFAULT '[]',
     paired_at INTEGER, seen_at INTEGER, resting_until INTEGER)`,
-  `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, name TEXT NOT NULL, client TEXT, limits TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS agents (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
-    version INTEGER NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT)`,
+  // A client or project. The user's own work is one too, so every team has exactly one.
+  `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL)`,
+  // An agent keeps its id for good and belongs to one team. Each change of its instructions is a new version.
+  `CREATE TABLE IF NOT EXISTS agents (id INTEGER NOT NULL, version INTEGER NOT NULL, team_id INTEGER NOT NULL, name TEXT NOT NULL,
+    role TEXT NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT,
+    PRIMARY KEY (id, version)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
     ends_at INTEGER NOT NULL, ended_at INTEGER)`,
-  `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, agent_id INTEGER NOT NULL, kind TEXT NOT NULL,
-    title TEXT NOT NULL, instructions TEXT NOT NULL, items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
-    helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0, hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0,
+  `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, agent_id INTEGER NOT NULL,
+    agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
+    items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0, hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL, ended_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
   `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
@@ -58,7 +62,7 @@ const some = (v: unknown): unknown => v ?? {};
 
 export interface Overview {
   now: number;
-  teams: { id: number; name: string; client: string | null; members: { name: string; role: string }[]; limits: Limits }[];
+  teams: { id: number; name: string; client: string; members: { name: string; role: string }[]; limits: Limits }[];
   runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string }[];
 }
@@ -99,10 +103,11 @@ export class Core {
     for (const t of TABLES) this.sql(t);
     if (this.setting("version")) return;
     this.set("version", "1");
-    this.sql("INSERT INTO teams (id, name, client, limits) VALUES (1, 'First team', NULL, ?)", JSON.stringify(DEFAULT_LIMITS));
+    this.sql("INSERT INTO clients (id, name, own) VALUES (1, 'My own work', 1)");
+    this.sql("INSERT INTO teams (id, client_id, name, limits) VALUES (1, 1, 'First team', ?)", JSON.stringify(DEFAULT_LIMITS));
     // "any": whichever AI the helper has. A member set to one AI waits for a computer that has it.
-    this.sql("INSERT INTO agents (team_id, name, role, version, current, instructions, main_ai) VALUES (1, 'Lead', 'lead', 1, 1, ?, 'any')", LEAD);
-    this.sql("INSERT INTO agents (team_id, name, role, version, current, instructions, main_ai) VALUES (1, 'Mia', 'member', 1, 1, ?, 'any')", MEMBER);
+    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (1, 1, 1, 'Lead', 'lead', 1, ?, 'any')", LEAD);
+    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (2, 1, 1, 'Mia', 'member', 1, ?, 'any')", MEMBER);
   }
 
   /** What changed since the last call: look = helpers should ask for work or check their job, news = open pages should refresh. */
@@ -227,7 +232,7 @@ export class Core {
       const t =
         this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? ORDER BY id LIMIT 1", helperId)[0] ??
         this.sql(
-          `SELECT t.* FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE t.status = 'waiting'
+          `SELECT t.* FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.status = 'waiting'
            AND (a.main_ai = 'any' OR a.main_ai IN (SELECT value FROM json_each(?))) ORDER BY t.id LIMIT 1`,
           JSON.stringify(ais),
         )[0];
@@ -308,8 +313,8 @@ export class Core {
     }
     for (const j of move.jobs) {
       const m = members.get(j.member.toLowerCase())!;
-      this.sql("INSERT INTO tasks (run_id, agent_id, kind, title, instructions, items, status, created_at) VALUES (?, ?, 'member', ?, ?, ?, 'waiting', ?)",
-        run.id, m.id, j.title, j.instructions, j.items, this.now());
+      this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?)",
+        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now());
       this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}.`, { task: Number(t.id), helper: helperId, ai });
     }
     this.signals = { look: true, news: true };
@@ -402,8 +407,8 @@ export class Core {
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id");
     return {
       now,
-      teams: this.sql("SELECT * FROM teams ORDER BY id").map((t) => ({
-        id: Number(t.id), name: String(t.name), client: t.client as string | null, limits: JSON.parse(String(t.limits)) as Limits,
+      teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id ORDER BY t.id").map((t) => ({
+        id: Number(t.id), name: String(t.name), client: String(t.client), limits: JSON.parse(String(t.limits)) as Limits,
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
       })),
       runs: this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id ORDER BY r.id DESC LIMIT 20").map((r) => {
@@ -434,7 +439,7 @@ export class Core {
     return {
       id, team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: JSON.parse(String(r.limits)) as Limits, jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
-      jobs: this.sql("SELECT t.*, a.name AS member, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE t.run_id = ? ORDER BY t.id", id).map((t) => ({
+      jobs: this.sql("SELECT t.*, a.name AS member, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? ORDER BY t.id", id).map((t) => ({
         id: Number(t.id), kind: t.kind as "lead" | "member", member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
         note: String(t.note), items: Number(t.items), done: this.itemsOf(t).done, waitingFor: t.status === "waiting" ? this.waitingFor(t, online) : "",
       })),
@@ -446,7 +451,7 @@ export class Core {
   private waitingFor(t: Row, online: number[]): string {
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
     if (!helpers.length) return "No computer is added yet. Add one to start.";
-    const ai = String(this.sql("SELECT main_ai FROM agents WHERE id = ?", t.agent_id)[0].main_ai);
+    const ai = String(this.sql("SELECT main_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0].main_ai);
     const able = helpers.filter((h) => (JSON.parse(String(h.ais)) as string[]).some((a) => ai === "any" || a === ai));
     if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.`;
     const up = able.filter((h) => online.includes(Number(h.id)));
@@ -512,9 +517,9 @@ export class Core {
   }
 
   private addLeadJob(runId: number, teamId: number, title: string): void {
-    const lead = this.sql("SELECT id FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0];
-    this.sql("INSERT INTO tasks (run_id, agent_id, kind, title, instructions, items, status, created_at) VALUES (?, ?, 'lead', ?, '', 1, 'waiting', ?)",
-      runId, lead.id, title, this.now());
+    const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0];
+    this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at) VALUES (?, ?, ?, 'lead', ?, '', 1, 'waiting', ?)",
+      runId, lead.id, lead.version, title, this.now());
     this.signals = { look: true, news: true };
   }
 
@@ -533,7 +538,7 @@ export class Core {
 
   private itemsOf(t: Row): { done: DoneItem[]; left: number[] } {
     if (t.kind !== "member") return { done: [], left: [] };
-    const member = String(this.sql("SELECT name FROM agents WHERE id = ?", t.agent_id)[0].name);
+    const member = String(this.sql("SELECT name FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0].name);
     const done = this.sql("SELECT p.*, h.name AS helper FROM progress p JOIN helpers h ON h.id = p.helper_id WHERE p.task_id = ? ORDER BY p.n", t.id).map(
       (p): DoneItem => ({ ...(JSON.parse(String(p.item)) as Item), n: Number(p.n), member, helper: String(p.helper), ai: String(p.ai), savedAt: Number(p.saved_at) }),
     );
@@ -543,7 +548,7 @@ export class Core {
 
   /** Everything a helper needs to do the job, or to carry on where another one stopped. */
   private jobFor(taskId: number): Job {
-    const t = this.sql("SELECT t.*, a.name AS member, a.instructions AS how, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE t.id = ?", taskId)[0];
+    const t = this.sql("SELECT t.*, a.name AS member, a.instructions AS how, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.id = ?", taskId)[0];
     const run = this.sql("SELECT r.*, m.name AS team FROM runs r JOIN teams m ON m.id = r.team_id WHERE r.id = ?", t.run_id)[0];
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
@@ -555,7 +560,7 @@ export class Core {
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions) })) : [],
       jobsLeft: lead ? (JSON.parse(String(run.limits)) as Limits).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: lead
-        ? this.sql("SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done' ORDER BY t.id", run.id)
+        ? this.sql("SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done' ORDER BY t.id", run.id)
             .map((m) => ({ title: String(m.title), member: String(m.member), items: this.itemsOf(m).done }))
         : [],
     };

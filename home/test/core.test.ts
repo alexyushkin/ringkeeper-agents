@@ -355,7 +355,7 @@ describe("what is stored", () => {
     core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { ...item(1), text: `Bearer ${"x9".repeat(20)} ${secret}`, points: [{ text: `ghp_${"Ab3".repeat(12)}`, basis: "assumed" }] } });
     const j = take(a);
     core.giveBack(a, { job: j.id, handover: j.handover, ai: "ai-one", why: "failed", message: `401 for key ${secret}` });
-    const all = ["settings", "helpers", "teams", "agents", "runs", "tasks", "progress", "results", "events"].map((t) => JSON.stringify(home.sql(`SELECT * FROM ${t}`))).join();
+    const all = ["settings", "helpers", "clients", "teams", "agents", "runs", "tasks", "progress", "results", "events"].map((t) => JSON.stringify(home.sql(`SELECT * FROM ${t}`))).join();
     for (const s of [secret, "hunter2hunter2", "x9x9x9", "ghp_"]) assert.ok(!all.includes(s), s);
     assert.ok(all.includes("(hidden)"));
   });
@@ -384,5 +384,95 @@ describe("what is stored", () => {
     core = home.reopen();
     assert.equal(JSON.stringify(core.runPage(run)), before);
     assert.equal(core.overview().teams.length, 1);
+  });
+});
+
+describe("teams are kept apart", () => {
+  // Two teams of one client and one of another, each with a member called Mia. Every text has its team's own mark.
+  const TEAMS = [
+    { id: 11, client: 21, mark: "MARK-NORTH" },
+    { id: 12, client: 21, mark: "MARK-SOUTH" },
+    { id: 13, client: 22, mark: "MARK-OTHER" },
+  ];
+  const marked = (n: number, mark: string): Item => ({
+    ...item(n), title: `${mark} title ${n}`, text: `${mark} text`, points: [{ text: `${mark} point`, basis: "assumed" }],
+    sources: [{ url: `https://example.com/${mark}`, title: `${mark} page`, readAt: "2027-01-04T09:00:00.000Z" }], decisions: [`${mark} decision`], questions: [`${mark} question`],
+  });
+  beforeEach(() => {
+    home.sql("INSERT INTO clients (id, name) VALUES (21, 'Harbor Bakery'), (22, 'Pine Street Dental')");
+    for (const { id, client, mark } of TEAMS) {
+      home.sql("INSERT INTO teams (id, client_id, name, limits) VALUES (?, ?, ?, ?)", id, client, `${mark} team`, JSON.stringify({ jobs: 20, minutes: 120 }));
+      home.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (?, 1, ?, 'Lead', 'lead', 1, ?, 'any')", id * 10, id, `${mark} lead instructions`);
+      home.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (?, 1, ?, 'Mia', 'member', 1, ?, 'any')", id * 10 + 1, id, `${mark} member instructions`);
+      home.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (?, 1, ?, ?, 'member', 1, 'x', 'any')", id * 10 + 2, id, `Only in ${mark}`);
+    }
+  });
+
+  test("on the same helper, no job ever holds anything of another team", () => {
+    const runs = new Map(TEAMS.map(({ id, mark }) => [core.ask(id, `${mark} request`, `request-${mark}`).id, mark]));
+    const a = pair("Laptop A", "ai-one");
+    let jobs = 0;
+    for (let turn = 0; turn < 50; turn++) {
+      const next = core.next(a);
+      if (next.status !== "job") break;
+      jobs++;
+      const { job } = next;
+      const mark = TEAMS.find((t) => job.team.startsWith(t.mark))!.mark;
+      const others = TEAMS.filter((t) => t.mark !== mark).map((t) => t.mark);
+      const sent = { job: job.id, handover: job.handover, ai: "ai-one" };
+      const clean = (v: unknown) => { for (const o of others) assert.ok(!JSON.stringify(v).includes(o), `${mark} was given ${o}`); };
+      clean(job);
+      if (job.kind === "member") {
+        core.save(a, { ...sent, n: job.left[0], item: marked(job.left[0], mark) });
+        // Handed out again half-way: what is carried over is the team's own too.
+        const again = take(a);
+        clean(again);
+        assert.equal(again.done.length, 1);
+        core.save(a, { ...sent, handover: again.handover, n: again.left[0], item: marked(again.left[0], mark) });
+        assert.equal(core.finish(a, { ...sent, handover: again.handover }).status, "saved");
+      } else {
+        const move: LeadMove = job.results.length ? { do: "answer", text: `${mark} answer` } : { do: "give_work", jobs: [{ member: "Mia", title: `${mark} job`, instructions: `${mark} do it`, items: 2 }] };
+        assert.equal(core.finish(a, { ...sent, move }).status, "saved");
+      }
+    }
+    assert.equal(jobs, 9, "three turns for each of three teams");
+    for (const [run, mark] of runs) {
+      const page = JSON.stringify(core.runPage(run));
+      assert.match(page, new RegExp(`${mark} answer`));
+      for (const t of TEAMS) if (t.mark !== mark) assert.ok(!page.includes(t.mark));
+    }
+  });
+
+  test("a lead can't give work to another team's member, also of the same client", () => {
+    core.ask(11, "Request", "request-0011");
+    const a = pair("Laptop A", "ai-one");
+    const lead = take(a);
+    assert.deepEqual(lead.members.map((m) => m.name), ["Mia", "Only in MARK-NORTH"]);
+    for (const other of ["Only in MARK-SOUTH", "Only in MARK-OTHER"]) {
+      const r = core.finish(a, { job: lead.id, handover: lead.handover, ai: "ai-one", move: { do: "give_work", jobs: [{ member: other, title: "T", instructions: "I", items: 1 }] } });
+      assert.equal(r.status, "rejected");
+    }
+    // The same name in both teams means the lead's own team's member.
+    core.finish(a, { job: lead.id, handover: lead.handover, ai: "ai-one", move: { do: "give_work", jobs: [{ member: "Mia", title: "T", instructions: "I", items: 1 }] } });
+    assert.equal(take(a).member.instructions, "MARK-NORTH member instructions");
+  });
+
+  test("a helper can't save into a job it wasn't handed", () => {
+    core.ask(11, "Request", "request-0011");
+    core.ask(12, "Request", "request-0012");
+    const a = pair("Laptop A", "ai-one");
+    const mine = take(a);
+    assert.equal(core.finish(a, { job: mine.id + 1, handover: 1, ai: "ai-one", move: { do: "answer", text: "x" } }).status, "moved");
+    assert.equal(core.finish(a, { job: mine.id + 1, handover: 0, ai: "ai-one", move: { do: "answer", text: "x" } }).status, "moved");
+  });
+
+  test("a job keeps the version of the instructions it was given", () => {
+    const run = core.ask(11, "Request", "request-0011").id;
+    home.sql("UPDATE agents SET current = 0 WHERE id = 110");
+    home.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (110, 2, 11, 'Lead', 'lead', 1, 'newer', 'any')");
+    const a = pair("Laptop A", "ai-one");
+    const lead = take(a);
+    assert.deepEqual([lead.member.version, lead.member.instructions], [1, "MARK-NORTH lead instructions"]);
+    assert.equal(core.runPage(run)!.jobs.length, 1);
   });
 });
