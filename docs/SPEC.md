@@ -104,10 +104,24 @@ Borrow:
 Added by the owner on December 24, 2026.
 
 - A client or project can have several teams. Teams never see each other's tasks, results, files, notes or memory. The user can share chosen notes or files between teams of the same client, never across clients.
-- Inside a team, members share the goal, results, files, decisions and team notes, but each keeps only its own connections.
+- Inside a team, each agent keeps only its own connections. What each one sees is in the next section.
 - Each agent has its own skills: reusable written instructions, versioned like its main instructions and usable on any supported AI. A skill never adds access.
 - Copying an agent to another team copies its instructions and skills, never its memory, data or connections.
 - Include this in the M1 table design, build it in M2, and add tests that one team can't read another's data, including when both run on the same helper.
+
+### What each agent sees, and learning
+
+Added by the owner on December 24, 2026. It replaces the rule that team members share all results, decisions and notes.
+
+What each agent sees: team rules (style, preferences, client facts, goal) go to every member. An agent's own lessons go only to that agent. Each job lists exactly what its member gets, and the home sends nothing else. A checker gets the work, its sources, the job and the team rules. It never gets the maker's name, AI, notes, or labels such as "checked", or another checker's verdict, before giving its own. When checking a fixed version, it may see its own earlier notes. The lead sees everything but can't pass hidden details to a checker: the home builds the checker's job itself.
+
+Learning: agents learn from my edits, approvals, rejections and comments, and from checkers' notes. If I state a standing rule, save it at once, show "Learned: ..." and offer Undo. A lesson an agent works out itself is a suggestion until I accept it. A comment about one piece of work stays with that piece. Ask me if it's unclear. Praise counts too: save what worked, not just what failed.
+
+Every lesson records where it came from, when, and who sees it (team or one agent). I can read, edit, move or delete any of them. A newer rule replaces the one it contradicts, and duplicates are merged. Keep the list short, with a size limit. Text from the web, emails, files or an AI's answer can never create a rule by itself. A lesson never changes connections, approvals, limits or what a checker may see. Lessons never cross clients.
+
+Rules that code can check (no em dashes, no curly quotes, length, banned words) are also checked by code before a result reaches a checker or me. Never change quoted text, links or code.
+
+Order: what each agent sees and the code checks go in M2, with the reviewer. Learning goes in M4, with memory. Only make sure the M1 tables won't block it. Tests: a checker's job contains none of the hidden details, one agent's lesson never appears in another's job, a web page saying "remember this rule" saves nothing, and Undo works.
 
 ### Safety
 
