@@ -96,10 +96,10 @@ const act = (fn) => async () => { try { say(""); await fn(); } catch (e) { say(e
 
 function runRow(r) {
   return el("li", {},
-    el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou ? "asking" : r.waitingFor ? "waiting" : r.status)),
+    el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
     el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt)),
-    r.needsYou ? el("p", {}, needYou(r.needsYou)) : null,
+    r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null,
     r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
 const needYou = (n) => n === 1 ? "One result needs your decision." : n + " results need your decision.";
@@ -268,7 +268,7 @@ function agentForm(t, a, o) {
     { name: "name", label: "Name", max: 60, value: a && a.name },
     { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with." },
     { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "With one AI chosen, jobs wait for a computer that has it." },
-    { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Kept here, but not used yet. That comes with a later update." },
+    { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Goes on with a job only while the main AI is out of capacity. Never when the main AI is signed out, refused or failed: then you are told." },
   ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, ...(a ? { id: a.id, version: a.version } : {}) }),
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
     a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
@@ -308,7 +308,8 @@ function result(r, j, d) {
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, el("p", { class: "answer" }, "To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
-    more, d.version > 1 || d.why ? el("p", { class: "soft" }, el("a", { href: at }, plural(d.version, "version") + " and what was said")) : null);
+    more, d.version > 1 || d.why || d.canEdit ? el("p", { class: "soft" }, d.version > 1 || d.why ? el("a", { href: at }, plural(d.version, "version") + " and what was said") : null, d.canEdit && (d.version > 1 || d.why) ? " · " : null,
+      d.canEdit ? el("a", { href: at + "/edit", "aria-label": "Edit result " + d.n }, "Edit") : null) : null);
 }
 
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
@@ -325,24 +326,50 @@ function decideForm(run, job, n, how, all) {
   const send = (more) => api("runs/" + run + "/decide", { job, n, version: v.version, do: how, ...more });
   if (how === "edit") return form("Edit result " + n, back, "Save as the new version", [
     { name: "title", label: "Name", max: 500, value: v.title },
-    { name: "text", label: "Text", max: 20000, long: true, value: v.text, hint: "Your version counts as it is: nobody checks it again. The one before is kept." },
+    { name: "text", label: "Text", max: 20000, long: true, value: v.text, hint: "Your version counts as it is: nobody checks it again. The one before is kept. Work already going on keeps the old text, but a final answer being written starts again with yours." },
   ], send);
   form("Send back result " + n, back, "Send back", [{ name: "comment", label: "What should change?", max: 2000, long: true, hint: "The one who makes it again gets your words, and so does the reviewer." }], send);
+}
+
+const answerForm = (r) => form("Edit the final answer", "#/work/" + r.id, "Save as the new version", [
+  { name: "text", label: "Answer", max: 20000, long: true, value: r.answers[0].text, hint: "The version before is kept." },
+], (v) => api("runs/" + r.id + "/answer", { version: r.answers[0].version, text: v.text }));
+
+const replyForm = (r, q) => form("Answer the lead", "#/work/" + r.id, "Send the answer", [
+  { name: "text", label: "Your answer", max: 4000, long: true, hint: "The lead uses it for the rest of this work. It doesn't approve any action." },
+], (v) => api("runs/" + r.id + "/reply", { n: q.n, text: v.text }), [el("section", {}, el("h2", {}, "The question"), el("p", { class: "answer" }, q.question))]);
+
+function questionBox(r) {
+  const q = r.status === "working" && r.questions.find((x) => x.answer === null);
+  const before = r.questions.filter((x) => x.answer !== null);
+  return [q ? el("section", { class: "decide" }, el("h2", {}, "The lead asks you"), el("p", { class: "answer" }, q.question), el("p", { class: "soft" }, "The work waits for your answer."),
+    el("div", { class: "buttons" }, button("#/work/" + r.id + "/reply", "Answer"), el("button", { class: "quiet", onclick: act(() => api("runs/" + r.id + "/reply", { n: q.n, decide: true })) }, "Let the lead decide"))) : null,
+  before.length ? el("section", {}, el("h2", {}, "What the lead asked you"), el("ul", {}, before.map((x) => el("li", {}, el("p", { class: "answer" }, x.question), el("p", { class: "answer" }, "You: " + x.answer))))) : null];
+}
+
+function answerBox(r) {
+  if (!r.answers.length) return null;
+  const [now, ...old] = r.answers;
+  return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : "The lead's answer"),
+    r.answerIsOlder ? el("p", {}, "You changed a result after this answer was written, so it may still hold the old text.") : null,
+    el("p", { class: "answer" }, now.text), el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
+    old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), el("p", { class: "answer" }, v.text)))) : null);
 }
 
 function workPage(r) {
   const jobs = r.jobs.filter((j) => j.kind === "member");
   // While something is being worked on, only the job itself says what it waits for.
   const needs = r.status === "working" ? jobs.filter((j) => j.status === "asking").flatMap((j) => j.done).filter((d) => d.state === "user").length : 0;
+  const asks = r.status === "working" && r.questions.some((q) => q.answer === null);
   const waiting = r.jobs.some((j) => j.status === "working") ? null : r.jobs.find((j) => j.waitingFor);
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null,
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
-      r.answer ? el("section", {}, el("h2", {}, "The lead's answer"), el("p", { class: "answer" }, r.answer)) : null,
+      ...questionBox(r).filter(Boolean), answerBox(r) || "",
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
@@ -372,6 +399,11 @@ function pageFor(hash) {
   const team = (id) => api("teams/" + id), agent = (id, a) => api("teams/" + id + "/agents/" + a);
   const n = (v) => v === "new" ? null : Number(v);
   if ((m = of(/^#\/work\/(\d+)$/))) return { load: () => api("runs/" + m[1]), draw: workPage };
+  if ((m = of(/^#\/work\/(\d+)\/(reply|answer)$/))) return { form: true, load: () => api("runs/" + m[1]), draw: (r) => {
+    const q = r.questions.find((x) => x.answer === null);
+    if (m[2] === "reply" ? q && r.status === "working" : r.answers.length) return m[2] === "reply" ? replyForm(r, q) : answerForm(r);
+    location.hash = "#/work/" + m[1];
+  } };
   if ((m = of(/^#\/work\/(\d+)\/job\/(\d+)\/result\/(\d+)(?:\/(edit|back))?$/))) return { form: !!m[4], load: () => api("runs/" + m[1] + "/results/" + m[2] + "/" + m[3]),
     draw: (all) => m[4] ? decideForm(Number(m[1]), Number(m[2]), Number(m[3]), m[4], all) : versionsPage(Number(m[1]), all) };
   if ((m = of(/^#\/team\/(\d+)\/writing$/))) return { form: true, load: () => team(m[1]), draw: writingForm };

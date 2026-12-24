@@ -38,7 +38,7 @@ export class HomeObject extends DurableObject<Env> {
   async call(name: CallName, args: unknown[]): Promise<{ value: unknown } | { problem: string }> {
     this.measured.calls++;
     try {
-      const all = name === "overview" ? [this.online()] : name === "runPage" ? [args[0], this.online()] : args;
+      const all = name === "overview" ? [this.online()] : name === "runPage" ? [args[0], this.online()] : name === "next" ? [...args.slice(0, 3), this.online()] : args;
       const value = (this.core[name] as (...a: unknown[]) => unknown).apply(this.core, all);
       if (name === "removeHelper") for (const ws of this.ctx.getWebSockets(`helper:${args[0]}`)) ws.close(4001, "removed");
       return { value };
@@ -71,7 +71,10 @@ export class HomeObject extends DurableObject<Env> {
   }
 
   webSocketClose(ws: WebSocket): void {
-    if (this.ctx.getTags(ws).includes("helper")) this.ring("page");
+    if (!this.ctx.getTags(ws).includes("helper")) return;
+    this.ring("page");
+    // A job may have waited for this computer's AI. Now another one may go on with the backup.
+    this.ring("helper");
   }
 
   async alarm(): Promise<void> {

@@ -77,7 +77,6 @@ With these choices:
 - **Copying to another client's team is allowed**, and the page says to look through the instructions first, because they may name the old client.
 - **A key typed into instructions, a skill or a rule is refused**, not hidden, so nobody relies on a text with a hole in it.
 - **All of an agent's skills go along with every question**, because an AI starts fresh each time. So there are limits: 10 skills and 40,000 characters per agent, 30 rules of 500 characters per team, and 12 members besides the lead.
-- **The backup AI can be chosen, but isn't used yet.** Part 4 does that, and the page says so.
 - **The lead says which jobs must be finished first**, and only jobs earlier in its list count, so jobs can never wait for each other in a circle.
 - **A member sees another job's results only if its own job waited for that job.** The lead sees everything.
 - **Two jobs of a request at the same time**, on all computers together, unless the team's limit says otherwise (1 to 10). A computer has a limit of its own, `--at-once`, also 2.
@@ -96,6 +95,14 @@ With these choices:
 - **You decide when the job has nothing else to do.** Your own version counts as it is: nobody checks it again. The points of the old version don't move to it, because they belonged to the old text.
 - **The lead's final answer is checked for your writing rules too**, but not for length. After 2 tries you get it anyway, with a word about what is wrong.
 - **Waiting for your decision is waiting**, so it stops after 7 days like any other. Everything finished is kept.
+- **A main AI counts as out of capacity** when it rests on at least one computer and no computer that is on could use it right now. Then the backup may take the job, on any computer that has it. A computer that is off doesn't hold the backup back, because it may stay off for days.
+- **The backup keeps the job it started**, also when the main AI is back. The next job goes to the main AI again.
+- **The lead can ask you at most 3 times for each request**, and is told to ask only if the work would go wrong otherwise. The work waits for your answer, and that counts as waiting. You can also let the lead decide.
+- **Your answer goes to the lead only.** It writes what matters into the members' jobs, so a member still gets only what its job lists. An answer never approves an action.
+- **What a member couldn't settle** goes to the lead with its results. Only the lead asks you.
+- **You can change any result that passed**, also after the work is over. Work already going on keeps the old text, except a lead's turn: that starts again, which costs one more question to the AI. A result that is being made or checked can't be changed until that is done.
+- **You can change the final answer** when the work is done. If you changed a result after it was written, the page says that the answer may still hold the old text.
+- **A run that ends early says how much is finished**, and how much of that nobody checked. It can't be continued yet: raise the limit and ask again.
 - **A text that says who made it** is found by patterns such as "I checked this on" with the name of an AI, the member or the computer, and only where there is a reviewer. In other languages than English only a signature with the name is noticed.
 
 ## Open
@@ -103,6 +110,7 @@ With these choices:
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
 - The reviewer can't open links yet, so it judges only what is written. That changes when agents can read the web, in M3.
+- The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.
 - An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The helper keeps its key in a file only the user's account can read. Use the system's own key storage when the installer comes (M5).

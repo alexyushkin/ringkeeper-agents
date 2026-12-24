@@ -4,16 +4,20 @@ import type { Brief } from "./ai.ts";
 /** `found`: the files that were in the folder before it started. */
 export function invent(which: string, brief: Brief, found: string[], trouble = ""): unknown {
   if (brief.kind === "lead") {
+    // "ask me" in the request: one question. "always ask me": every time, whether it may or not.
+    const always = /always ask me/i.test(brief.goal);
+    if (always || (/ask me/i.test(brief.goal) && !brief.asked.length)) return { do: "ask", text: `Which town is it for? This is question ${brief.asked.length + 1}.` };
+    const told = brief.asked.map((a) => ` The user said: ${a.answer}`).join("");
     if (!brief.results.length && /, then /i.test(brief.goal)) {
       // "Find 4 suppliers and 3 ovens, then compare them": one job for each number side by side, and one after all of them.
       const member = brief.members[0].name;
       const [first, last] = brief.goal.split(/, then /i);
-      const jobs = [...first.matchAll(/\b(\d{1,2}) (\w+)/g)].map(([, n, what]) => ({ member, title: `Find ${n} ${what}`, instructions: `Work on: ${brief.goal}`, items: Math.min(50, Math.max(1, Number(n))), after: [] as number[] }));
-      return { do: "give_work", jobs: [...jobs, { member, title: last, instructions: `Work on: ${brief.goal}`, items: 1, after: jobs.map((_, i) => i + 1) }] };
+      const jobs = [...first.matchAll(/\b(\d{1,2}) (\w+)/g)].map(([, n, what]) => ({ member, title: `Find ${n} ${what}`, instructions: `Work on: ${brief.goal}${told}`, items: Math.min(50, Math.max(1, Number(n))), after: [] as number[] }));
+      return { do: "give_work", jobs: [...jobs, { member, title: last, instructions: `Work on: ${brief.goal}${told}`, items: 1, after: jobs.map((_, i) => i + 1) }] };
     }
     if (!brief.results.length) {
       const items = Math.min(50, Math.max(1, Number(/\b(\d{1,2})\b/.exec(brief.goal)?.[1] ?? 3)));
-      return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}`, items }] };
+      return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}${told}`, items }] };
     }
     const all = brief.results.flatMap((r) => r.items);
     return { do: "answer", text: `Here are ${all.length} made-up results.\n${all.map((i) => `${i.n}. ${i.title} (${i.links.join(", ") || "no source"})`).join("\n")}` };

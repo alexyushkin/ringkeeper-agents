@@ -9,7 +9,7 @@ export const JOB_CHANGES: Record<JobStatus, readonly JobStatus[]> = {
   working: ["working", "waiting", "checking", "asking", "done", "stopped", "stuck"],
   // All results are made, and the reviewer looks at them. From here they can go back, to the user, or be done.
   checking: ["checking", "waiting", "asking", "done", "stopped"],
-  // The user decides about a result that was sent back too often.
+  // The user decides about a result that was sent back too often, or answers the lead's question.
   asking: ["waiting", "checking", "done", "stopped"],
   done: [],
   stopped: [],

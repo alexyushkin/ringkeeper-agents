@@ -8,7 +8,7 @@ import type { FinishJob, GiveBack, SaveItem } from "./shared/types.ts";
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "edit" | "decide" | "versions";
+  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -139,6 +139,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const all = await call("versions", Number(work[1]), Number(work[2]), Number(work[3]));
     return all?.length ? json(all) : problem("That result isn't here any more.", 404);
   }
+  const words = /^\/api\/runs\/(\d{1,12})\/(reply|answer)$/.exec(pathname);
+  if (words && request.method === "POST") return json(await call(words[2] === "reply" ? "reply" : "changeAnswer", Number(words[1]), await body(request)));
   const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove|try-again))?$/.exec(pathname);
   if (one) {
     const id = Number(one[2]);

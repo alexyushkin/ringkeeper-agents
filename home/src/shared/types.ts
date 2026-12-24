@@ -79,7 +79,7 @@ export interface GivenJob {
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
-export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string };
+export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string } | { do: "ask"; text: string };
 
 /** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
 export interface Job {
@@ -110,6 +110,9 @@ export interface Job {
   jobsLeft: number;
   /** For the lead: everything that came back. For a member: only from the jobs this one waited for. */
   results: { title: string; member: string; items: DoneItem[]; /** Titles of results the user dropped on purpose. */ dropped?: string[] }[];
+  /** For the lead: what it asked the user before, what the user said, and how often it may still ask. */
+  asked?: { question: string; answer: string }[];
+  asksLeft?: number;
   /** What was sent back and has to be made again. */
   fix?: Fix[];
   /** For the reviewer: what to check, and the titles of the job's other results. */

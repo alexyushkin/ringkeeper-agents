@@ -152,6 +152,26 @@ describe("deciding about a result", () => {
   });
 });
 
+describe("answering the lead and changing the answer", () => {
+  test("only the signed-in user can, from this page only, never a helper", async () => {
+    const me = await signIn();
+    const h = await addHelper(me);
+    const { id } = (await (await send("POST", "/api/runs", { headers: me, body: { team: 1, request: "Find one", once: "reply-once-1" } })).json()) as { id: number };
+    const { job } = (await (await send("POST", "/helper/next", { from: null, headers: h.auth, body: {} })).json()) as { job: { id: number; handover: number; ai: string } };
+    const move = (m: unknown) => send("POST", "/helper/finish", { from: null, headers: h.auth, body: { job: job.id, handover: job.handover, ai: job.ai, move: m } });
+    assert.equal(((await (await move({ do: "ask", text: "Which town?" })).json()) as { status: string }).status, "saved");
+    for (const [what, body] of [["reply", { n: 1, text: "Harborville" }], ["answer", { version: 1, text: "Mine" }]] as const) {
+      const at = `/api/runs/${id}/${what}`;
+      assert.equal((await send("POST", at, { from: null, headers: h.auth, body })).status, 401, what);
+      assert.equal((await send("POST", at, { headers: me, body, from: "cross-site" })).status, 403, what);
+      assert.equal((await send("GET", at, { headers: me })).status, 404, what);
+    }
+    assert.deepEqual(await (await send("POST", `/api/runs/${id}/reply`, { headers: me, body: { n: 1, text: "Harborville" } })).json(), { n: 1 });
+    const early = await send("POST", `/api/runs/${id}/answer`, { headers: me, body: { version: 1, text: "Mine" } });
+    assert.deepEqual([early.status, /Reload the page/.test(((await early.json()) as { problem: string }).problem)], [400, true]);
+  });
+});
+
 describe("setting up teams", () => {
   test("the signed-in user can, from this page only, and a problem comes back in plain words", async () => {
     const me = await signIn();

@@ -26,6 +26,10 @@ To see jobs side by side, pair one computer with `--ai one --ai two` and ask for
 
 To see results sent back, ask for "Find 5 suppliers, send back 2". The reviewer returns the second one once, and only that one is made again. With "always send back 2" you are asked to decide after three tries.
 
+To see the lead ask you something first, add "ask me first" to a request.
+
+A member can have a main AI and a backup, under Change on the team's page. The backup goes on with a job only while the main AI is out of capacity. If the main AI is signed out or its key is refused, you are told what to fix instead.
+
 ## Claude and Codex
 
 Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
