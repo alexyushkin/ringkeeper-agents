@@ -56,6 +56,9 @@ export interface Job {
   kind: "lead" | "member";
   team: string;
   member: { name: string; instructions: string; version: number };
+  /** Its agent's own skills, and the rules for everyone in the team. A helper from before M2 ignores them. */
+  skills: { title: string; text: string }[];
+  rules: string[];
   /** What the user asked for. */
   goal: string;
   title: string;

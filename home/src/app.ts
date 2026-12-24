@@ -8,7 +8,7 @@ import type { FinishJob, GiveBack, SaveItem } from "./shared/types.ts";
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage";
+  | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "edit";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -126,6 +126,13 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     return json({ code: `${code.slice(0, 4)}-${code.slice(4)}`, until });
   }
   if (at === "POST /api/sign-out") return new Response("{}", { headers: { ...SAFE, "Content-Type": "application/json", "Set-Cookie": clearCookie() } });
+  const edit = /^\/api\/edit\/([a-z-]{1,30})$/.exec(pathname);
+  if (edit && request.method === "POST") return json(await call("edit", edit[1], await body(request)));
+  const team = /^\/api\/teams\/(\d{1,12})(?:\/agents\/(\d{1,12}))?$/.exec(pathname);
+  if (team && request.method === "GET") {
+    const found = team[2] ? await call("agentPage", Number(team[1]), Number(team[2])) : await call("teamPage", Number(team[1]));
+    return found ? json(found) : problem(`That ${team[2] ? "agent" : "team"} isn't here any more.`, 404);
+  }
   const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove|try-again))?$/.exec(pathname);
   if (one) {
     const id = Number(one[2]);

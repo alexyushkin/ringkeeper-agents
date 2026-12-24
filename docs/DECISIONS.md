@@ -25,6 +25,23 @@ Later that day, after testing M1:
 - **An AI that is signed out, missing or has a refused key is the computer's problem, not the job's.** That computer gets no more jobs for that AI until it's fixed, and it isn't one of the 3 failures. Another computer takes over, or the job waits and the user is told what to fix.
 - **A job that failed on one computer goes to a different one first**, if there is one.
 
+**M2, approved the same day**, with made-up AIs only and nothing on Cloudflare. Six parts, each its own pull request:
+
+1. Teams you can set up: clients, teams and agents, with instructions, skills, team rules, limits, and a main and backup AI.
+2. Jobs in order and side by side. A computer can use several AIs and do several jobs at once, 2 per run by default.
+3. The reviewer, send-backs, versions, and the rules that code checks.
+4. The backup AI, all limits, questions to the user, and editing a result.
+5. Notes, files, and sharing them between teams of the same client.
+6. The whole scenario, and one real run after the owner's OK.
+
+With these choices:
+
+- **A result that still fails after 2 send-backs** waits for the user to accept it, edit it, send it back with a comment or drop it. Other jobs go on. The final answer waits.
+- **A result that gives away who made it**, such as "I checked this on Claude", goes back for rewording before the reviewer sees it. Claude as a topic is fine.
+- **Files are text only in M2.** Codex can't open files with its current lock, so the text goes into the question. PDFs and pictures come with M3.
+- **Reading the web comes in M3**, with its own safety check. M2's work stays made up.
+- **An API key and a local model come in M5.**
+
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
@@ -50,6 +67,17 @@ Later that day, after testing M1:
 - **What each question used** is noted on the computer, in `ai-use.log`, as numbers only.
 - **The lead is told to give the work out**, one result for each thing the user asked for. Real Claude first did all 10 itself, then asked a member for one result holding all 10. Either way nothing is saved until the end. This is only an instruction to the AI: the home can't tell how many results a request needs.
 - **A failed job is kept for another computer** as long as that one is busy, and for 2 minutes if it's idle. After that the first computer may try again.
+
+## Chosen while building M2
+
+- **A team stays with its client.** It can be renamed, but never moved: its work, notes and connections belong to one client.
+- **A change counts for jobs given out from then on.** A job already given out keeps its instructions, AI, skills and rules.
+- **A removed team or member only disappears from the pages.** Finished work stays. A client that ever had a team can't be removed.
+- **A copied agent starts with any AI.** Its AI setting isn't copied, only its instructions and skills. A copied lead becomes a member.
+- **Copying to another client's team is allowed**, and the page says to look through the instructions first, because they may name the old client.
+- **A key typed into instructions, a skill or a rule is refused**, not hidden, so nobody relies on a text with a hole in it.
+- **All of an agent's skills go along with every question**, because an AI starts fresh each time. So there are limits: 10 skills and 40,000 characters per agent, 30 rules of 500 characters per team, and 12 members besides the lead.
+- **The backup AI can be chosen, but isn't used yet.** Part 4 does that, and the page says so.
 
 ## Open
 

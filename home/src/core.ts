@@ -7,6 +7,8 @@ import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { JobStatus, RunStatus } from "./shared/status.ts";
 import { isTrouble, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
+import { TEAM_TABLES, Teams } from "./teams.ts";
+import type { AgentPage, TeamPage } from "./teams.ts";
 import type { DoneItem, FinishJob, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem } from "./shared/types.ts";
 
 export type Value = string | number | null;
@@ -23,7 +25,6 @@ export const MAX_FAILURES = 3;
 const MAX_REQUEST = 10_000;
 const WRONG_LIMIT = 10;
 const WRONG_WINDOW = 10 * MINUTE;
-const DEFAULT_LIMITS: Limits = { jobs: 20, minutes: 120, waitingDays: 7 };
 /** How long a job that failed on one computer is kept for another one that has nothing to do. */
 export const OTHERS_FIRST = 2 * MINUTE;
 /** An idle helper asks at least every 10 minutes, and that is written down at most every 5. */
@@ -38,7 +39,8 @@ const TABLES = [
     paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}')`,
   // A client or project. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
-  `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
+    removed INTEGER NOT NULL DEFAULT 0)`,
   // An agent keeps its id for good and belongs to one team. Each change of its instructions is a new version.
   `CREATE TABLE IF NOT EXISTS agents (id INTEGER NOT NULL, version INTEGER NOT NULL, team_id INTEGER NOT NULL, name TEXT NOT NULL,
     role TEXT NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT,
@@ -50,7 +52,7 @@ const TABLES = [
     agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
     items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0,
     hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ended_at INTEGER,
-    failed_on TEXT NOT NULL DEFAULT '[]', others_until INTEGER, given_back INTEGER NOT NULL DEFAULT 0)`,
+    failed_on TEXT NOT NULL DEFAULT '[]', others_until INTEGER, given_back INTEGER NOT NULL DEFAULT 0, gets TEXT NOT NULL DEFAULT '{}')`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
   `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
   `CREATE TABLE IF NOT EXISTS progress (task_id INTEGER NOT NULL, n INTEGER NOT NULL, handover INTEGER NOT NULL,
@@ -60,6 +62,7 @@ const TABLES = [
     data TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (task_id, version)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS events (run_id INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, task_id INTEGER,
     helper_id INTEGER, ai TEXT, text TEXT NOT NULL, PRIMARY KEY (run_id, n)) WITHOUT ROWID`,
+  ...TEAM_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -76,8 +79,8 @@ const TO_VERSION_2 = [
   "ALTER TABLE tasks ADD COLUMN given_back INTEGER NOT NULL DEFAULT 0",
 ];
 
-const LEAD = "You lead the team. Split the request into jobs, give them to the members, and give one final answer with sources.";
-const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
+/** From version 2: there was one team, and no page to change it. New tables are made by TABLES. */
+const TO_VERSION_3 = ["ALTER TABLE teams ADD COLUMN removed INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN gets TEXT NOT NULL DEFAULT '{}'"];
 
 const oneLine = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
 const list = (v: Value | undefined) => JSON.parse(String(v)) as number[];
@@ -89,7 +92,10 @@ const some = (v: unknown): unknown => v ?? {};
 
 export interface Overview {
   now: number;
-  teams: { id: number; name: string; client: string; members: { name: string; role: string }[]; limits: Limits }[];
+  /** Which AIs an agent can be set to. */
+  ais: string[];
+  clients: { id: number; name: string; own: boolean }[];
+  teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
   runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string }[];
 }
@@ -119,6 +125,7 @@ export class Core {
   private readonly now: () => number;
   private readonly tx: <T>(fn: () => T) => T;
   private readonly hold: number;
+  private readonly teams: Teams;
   private signals = { look: false, news: false };
 
   constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD) {
@@ -126,23 +133,18 @@ export class Core {
     this.now = now;
     this.tx = tx;
     this.hold = hold;
+    this.teams = new Teams(sql, now);
     this.tx(() => this.setUp());
   }
 
   private setUp(): void {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
-    if (version === "1") {
-      for (const change of TO_VERSION_2) this.sql(change);
-      this.set("version", "2");
-    }
-    if (version) return;
-    this.set("version", "2");
-    this.sql("INSERT INTO clients (id, name, own) VALUES (1, 'My own work', 1)");
-    this.sql("INSERT INTO teams (id, client_id, name, limits) VALUES (1, 1, 'First team', ?)", JSON.stringify(DEFAULT_LIMITS));
-    // "any": whichever AI the helper has. A member set to one AI waits for a computer that has it.
-    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (1, 1, 1, 'Lead', 'lead', 1, ?, 'any')", LEAD);
-    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai) VALUES (2, 1, 1, 'Mia', 'member', 1, ?, 'any')", MEMBER);
+    if (version === "3") return;
+    if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
+    if (version) for (const change of TO_VERSION_3) this.sql(change);
+    else this.teams.first();
+    this.set("version", "3");
   }
 
   /** What changed since the last call: look = helpers should ask for work or check their job, news = open pages should refresh. */
@@ -246,7 +248,7 @@ export class Core {
     return this.tx(() => {
       const before = this.sql("SELECT id FROM runs WHERE once = ?", once)[0];
       if (before) return { id: Number(before.id) };
-      const team = this.sql("SELECT * FROM teams WHERE id = ?", teamId)[0];
+      const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
       const limits = JSON.parse(String(team.limits)) as Limits;
       const now = this.now();
@@ -266,6 +268,26 @@ export class Core {
       if (!run) return false;
       this.endRun(run, "stopped", "You stopped this. Everything finished before that is kept.");
       return true;
+    });
+  }
+
+  // ---------- The user: setting up teams ----------
+
+  teamPage(id: number): TeamPage | null {
+    return this.teams.teamPage(id);
+  }
+
+  agentPage(teamId: number, agentId: number): AgentPage | null {
+    return this.teams.agentPage(teamId, agentId);
+  }
+
+  /** One change to a client, team, agent, skill or rule. */
+  edit(what: string, sent: Record<string, unknown>): { id: number } {
+    return this.tx(() => {
+      const done = this.teams.edit(what, sent);
+      // Only for open pages. Jobs keep what they were given, so helpers have nothing new to look at.
+      this.signals.news = true;
+      return done;
     });
   }
 
@@ -369,8 +391,8 @@ export class Core {
     }
     for (const j of move.jobs) {
       const m = members.get(j.member.toLowerCase())!;
-      this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?)",
-        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now());
+      this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?)",
+        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id)));
       this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}.`, { task: Number(t.id), helper: helperId, ai });
     }
     this.signals = { look: true, news: true };
@@ -527,9 +549,10 @@ export class Core {
     const now = this.now();
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id");
     return {
-      now,
-      teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id ORDER BY t.id").map((t) => ({
-        id: Number(t.id), name: String(t.name), client: String(t.client), limits: JSON.parse(String(t.limits)) as Limits,
+      now, ais: this.teams.ais(),
+      clients: this.sql("SELECT * FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
+      teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.removed = 0 ORDER BY t.id").map((t) => ({
+        id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: JSON.parse(String(t.limits)) as Limits,
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
       })),
       runs: this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id ORDER BY r.id DESC LIMIT 20").map((r) => {
@@ -654,8 +677,8 @@ export class Core {
 
   private addLeadJob(runId: number, teamId: number, title: string): void {
     const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0];
-    this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at) VALUES (?, ?, ?, 'lead', ?, '', 1, 'waiting', ?)",
-      runId, lead.id, lead.version, title, this.now());
+    this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets) VALUES (?, ?, ?, 'lead', ?, '', 1, 'waiting', ?, ?)",
+      runId, lead.id, lead.version, title, this.now(), this.teams.listFor(teamId, Number(lead.id)));
     this.signals = { look: true, news: true };
   }
 
@@ -691,6 +714,7 @@ export class Core {
     return {
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
+      ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
       goal: String(run.request), title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions) })) : [],

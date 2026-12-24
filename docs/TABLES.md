@@ -17,13 +17,20 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | results | Every version of a job's result, and who made it: an agent, or the user by editing | one job |
 | events | Who did what, where and on which AI | one run, or the home |
 
+## In M2 so far
+
+| Table | Holds | Belongs to |
+|---|---|---|
+| skills | One row per version of each skill: title and written instructions. Stored under its agent, so it can't be read without naming the agent | one agent |
+| rules | Team rules, and in M4 agents' own lessons: the text, who sees it, where it came from and when, its status, and which rule it replaced. Stored under its team | one team, and one agent if it's that agent's own |
+
+Each job has a list of what it was given: the versions of its agent's skills, and the rules that were in use. Changing or removing one later doesn't change a job already given out. Teams can be removed, but their finished work stays.
+
 ## Added later
 
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
-| skills | One row per version of each skill: title and written instructions | one agent | M2 |
 | checks | One checker's verdict and notes on one version of a result | one job | M2 |
-| rules | Team rules and agents' own lessons: the text, who sees it, where it came from and when, whether it's a suggestion, and which rule it replaced | one team, and one agent if it's that agent's own | M2 for team rules, M4 for learning |
 | notes | Notes from the work: text, who wrote it, in which run | one team | M2 |
 | files | Files a job needs, up to 5 MB each | one team | M2 |
 | shares | One note or file that the user let one other team read | the team that may read it | M2 |

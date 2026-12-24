@@ -42,7 +42,7 @@ const addHelper = async (me: Record<string, string>, name = "Laptop A") => {
 
 describe("signing in", () => {
   test("nothing is shown or changed without the password", async () => {
-    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["GET", "/api/live"]]) {
+    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/live"]]) {
       assert.equal((await send(m, p, m === "POST" ? { body: {} } : {})).status, 401, p);
     }
     assert.match(await (await send("GET", "/")).text(), /Your home's password/);
@@ -132,6 +132,32 @@ describe("helpers", () => {
         assert.match(((await r.json()) as { status: string }).status, /^(moved|rejected)$/);
       }
     }
+  });
+});
+
+describe("setting up teams", () => {
+  test("the signed-in user can, from this page only, and a problem comes back in plain words", async () => {
+    const me = await signIn();
+    const add = (body: unknown, from?: string) => send("POST", "/api/edit/add-team", { headers: me, body, from });
+    assert.equal((await add({ name: "Reports", newClient: "Harbor Bakery" }, "cross-site")).status, 403);
+    const { id } = (await (await add({ name: "Reports", newClient: "Harbor Bakery" })).json()) as { id: number };
+    const team = (await (await send("GET", `/api/teams/${id}`, { headers: me })).json()) as { name: string; agents: { id: number }[] };
+    assert.equal(team.name, "Reports");
+    assert.equal((await send("GET", `/api/teams/${id}/agents/${team.agents[0].id}`, { headers: me })).status, 200);
+    // An agent is only found under its own team.
+    assert.equal((await send("GET", `/api/teams/1/agents/${team.agents[0].id}`, { headers: me })).status, 404);
+    assert.equal((await send("GET", "/api/teams/99", { headers: me })).status, 404);
+    for (const [what, body] of [["add-team", { name: "Reports", newClient: "harbor bakery" }], ["add-team", {}], ["save-agent", { team: "1" }], ["constructor", {}], ["save-rule", { team: 1, text: { a: 1 } }], ["save-skill", { team: 1, agent: 2, title: ["x"], text: 5 }]] as const) {
+      const r = await send("POST", `/api/edit/${what}`, { headers: me, body });
+      assert.equal(r.status, 400, what);
+      assert.match(((await r.json()) as { problem: string }).problem, /^[A-Z].*[.]$/);
+    }
+  });
+
+  test("a helper's key can't change or read a team", async () => {
+    const { auth } = await addHelper(await signIn());
+    assert.equal((await send("POST", "/api/edit/save-rule", { headers: auth, body: { team: 1, text: "x" } })).status, 401);
+    assert.equal((await send("GET", "/api/teams/1", { headers: auth })).status, 401);
   });
 });
 
