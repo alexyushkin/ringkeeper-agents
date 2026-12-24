@@ -89,6 +89,13 @@ test("in the question, notes and files are data, and only a member with some is 
   assert.match(question({ ...base, reads }), /leave "url" empty/);
   assert.doesNotMatch(question(base), /leave "url" empty|The notes and files for this job/);
   assert.match(question({ ...base, kind: "lead" }), /Leave "reads" empty/);
+  // Real Codex named notes of its own team as sources, and real agents noted a total with every result.
+  const line = { n: 1, kind: "note" as const, title: "N", size: 1, start: "S" };
+  for (const jobsLeft of [0, 5]) {
+    assert.match(outside(question({ ...base, kind: "lead", jobsLeft, shelf: [line, { ...line, n: 2, byAgent: true }] })), /never name one as a source/);
+    assert.doesNotMatch(question({ ...base, kind: "lead", jobsLeft, shelf: [line] }), /never name one as a source/);
+  }
+  assert.match(question(base), /"notes": usually empty\..*No totals, no progress/);
   assert.match(JSON.stringify(answerShape("lead")), /"reads"/);
   assert.match(JSON.stringify(answerShape("member")), /"notes"/);
   assert.doesNotMatch(JSON.stringify(answerShape("review")), /"reads"|"notes":\{"type":"array"/);

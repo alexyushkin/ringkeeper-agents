@@ -215,6 +215,24 @@ describe("notes from the work", () => {
     assert.equal(page(research, 1)!.text, "MINE");
   });
 
+  test("under one name, a job keeps only what was noted last", () => {
+    ask(research);
+    core.finish(helper, { ...stamp(take()), move: { do: "give_work", jobs: [{ member: "Mia", title: "Find", instructions: "I", items: 3 }] } });
+    const j = take();
+    for (const n of [1, 2, 3]) save(j, { notes: [{ title: n === 2 ? "running total" : "Running total", text: `TOTAL-${n}` }, ...(n === 1 ? [note(1)] : [])] }, n);
+    finish(j);
+    assert.deepEqual(core.teamPage(research)!.documents.map((d) => page(research, d.id)!.text).sort(), ["FACT-1", "TOTAL-3"]);
+    assert.match(core.runPage(1)!.events.map((e) => e.text).join("\n"), /Mia wrote 2 notes for the team\./);
+  });
+
+  test("the lead can tell them from what the user added", () => {
+    add(research, "Hours");
+    const j = jobWith(research);
+    save(j, { notes: [note(1)] });
+    finish(j);
+    assert.deepEqual(take().shelf!.map((s) => [s.title, s.byAgent]), [["Hours", undefined], ["About 1", true]]);
+  });
+
   test("agents fill at most half, so the user always has room, and the user is told", () => {
     for (let i = 1; i <= 50; i++) home.sql("INSERT INTO documents (team_id, id, kind, title, text, version, agent_id, run_id, changed_at) VALUES (?, ?, 'note', ?, ?, 1, 1, 1, 0)", research, i, `Old ${i}`, `OLD-${i}`);
     const j = jobWith(research);
