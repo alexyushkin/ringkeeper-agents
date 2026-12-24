@@ -37,6 +37,37 @@ export interface DoneItem extends Item {
   savedAt: number;
 }
 
+/** A result to make again: what it was, and why it came back. For the lead: its answer to the user. */
+export interface Fix {
+  n: number;
+  title: string;
+  text: string;
+  sources: Source[];
+  why: string[];
+}
+
+/** A result as the reviewer gets it. Who made it, where, on which AI, the maker's notes and which points were marked as
+ * checked have no field here, so they can't come along. */
+export interface ToCheck {
+  n: number;
+  title: string;
+  text: string;
+  points: string[];
+  sources: Source[];
+  /** What this reviewer said about the version before. */
+  before: string;
+  /** What the user said about it. */
+  user: string;
+}
+
+/** What the reviewer says about one result. */
+export interface Verdict {
+  n: number;
+  ok: boolean;
+  /** What to change, when it isn't ok. */
+  notes: string;
+}
+
 /** Work the lead gives to a member. */
 export interface GivenJob {
   member: string;
@@ -55,7 +86,7 @@ export interface Job {
   id: number;
   /** Goes up each time the job is handed out. A save with an older number is refused. */
   handover: number;
-  kind: "lead" | "member";
+  kind: "lead" | "member" | "review";
   team: string;
   /** A helper never works for two teams at the same time. */
   teamId?: number;
@@ -78,7 +109,12 @@ export interface Job {
   members: { name: string; instructions: string }[];
   jobsLeft: number;
   /** For the lead: everything that came back. For a member: only from the jobs this one waited for. */
-  results: { title: string; member: string; items: DoneItem[] }[];
+  results: { title: string; member: string; items: DoneItem[]; /** Titles of results the user dropped on purpose. */ dropped?: string[] }[];
+  /** What was sent back and has to be made again. */
+  fix?: Fix[];
+  /** For the reviewer: what to check, and the titles of the job's other results. */
+  check?: ToCheck[];
+  others?: string[];
 }
 
 export type NextAnswer =
@@ -104,6 +140,8 @@ export interface FinishJob {
   ai: string;
   /** Only for the lead's own job. */
   move?: LeadMove;
+  /** Only for the reviewer's job: one for each result. */
+  verdicts?: Verdict[];
 }
 
 /** The helper gives a job back without finishing it. What was saved stays saved. */
@@ -128,4 +166,6 @@ export interface Limits {
   minutes: number;
   /** Days of waiting in total, for example for a computer that is off. */
   waitingDays: number;
+  /** How often one result may be sent back. After that the user decides. */
+  sendBacks: number;
 }

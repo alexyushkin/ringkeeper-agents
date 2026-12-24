@@ -66,8 +66,8 @@ export class World {
   private helpers: { helper: Helper; done: Promise<unknown> }[] = [];
   readonly processes: ChildProcess[] = [];
 
-  async open(hold?: number): Promise<this> {
-    this.home = await startLocalHome(hold);
+  async open(hold?: number, reviewer = false): Promise<this> {
+    this.home = await startLocalHome(hold, reviewer);
     return this;
   }
 

@@ -86,12 +86,24 @@ With these choices:
 - **Each AI of a computer runs out of capacity by itself.** The others go on.
 - **Two jobs at once count once** toward the minutes of work: the limit is about time, not about how much is used.
 - **The jobs that have waited longest go first**, whichever team they are for.
+- **A reviewer is a third kind of agent**, at most one per team. The first team has one, a new team has one unless you say no, and an older team gets one with a button. Without one, results count as soon as they pass your writing rules.
+- **The reviewer checks a whole job at once**, when all its results are made. That is one question for each check, instead of one for each result. A very long job is checked in parts of about 100,000 characters.
+- **Only what was sent back is made again**, with the old text and the reason, and only that is checked again. The reviewer then sees its own earlier words, and what you asked for if you sent it back. It also gets the titles of the job's other results, to notice a repeat.
+- **The maker's name is also taken out of the request, the job and the rules** when the reviewer gets them.
+- **The home checks your writing rules itself, when a result is saved**: long dashes, a longest text and words that may not be used. A result that breaks one goes back before the reviewer is asked. Curly quotes are simply made straight, because that needs no AI. Text in quotes, links and code is never changed and never counts, except toward the length.
+- **An en dash in a range**, such as 9–17, is fine. With spaces around it, it counts as a long dash.
+- **Sent back by the home or by the reviewer counts together** toward the limit, 2 by default and 0 to 5 to choose. If one that you sent back yourself fails again, it comes straight to you.
+- **You decide when the job has nothing else to do.** Your own version counts as it is: nobody checks it again. The points of the old version don't move to it, because they belonged to the old text.
+- **The lead's final answer is checked for your writing rules too**, but not for length. After 2 tries you get it anyway, with a word about what is wrong.
+- **Waiting for your decision is waiting**, so it stops after 7 days like any other. Everything finished is kept.
+- **A text that says who made it** is found by patterns such as "I checked this on" with the name of an AI, the member or the computer, and only where there is a reviewer. In other languages than English only a signature with the name is noticed.
 
 ## Open
 
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
-- For M2: the home leaves the maker's name and AI out of a checker's job, but the work's own text could still give them away, such as "I checked this on Claude". Decide whether code looks for that before the checker gets it.
+- The reviewer can't open links yet, so it judges only what is written. That changes when agents can read the web, in M3.
+- An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The helper keeps its key in a file only the user's account can read. Use the system's own key storage when the installer comes (M5).
 - With several teams busy, a computer stays with the one it works for until none of that team's jobs is under way. Somebody with one computer and a very long request may want the others to get a turn.

@@ -26,8 +26,8 @@ export function plainHome(t: TestHome): Home {
   };
 }
 
-export async function startLocalHome(hold?: number) {
-  const t = testHome(hold);
+export async function startLocalHome(hold?: number, reviewer = false) {
+  const t = testHome(hold, reviewer);
   // Real time, from the test clock's start, plus whatever a test adds.
   const began = Date.now() - t.clock.now;
   Object.defineProperty(t.clock, "now", { get: () => Date.now() - began + shift.ms, set: () => {} });

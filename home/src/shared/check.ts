@@ -1,6 +1,6 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import type { GivenJob, Item, LeadMove, Point, Source } from "./types.ts";
+import type { GivenJob, Item, LeadMove, Point, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
 const MAX_TEXT = 20_000;
@@ -81,6 +81,18 @@ function readGiven(v: unknown, before: number): GivenJob {
       return n;
     }))],
   };
+}
+
+/** One verdict for each of these results, no more and no fewer. A result without a clear yes or no isn't passed by accident. */
+export function readVerdicts(v: unknown, asked: number[]): Verdict[] {
+  const said = list(v, "The reviewer's answer").map((x): Verdict => {
+    if (!isObject(x) || typeof x.ok !== "boolean") throw new Problem("The reviewer didn't say yes or no.");
+    if (typeof x.n !== "number" || !asked.includes(x.n)) throw new Problem("The reviewer spoke about a result it wasn't given.");
+    return { n: x.n, ok: x.ok, notes: x.ok ? "" : text(x.notes, "What to change", 2_000) };
+  });
+  const missing = asked.filter((n) => said.filter((x) => x.n === n).length !== 1);
+  if (missing.length) throw new Problem(`The reviewer has to speak once about each result. That went wrong for ${missing.join(", ")}.`);
+  return said;
 }
 
 export function readMove(v: unknown): LeadMove {

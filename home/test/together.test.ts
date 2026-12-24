@@ -5,7 +5,7 @@ import { HOLD } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import { DEFAULT_LIMITS } from "../src/teams.ts";
 import type { GivenJob, Item, Job } from "../src/shared/types.ts";
-import { testHome } from "./memory.ts";
+import { backToVersion4, testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 let home: TestHome;
@@ -298,6 +298,7 @@ test("a home from before this is updated: a computer that rested still rests, an
   const one = take(a);
   const until = home.clock.now + 3_600_000;
   core.giveBack(a, { job: one.id, handover: one.handover, ai: "Claude", why: "limit", until, message: "" });
+  backToVersion4(home.sql);
   for (const c of ["waits_for", "ai"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
   home.sql("ALTER TABLE helpers DROP COLUMN rests");
   home.sql(`UPDATE runs SET limits = '{"jobs":20,"minutes":120,"waitingDays":7}'`);

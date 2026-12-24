@@ -5,12 +5,14 @@ import type { Row, Sql, Value } from "./core.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import type { Limits } from "./shared/types.ts";
+import type { Writing } from "./shared/writing.ts";
 
-export const DEFAULT_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7 };
+export const DEFAULT_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7, sendBacks: 2 };
 /** As stored. Limits stored before a new one was added get its default. */
 export const limitsOf = (r: Row): Limits => ({ ...DEFAULT_LIMITS, ...(JSON.parse(String(r.limits)) as Partial<Limits>) });
 export const LEAD = "You lead the team. Split the request into jobs, give them to the members, and give one final answer with sources.";
 export const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
+export const REVIEWER = "You check results made by someone else. Look whether each one does what the job asked, whether its sources fit what it says, and whether it keeps to the team's rules. Send back only what has to change.";
 /** The AIs a helper can use. One that only an added computer has is offered too. */
 const KNOWN_AIS = ["Claude", "Codex"];
 
@@ -27,9 +29,10 @@ export const TEAM_TABLES = [
   // Each change is a new version. A removed skill has no current version, and jobs that used it keep theirs.
   `CREATE TABLE IF NOT EXISTS skills (agent_id INTEGER NOT NULL, id INTEGER NOT NULL, version INTEGER NOT NULL, current INTEGER NOT NULL,
     title TEXT NOT NULL, text TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (agent_id, id, version)) WITHOUT ROWID`,
+  // code: what the home itself checks, for the rules it can. The text says the same to the agents.
   // status: used, replaced or removed. agent_id is empty for a rule of the whole team. Lessons (M4) use the same table.
   `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
-    source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+    source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
 ];
 
 /** What a job was given when it was made: skills with their version, and rules. */
@@ -44,7 +47,9 @@ export interface TeamPage {
   client: { id: number; name: string };
   limits: Limits;
   agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[] }[];
-  rules: { id: number; text: string; madeAt: number }[];
+  /** code: the home checks it itself. */
+  rules: { id: number; text: string; madeAt: number; code: boolean }[];
+  writing: Writing;
 }
 
 export interface AgentPage {
@@ -61,7 +66,7 @@ export interface AgentPage {
 type Sent = Record<string, unknown>;
 
 /** Text from the user. A key in it is refused rather than hidden, so nobody relies on instructions with a hole in them. */
-function typed(v: unknown, what: string, max: number): string {
+export function typed(v: unknown, what: string, max: number): string {
   const said = text(v, what, max);
   if (hideSecrets(said) !== said) throw new Problem(`${what} seems to hold a key or password. Take it out: an agent never needs one.`);
   return said;
@@ -81,16 +86,16 @@ export class Teams {
   /** The first team, so a new home can be used at once. */
   first(): void {
     this.sql("INSERT INTO clients (id, name, own) VALUES (1, 'My own work', 1)");
-    this.addTeam(1, "First team");
+    this.addTeam(1, "First team", true);
   }
 
   // ---------- What a job is given ----------
 
-  /** Written on the job when it is made. The home sends nothing that isn't on this list. */
-  listFor(teamId: number, agentId: number): string {
+  /** Written on the job when it is made. The home sends nothing that isn't on this list. rulesOf: take the rules of that list. */
+  listFor(teamId: number, agentId: number, rulesOf?: Value): string {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
-      rules: this.rules(teamId).map((r) => Number(r.id)),
+      rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
     };
     return JSON.stringify(gets);
   }
@@ -105,6 +110,17 @@ export class Teams {
       }),
       rules: (gets.rules ?? []).map((id) => String(this.sql("SELECT text FROM rules WHERE team_id = ? AND id = ?", teamId, id)[0].text)),
     };
+  }
+
+  /** What the home checks itself, of the rules on a job's list. */
+  writing(teamId: number, list: Value): Writing {
+    const ids = (JSON.parse(String(list)) as Gets).rules ?? [];
+    const codes = ids.length ? this.sql("SELECT code FROM rules WHERE team_id = ? AND code IS NOT NULL AND id IN (SELECT value FROM json_each(?))", teamId, JSON.stringify(ids)) : [];
+    return Object.assign({}, ...codes.map((r) => JSON.parse(String(r.code)) as Writing)) as Writing;
+  }
+
+  reviewer(teamId: number): Row | undefined {
+    return this.sql("SELECT * FROM agents WHERE team_id = ? AND role = 'reviewer' AND current = 1", teamId)[0];
   }
 
   // ---------- What the pages show ----------
@@ -123,7 +139,8 @@ export class Teams {
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)),
       })),
-      rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at) })),
+      rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
+      writing: this.writing(id, this.listFor(id, 0)),
     };
   }
 
@@ -142,16 +159,18 @@ export class Teams {
     switch (what) {
       case "save-client": return this.saveClient(sent);
       case "remove-client": return this.removeClient(sent);
-      case "add-team": return { id: this.addTeam(sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client), named(sent.name, "The team's name")) };
+      case "add-team": return { id: this.addTeam(sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client), named(sent.name, "The team's name"), sent.reviewer === true) };
       case "save-team": return this.saveTeam(sent);
       case "remove-team": return this.removeTeam(sent);
       case "save-agent": return this.saveAgent(sent);
+      case "add-reviewer": return { id: this.addReviewer(Number(this.team(sent.team).id)) };
       case "remove-agent": return this.removeAgent(sent);
       case "copy-agent": return this.copyAgent(sent);
       case "save-skill": return this.saveSkill(sent);
       case "remove-skill": return this.removeSkill(sent);
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
+      case "save-writing": return this.saveWriting(sent);
       default: throw new Problem("Something went wrong on this page. Reload it and try again.");
     }
   }
@@ -175,13 +194,21 @@ export class Teams {
     return { id };
   }
 
-  private addTeam(client: number, name: string): number {
+  private addTeam(client: number, name: string, reviewer: boolean): number {
     this.client(client);
     this.freeTeamName(client, name, null);
     const id = Number(this.sql("INSERT INTO teams (client_id, name, limits) VALUES (?, ?, ?) RETURNING id", client, name, JSON.stringify(DEFAULT_LIMITS))[0].id);
     this.addAgent(id, "Lead", "lead", LEAD);
     this.addAgent(id, "Mia", "member", MEMBER);
+    if (reviewer) this.addReviewer(id);
     return id;
+  }
+
+  private addReviewer(team: number): number {
+    const taken = this.agents(team);
+    let name = "Rae";
+    for (let i = 2; taken.some((a) => same(a.name, name)); i++) name = `Rae (${i})`;
+    return this.addAgent(team, name, "reviewer", REVIEWER);
   }
 
   private saveTeam(sent: Sent): { id: number } {
@@ -193,6 +220,7 @@ export class Teams {
       jobs: whole(sent.jobs, "The most jobs", 1, 200),
       minutes: whole(sent.minutes, "The most minutes of work", 1, 1_440),
       atOnce: whole(sent.atOnce ?? limitsOf(team).atOnce, "The most jobs at the same time", 1, 10),
+      sendBacks: whole(sent.sendBacks ?? limitsOf(team).sendBacks, "How often a result may be sent back", 0, 5),
       waitingDays: whole(sent.waitingDays, "The most days of waiting", 1, 30),
     };
     this.sql("UPDATE teams SET name = ?, limits = ? WHERE id = ?", name, JSON.stringify(limits), team.id);
@@ -233,7 +261,7 @@ export class Teams {
     const team = Number(this.team(sent.team).id);
     const a = this.agent(team, sent.id);
     if (a.role === "lead") throw new Problem("A team needs its lead.");
-    if (this.agents(team).length <= 2) throw new Problem("A team needs at least one member besides the lead.");
+    if (a.role === "member" && this.agents(team).filter((x) => x.role === "member").length <= 1) throw new Problem("A team needs at least one member besides the lead.");
     this.sql("UPDATE agents SET current = 0 WHERE id = ? AND version = ?", a.id, a.version);
     return { id: Number(a.id) };
   }
@@ -245,7 +273,8 @@ export class Teams {
     const taken = this.agents(to);
     let name = String(a.name);
     for (let i = 2; taken.some((x) => same(x.name, name)); i++) name = `${String(a.name).slice(0, MAX_NAME - 5)} (${i})`;
-    const id = this.addAgent(to, name, "member", String(a.instructions));
+    // A copied lead becomes a member. A reviewer stays one: made a member, it would be given work to do.
+    const id = this.addAgent(to, name, a.role === "reviewer" ? "reviewer" : "member", String(a.instructions));
     this.skills(Number(a.id)).forEach((s, i) => this.addSkill(id, i + 1, 1, String(s.title), String(s.text)));
     return { id };
   }
@@ -288,12 +317,41 @@ export class Teams {
     const twin = all.find((r) => same(r.text, said));
     if (twin && (sent.id === undefined || (twin.id === sent.id && twin.text === said))) return { id: Number(twin.id) };
     if (twin && twin.id !== sent.id) throw new Problem("This team already has that rule.");
-    if (sent.id === undefined && all.length >= MAX_RULES) throw new Problem(`A team can have at most ${MAX_RULES} rules. Remove one first, or put two together.`);
+    if (sent.id !== undefined && all.find((r) => r.id === sent.id)?.code) throw new Problem("The home checks this rule itself. Change it under Writing rules.");
+    if (sent.id === undefined && all.filter((r) => !r.code).length >= MAX_RULES) throw new Problem(`A team can have at most ${MAX_RULES} rules. Remove one first, or put two together.`);
     if (sent.id !== undefined && !all.some((r) => r.id === sent.id)) throw new Problem(CHANGED);
-    if (sent.id !== undefined) this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, Number(sent.id));
+    return { id: this.addRule(team, said, null, sent.id === undefined ? null : Number(sent.id)) };
+  }
+
+  /** The rules the home checks itself. Each is a rule like any other, so jobs list it and agents read it. */
+  private saveWriting(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const length = whole(sent.length ?? 0, "The longest text", 0, 20_000);
+    if (length && length < 50) throw new Problem("The longest text should be at least 50 characters, or 0 for no limit.");
+    const words = [...new Map(String(sent.words ?? "").split(/[,\n]/).map((w) => w.replace(/\s+/g, " ").trim()).filter(Boolean).map((w) => [w.toLowerCase(), named(w, "A word")])).values()];
+    if (words.length > 30) throw new Problem("At most 30 words or phrases fit.");
+    const want: Record<keyof Writing, string | null> = {
+      dashes: sent.dashes === true ? "Don't use long dashes, except inside a quote." : null,
+      quotes: sent.quotes === true ? "Use straight quotes, not curly ones. Never change what is inside a quote." : null,
+      length: length ? `Keep the text of each result to at most ${length} characters.` : null,
+      words: words.length ? `Don't use these words, except inside a quote: ${words.join(", ")}.` : null,
+    };
+    const values: Writing = { dashes: true, quotes: true, length, words };
+    for (const [kind, said] of Object.entries(want) as [keyof Writing, string | null][]) {
+      const code = said && JSON.stringify({ [kind]: values[kind] });
+      const before = this.rules(team).find((r) => r.code && Object.hasOwn(JSON.parse(String(r.code)) as Writing, kind));
+      if ((before?.code ?? null) === code) continue;
+      if (said) this.addRule(team, said, code, before ? Number(before.id) : null);
+      else this.sql("UPDATE rules SET status = 'removed' WHERE team_id = ? AND id = ?", team, before!.id);
+    }
+    return { id: team };
+  }
+
+  private addRule(team: number, said: string, code: string | null, replaces: number | null): number {
+    if (replaces !== null) this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, replaces);
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM rules WHERE team_id = ?", team)[0].id);
-    this.sql("INSERT INTO rules (team_id, id, text, source, status, replaces, made_at) VALUES (?, ?, ?, 'user', 'used', ?, ?)", team, id, said, sent.id === undefined ? null : Number(sent.id), this.now());
-    return { id };
+    this.sql("INSERT INTO rules (team_id, id, text, source, status, replaces, made_at, code) VALUES (?, ?, ?, 'user', 'used', ?, ?, ?)", team, id, said, replaces, this.now(), code);
+    return id;
   }
 
   private removeRule(sent: Sent): { id: number } {
@@ -330,8 +388,9 @@ export class Teams {
     return a;
   }
 
-  private addAgent(team: number, name: string, role: "lead" | "member", how: string, main = "any", backup: string | null = null): number {
-    if (role === "member" && this.agents(team).length > MAX_MEMBERS) throw new Problem(`A team can have at most ${MAX_MEMBERS} members besides the lead.`);
+  private addAgent(team: number, name: string, role: "lead" | "member" | "reviewer", how: string, main = "any", backup: string | null = null): number {
+    if (role === "reviewer" && this.reviewer(team)) throw new Problem("This team already has a reviewer.");
+    if (role === "member" && this.agents(team).filter((a) => a.role === "member").length >= MAX_MEMBERS) throw new Problem(`A team can have at most ${MAX_MEMBERS} members besides the lead.`);
     // "any": whichever AI the helper has. An agent set to one AI waits for a computer that has it.
     return Number(this.sql(
       `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai)

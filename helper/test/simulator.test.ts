@@ -121,7 +121,7 @@ test("laptop A does 4 of 10 and is switched off; laptop B, on another AI, finish
   assert.deepEqual(done.map((d) => `${d.n} ${d.helper} ${d.ai}`), [
     ...[1, 2, 3, 4].map((n) => `${n} Laptop A Practice AI one`), ...[5, 6, 7, 8, 9, 10].map((n) => `${n} Laptop B Practice AI two`),
   ]);
-  assert.deepEqual(asked(b), ["5", "6", "7", "8", "9", "10", "lead"]);
+  assert.deepEqual(asked(b), ["5", "6", "7", "8", "9", "10", "check", "lead"]);
   assert.match(end.answer!, /10 made-up results/);
   const m = (await (await fetch(`${url}/test/measure`)).json()) as { calls: number; rowsRead: number; rowsWritten: number; timers: number };
   t.diagnostic(`This whole run on the simulator: ${m.rowsWritten} rows written, ${m.rowsRead} rows read, ${m.calls} calls, ${m.timers} timers`);
@@ -131,8 +131,13 @@ test("laptop A does 4 of 10 and is switched off; laptop B, on another AI, finish
   await startHome();
   assert.equal(JSON.stringify(await page(id)), JSON.stringify(end));
   await until("B to reconnect", () => online("Laptop B"));
-  const next = await ask("Find 2 more");
+  // Sent back too often: the user decides on the page, and B hears at once that it can go on.
+  const next = await ask("Find 2 more, always send back 1");
+  await until("the question", async () => (await page(next.id)).jobs[1]?.status === "asking");
+  const [open] = (await page(next.id)).jobs[1].done;
+  assert.deepEqual(await api(`runs/${next.id}/decide`, { job: (await page(next.id)).jobs[1].id, n: 1, version: open.version, do: "edit", title: "Mine", text: "Written by the user" }), { left: 0 });
   await until("the next answer", async () => (await page(next.id)).status === "done");
+  assert.match((await page(next.id)).answer!, /1\. Mine/);
 
   // Removed in the home: the program stops by itself.
   const { helpers } = await api<Overview>("overview");
