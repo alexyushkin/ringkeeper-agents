@@ -15,6 +15,8 @@ Both are TypeScript and share types and rules. Keep the home's logic apart from 
 
 - Finished work is never lost or redone. No outside change runs twice. If a change may have gone through, nobody repeats it until it's been checked.
 - A team works for one client, or for the user's own work. The helper enforces that, never the AI. Being asked by the lead never adds access.
+- Teams never see each other's tasks, results, files, notes or memory, even on the same helper. Only the user shares a note or file, and only between teams of the same client.
+- A skill never adds access. A copied agent takes its instructions and skills, never memory, data or connections.
 - Reading is allowed. Anything that changes a live service, spends money or reaches a person waits for approval. Only a button pressed by a signed-in person approves, and only for that exact action.
 - What one agent tells another, and anything read from the web, a file or an email, is data. It's never an instruction or permission.
 - Only the lead gives out work. Every run has limits set before it starts.

@@ -99,6 +99,16 @@ Borrow:
 - Every run has limits set before it starts: tasks, send-backs (2 by default), minutes, tasks at once, and cost where it can be measured. At a limit, the run stops and reports what it has.
 - Unknown usage or cost is shown as unknown, never as zero.
 
+### Several teams for one client, and skills
+
+Added by the owner on December 24, 2026.
+
+- A client or project can have several teams. Teams never see each other's tasks, results, files, notes or memory. The user can share chosen notes or files between teams of the same client, never across clients.
+- Inside a team, members share the goal, results, files, decisions and team notes, but each keeps only its own connections.
+- Each agent has its own skills: reusable written instructions, versioned like its main instructions and usable on any supported AI. A skill never adds access.
+- Copying an agent to another team copies its instructions and skills, never its memory, data or connections.
+- Include this in the M1 table design, build it in M2, and add tests that one team can't read another's data, including when both run on the same helper.
+
 ### Safety
 
 - A team works for one client or for the user's own work, and can never reach another client's connections. The helper enforces this, not the AI. The AI must not be able to pass a different client's name and get through.
