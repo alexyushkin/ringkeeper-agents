@@ -48,11 +48,12 @@ Later that day, after testing M1:
 - **Codex isn't used while the user has a personal `AGENTS.md`.** Codex adds that file to everything and has no option against it, so one client's notes could reach another client's team.
 - **A provider that is busy for a moment** is treated like a limit that ends in 5 minutes, so it doesn't use up the three failures.
 - **What each question used** is noted on the computer, in `ai-use.log`, as numbers only.
+- **The lead is told to give the work out**, one result for each thing the user asked for. Real Claude first did all 10 itself, then asked a member for one result holding all 10. Either way nothing is saved until the end. This is only an instruction to the AI: the home can't tell how many results a request needs.
 - **A failed job is kept for another computer** as long as that one is busy, and for 2 minutes if it's idle. After that the first computer may try again.
 
 ## Open
 
-- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude hasn't been checked yet.
+- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
 - For M2: the home leaves the maker's name and AI out of a checker's job, but the work's own text could still give them away, such as "I checked this on Claude". Decide whether code looks for that before the checker gets it.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
@@ -85,7 +86,7 @@ So the limit on written rows allows about 1,300 runs of 10 results a day.
 
 ## Still to check in M1
 
-- A real run with Claude on one computer and Codex on another, and first whether either can leave its folder.
+- A real run that moves from Claude on one computer to Codex on another. Two tries on December 24, 2026 finished on Claude alone, because the lead didn't split the work into 10 results. Its instructions have been changed since, but not tried again with a real AI.
 - How long the storage stays awake during a real run, against the free plan's limit. It wasn't measured.
 - Whether private build links work on the free plan.
 - Whether restoring to an earlier point works on the free plan.

@@ -166,6 +166,16 @@ test("what other agents wrote stays inside the data, and a lead without jobs lef
   assert.match(question({ ...lead, jobsLeft: 0 }), /No more jobs can be given out/);
 });
 
+test("the lead is told to give the work out, not to do it", () => {
+  assert.match(question(lead), /The members do the work, even if you could do it yourself/);
+  assert.match(question(lead), /10 suppliers are one job with "items" 10, never one result that holds a list of 10/);
+  assert.match(question(lead), /"jobs" can't be empty/);
+  const later = question({ ...lead, results: [{ title: "Find 3", member: "Mia", items: [] }] });
+  assert.match(later, /when the results below are enough/);
+  assert.doesNotMatch(later, /Nothing has been given out yet/);
+  assert.doesNotMatch(question({ ...lead, jobsLeft: 0 }), /The members do the work/);
+});
+
 test("when a limit ends", () => {
   const now = new Date(2026, 11, 24, 13, 0).getTime();
   const at = (s: string) => (resetTime(s, now) === undefined ? undefined : new Date(resetTime(s, now)!).toString().slice(4, 21));

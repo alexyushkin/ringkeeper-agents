@@ -12,6 +12,7 @@ const data = (v: unknown) => `<data>\n${JSON.stringify(v, null, 1).replaceAll("<
 export function question(b: Brief): string {
   if (b.kind === "lead") {
     const mustAnswer = b.jobsLeft < 1;
+    const first = !b.results.length;
     return `You lead a small team. ${b.member.instructions}
 
 What the user asked for:
@@ -20,8 +21,13 @@ ${b.goal}
 ${RULES}
 
 Take one turn. ${mustAnswer ? 'No more jobs can be given out, so answer the user now: set "do" to "answer".' : `Either:
-- set "do" to "give_work" and list the jobs, at most ${b.jobsLeft}. Give each job to a member by the exact name, say what to do, and how many separate results it needs. One job with several results is better than many small jobs. Leave "text" empty.
-- or, when the results below are enough, set "do" to "answer".`}
+- set "do" to "give_work" and list the jobs, at most ${b.jobsLeft}. Give each job to a member by the exact name, say what to do, and set "items" to how many separate results it needs. "jobs" can't be empty. Leave "text" empty.
+  Each thing the user asked for is a separate result: 10 suppliers are one job with "items" 10, never one result that holds a list of 10. The member makes them one at a time, so write instructions that fit a single result. An overview or summary isn't a result: you write it yourself at the end.
+${first
+  // Real Claude first did all the work itself, then asked for one result holding the whole list. Both times nothing was
+  // saved on the way, so no other computer could go on.
+  ? '- or set "do" to "answer", but only if there is nothing to make, find or check, such as a question about what the team can do.\nThe members do the work, even if you could do it yourself: each result is saved as soon as it is finished, and another computer can carry on from there. Nothing has been given out yet.'
+  : '- or, when the results below are enough, set "do" to "answer". Don\'t do missing work yourself: give it out.'}`}
 To answer, write the full answer for the user in "text", in plain words, from the results below. Say what is only assumed. Leave "jobs" empty.
 
 Your members and what came back so far:
