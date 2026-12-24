@@ -147,7 +147,7 @@ function workPage(r) {
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(r.status)), el("p", { class: "answer" }, r.request),
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(waiting && !r.jobs.some((j) => j.status === "working") ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
       r.answer ? el("section", {}, el("h2", {}, "The lead's answer"), el("p", { class: "answer" }, r.answer)) : null,
