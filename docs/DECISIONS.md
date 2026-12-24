@@ -29,12 +29,13 @@ On December 24, 2026 the owner approved step 0 with its suggestions, and M1 with
 - **Cloudflare's `exports` setting** instead of the older `migrations` the Board uses. Cloudflare recommends it for new projects, and a project can't go back from it.
 - **Node's own test tool**, and no other packages in the finished home or helper.
 - **A guard program** stops the AI if its helper is killed, so it doesn't go on using a plan.
-
 - **Each job gets its own folder on the helper**, removed when the job is over, so nothing of one team is left for the next. The tables for teams, notes, files, memory and skills are in [TABLES.md](TABLES.md).
 
 ## Open
 
 - A job's folder is empty, but it isn't a locked room: a program could look outside it. The practice AIs don't. Before a real AI runs, its own program must be set to read only that folder and use no command line, and that must be tested on Claude and on Codex.
+- For M2: the home leaves the maker's name and AI out of a checker's job, but the work's own text could still give them away, such as "I checked this on Claude". Decide whether code looks for that before the checker gets it.
+- For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The helper keeps its key in a file only the user's account can read. Use the system's own key storage when the installer comes (M5).
 - One AI and one job at a time per helper. More comes in M2.
 - A stopped helper keeps its job for up to 5 minutes. It could hand the job back when stopped on purpose.
