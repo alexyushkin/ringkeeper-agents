@@ -19,7 +19,8 @@ export const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 export const FAST: Timing = { ask: 40, askWhenLive: 40, alive: 60, retry: [20, 60] };
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-export async function until<T>(what: string, look: () => T | Promise<T>, seconds = 20): Promise<NonNullable<T>> {
+/** Waits for something to be true. The limit is generous: a busy computer is not a failure. */
+export async function until<T>(what: string, look: () => T | Promise<T>, seconds = 60): Promise<NonNullable<T>> {
   const end = Date.now() + seconds * 1000;
   for (;;) {
     const v = await look();

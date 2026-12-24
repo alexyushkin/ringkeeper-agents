@@ -11,7 +11,7 @@
   "scripts": {
     "helper": "node src/main.ts",
     "check": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\""
+    "test": "node --test --test-concurrency=4 \"test/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "24.19.5",

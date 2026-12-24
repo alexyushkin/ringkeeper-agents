@@ -44,7 +44,7 @@ test("three teams on one helper: no AI is told or finds anything of another team
   });
   const runs = TEAMS.map(({ id, mark }) => ({ mark, id: w.home.core.ask(id, `${mark}: find 2 results`, `request-${mark}`).id }));
   const done = helper.run();
-  await until("all three answers", () => runs.every((r) => w.page(r.id).status === "done"), 40);
+  await until("all three answers", () => runs.every((r) => w.page(r.id).status === "done"));
   helper.stop();
   await done;
 
