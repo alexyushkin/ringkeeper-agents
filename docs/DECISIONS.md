@@ -173,15 +173,22 @@ This was the third try. The first two finished on Claude alone, before the lead 
 
 Not in it: approving a change to a live service, which comes with M3.
 
-## Before the real run of M2
+## The real run of M2
 
-Planned, not run. It needs the owner's OK first.
+On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.
 
-- The same request, with real Claude on one helper and real Codex on the other: 10 results, 2 more side by side, and a comparison, with a reviewer.
-- At least 18 questions to the AIs: 2 for the lead, 13 for the results and 3 for the checks. Each question to the user and each send-back adds more. It is stopped by hand at 30.
-- In the first real run a question took about 6,000 to 8,000 tokens in and 150 to 450 out. So this one would take roughly 110,000 to 240,000 in and 3,000 to 14,000 out, for both plans together. That is an estimate: checks carry all the results of a job, so they may take more. What share of a plan it is can't be said beforehand.
-- `npm run check-locks` comes first if Claude or Codex was updated since the last check.
-- What only a real run can show: whether the lead splits the work and picks the right files, whether the reviewer sends back what deserves it, and whether the notes are useful.
+- Claude, as the lead, gave out 10 suppliers, 2 ovens side by side, and a comparison that waited for both. It gave the budget file only to the two jobs that needed it, and the file about the shop sign to nobody.
+- Claude made both ovens, checked them, and made 4 suppliers. Its helper was killed during the 5th, and Claude stopped with it. Codex made its first supplier 311 seconds after that, made 5 to 10, checked them, compared, and wrote the lead's answer.
+- No finished result was lost or made twice, no supplier or town came twice, and the total of EUR 3,300 a month is right. The whole run took about 9 minutes, 5 of them waiting for the first helper.
+- 25 questions. Claude answered 8, with about 56,000 tokens in and 6,900 out. A 9th was cut off, and its use is unknown. Codex answered 16, with about 143,000 in and 4,400 out.
+- The lead asked the user nothing. A member had two questions about the ovens, and the answer lists them as not confirmed.
+
+What went wrong:
+
+- **The reviewer asked for labels it isn't shown.** The lead told a member to mark each point as checked or assumed, and the member did. The home hides those labels from the reviewer, as it should, but the reviewer isn't told. So it sent the plan back twice for "missing" labels, until the member wrote them into the text. That took 4 questions, and once more would have been the user's to decide.
+- **Most notes weren't worth keeping.** 6 of the 8 are totals, 5 of them steps on the way to the last one. The final answer also names notes the team wrote itself as sources.
+
+Not shown by this run: the backup AI, sharing, a result that says who made it, the home on Cloudflare, and two separate computers.
 
 ## Still to check in M1
 
