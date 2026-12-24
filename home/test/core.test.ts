@@ -375,6 +375,20 @@ describe("what is stored", () => {
     assert.equal(saved.points[0].basis, "assumed", "checked against nothing counts as assumed");
   });
 
+  test("the user's own edit of a result can be kept as a new version, next to the agent's", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 1);
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    core.finish(a, { job: job.id, handover: job.handover, ai: "ai-one" });
+    // The edit itself comes in M2. This only makes sure the table has room for it.
+    home.sql("INSERT INTO results (task_id, version, data, made_at) VALUES (?, 2, '[]', ?)", job.id, home.clock.now);
+    const kept = home.sql("SELECT version, helper_id, ai FROM results WHERE task_id = ? ORDER BY version", job.id);
+    assert.deepEqual(kept.map((r) => ({ ...r })), [{ version: 1, helper_id: a, ai: "ai-one" }, { version: 2, helper_id: null, ai: null }]);
+    assert.equal(core.runPage(run)!.jobs[1].done.length, 1);
+  });
+
   test("opening the home again keeps everything", () => {
     const run = ask();
     const a = pair("Laptop A", "ai-one");
