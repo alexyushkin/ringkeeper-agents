@@ -12,7 +12,8 @@ import type { RealAiParts } from "./real-ai.ts";
 
 export const CODEX = "Codex";
 
-/** Everything Codex could do besides changing files. The first four are the command line and the code runner. */
+/** Everything Codex could do besides changing files. The first four are the command line and the code runner.
+ * The real model changes files only through the code runner, so in practice Codex just answers. */
 const OFF = [
   "shell_tool", "unified_exec", "shell_snapshot", "code_mode_host", "apps", "browser_use", "browser_use_external", "browser_use_full_cdp_access",
   "computer_use", "in_app_browser", "goals", "hooks", "image_generation", "memories", "multi_agent", "plugins", "remote_plugin",

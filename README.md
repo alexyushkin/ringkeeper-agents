@@ -22,7 +22,7 @@ To see the laptop switch, add a second computer with `--ai two --folder data-sec
 
 ## Claude and Codex
 
-Prepared, but not yet used for a real run. `--ai claude` or `--ai codex` runs the official program you installed and signed in to with your own plan. It gets no command line and only its job's folder.
+Prepared, but not yet used for a real run. `--ai claude` or `--ai codex` runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
 After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It uses nothing of your plan.
 

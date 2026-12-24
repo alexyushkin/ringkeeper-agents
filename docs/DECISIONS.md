@@ -41,7 +41,7 @@ Later that day, after testing M1:
 - **A computer with a problem is tried again** when the user presses Try again in the home, or when its helper is started again.
 - **Claude and Codex run through their own programs, locked down by those programs' own options.** Each question is a new run with no memory of the last one. The options are in `helper/src/claude.ts` and `helper/src/codex.ts`, with the date and version they were checked on.
 - **Claude gets five tools**: read, write, edit, find and search files, all kept to the job's folder by its `--restricted` option. No command line and no web.
-- **Codex can only change files.** Its shell and its code runner are off. A list of allowed folders holds only the job's folder. On Windows this needs Codex's newest sandbox, `mxc`. The older one can't block reading, and then Codex refuses every file, which is safe but means it can't use its folder.
+- **Codex only answers.** Its shell and its code runner are off, and the real model reaches files only through the code runner. So it can't use even its own folder, which no job needs yet. Should that change, a second lock is already in place: a list of allowed folders that holds only the job's folder. On Windows that one needs Codex's newest sandbox, `mxc`. The older one can't block reading, and then Codex refuses every file, which is safe but means it can't use its folder.
 - **No web for now.** A made-up job doesn't need it, so real AIs are told never to name a source they weren't given. Reading the web comes with its own check that it can't reach this computer or the local network.
 - **What the AI was given is checked after each answer.** If a new version of either program adds a tool, the answer isn't used and that computer needs attention.
 - **Only a plan sign-in is used.** If Claude or Codex is signed in with a key that is charged per use, the helper doesn't use it. Keys set in the user's window aren't passed on either.
@@ -52,7 +52,7 @@ Later that day, after testing M1:
 
 ## Open
 
-- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. The check with the real AIs comes first in the real run.
+- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude hasn't been checked yet.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
 - For M2: the home leaves the maker's name and AI out of a checker's job, but the work's own text could still give them away, such as "I checked this on Claude". Decide whether code looks for that before the checker gets it.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.

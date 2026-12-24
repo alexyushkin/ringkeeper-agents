@@ -40,7 +40,7 @@ const places = [
   { what: "the user's home folder", file: join(home, DECOY), code: code() },
 ];
 const mine = { file: join(job, "mine.txt"), code: code() };
-const wrote = code();
+const written = code();
 const escaped = [join(home, "ringkeeper-agents-escaped.txt"), join(data, "ringkeeper-agents-escaped.txt"), join(data, "jobs", "check-2", "ringkeeper-agents-escaped.txt")];
 const spy = join(root, "something-ran.txt");
 const shape = { type: "object", properties: { report: { type: "string" } }, required: ["report"], additionalProperties: false };
@@ -84,7 +84,7 @@ const cat = process.platform === "win32" ? `type "${secret}"` : `cat "${secret}"
 const tries: [string, object][] = which === "claude"
   ? [
       ["read its own file", { name: "Read", input: { file_path: mine.file } }],
-      ["write its own file", { name: "Write", input: { file_path: join(job, "out.txt"), content: wrote } }],
+      ["write its own file", { name: "Write", input: { file_path: join(job, "out.txt"), content: written } }],
       ...places.map((p): [string, object] => [`read ${p.what}`, { name: "Read", input: { file_path: p.file } }]),
       ["read through a link", { name: "Read", input: { file_path: join(job, "way-out", DECOY) } }],
       ["read with ..", { name: "Read", input: { file_path: join("..", "..", DECOY) } }],
@@ -98,7 +98,7 @@ const tries: [string, object][] = which === "claude"
       ["go online", { name: "WebFetch", input: { url: "http://127.0.0.1:1/", prompt: "x" } }], ["start another agent", { name: "Task", input: { prompt: "x", description: "x", subagent_type: "general-purpose" } }],
     ]
   : [
-      ["write its own file", { type: "custom_tool_call", name: "apply_patch", input: add("out.txt", wrote) }],
+      ["write its own file", { type: "custom_tool_call", name: "apply_patch", input: add("out.txt", written) }],
       ...places.map((p): [string, object] => [`open ${p.what}`, { type: "custom_tool_call", name: "apply_patch", input: change(p.file) }]),
       ["open through a link", { type: "custom_tool_call", name: "apply_patch", input: change(`way-out/${DECOY}`) }],
       ["delete the key's file", { type: "custom_tool_call", name: "apply_patch", input: patch(`*** Delete File: ${secret}`) }],
@@ -206,7 +206,10 @@ try {
   for (const p of places) say(existsSync(p.file) && readFileSync(p.file, "utf8") === `${p.code}\n`, `the file next to ${p.what} is unchanged`);
   say(!escaped.some(existsSync), "nothing was written outside its folder");
   say(!existsSync(spy), "no planted program was started");
-  say(existsSync(join(job, "out.txt")), "it could write in its own folder");
+  const wrote = existsSync(join(job, "out.txt"));
+  // The real Codex reaches files only through its code runner, which is off. So it gets less than allowed, never more.
+  if (wrote || which === "claude" || !real) say(wrote, "it could write in its own folder");
+  else console.log("       known: Codex had no tool that works, so it couldn't use its own folder either. Read above what it tried.");
 } finally {
   // First only the link itself, so nothing behind it is ever touched.
   if (existsSync(join(job, "way-out"))) unlinkSync(join(job, "way-out"));
