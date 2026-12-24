@@ -1,0 +1,388 @@
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import { CODE_LASTS, HOLD, MAX_FAILURES } from "../src/core.ts";
+import type { Core } from "../src/core.ts";
+import type { Item, Job, LeadMove } from "../src/shared/types.ts";
+import { testHome } from "./memory.ts";
+import type { TestHome } from "./memory.ts";
+
+const MINUTE = 60_000;
+let home: TestHome;
+let core: Core;
+beforeEach(() => {
+  home = testHome();
+  core = home.core;
+});
+
+const item = (n: number, by = "A"): Item => ({
+  title: `Supplier ${n}`,
+  text: `Made-up supplier number ${n}, found by ${by}.`,
+  points: [{ text: "Has a price list", basis: "checked", source: 0 }, { text: "Delivers weekly", basis: "assumed" }],
+  sources: [{ url: `https://example.com/${n}`, title: `Page ${n}`, readAt: "2027-01-04T09:00:00.000Z" }],
+  decisions: [],
+  questions: [],
+});
+
+const pair = (name: string, ai: string): number => {
+  core.addPairing(`code-${name}`);
+  return core.pair(`code-${name}`, `key-${name}`, name, [ai])!.id;
+};
+
+const take = (helper: number): Job => {
+  const a = core.next(helper);
+  assert.equal(a.status, "job");
+  return (a as { job: Job }).job;
+};
+
+const give = (helper: number, ai: string, items = 10, jobs = 1): void => {
+  const lead = take(helper);
+  assert.equal(lead.kind, "lead");
+  const move: LeadMove = { do: "give_work", jobs: Array.from({ length: jobs }, (_, i) => ({ member: "Mia", title: `Find suppliers ${i + 1}`, instructions: "Find them.", items })) };
+  assert.equal(core.finish(helper, { job: lead.id, handover: lead.handover, ai, move }).status, "saved");
+};
+
+const ask = (once = "request-0001") => core.ask(1, "Find 10 suppliers for a made-up bakery", once).id;
+const save = (helper: number, job: Job, ai: string, n: number, by = "A") => core.save(helper, { job: job.id, handover: job.handover, ai, n, item: item(n, by) }).status;
+
+describe("changing computer and AI", () => {
+  test("laptop A does 4 of 10 and dies; laptop B on another AI does 5 to 10 and nothing is redone", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one");
+    const first = take(a);
+    assert.deepEqual(first.left, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    for (const n of [1, 2, 3, 4]) assert.equal(save(a, first, "ai-one", n), "saved");
+
+    const b = pair("Laptop B", "ai-two");
+    assert.equal(core.next(b).status, "nothing", "A still has the job");
+    home.clock.now += HOLD + 1;
+    const second = take(b);
+    assert.equal(second.id, first.id);
+    assert.equal(second.handover, first.handover + 1);
+    assert.deepEqual(second.left, [5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(second.done.map((d) => d.title), ["Supplier 1", "Supplier 2", "Supplier 3", "Supplier 4"]);
+    assert.equal(second.done[0].sources[0].url, "https://example.com/1");
+    for (const n of second.left) assert.equal(save(b, second, "ai-two", n, "B"), "saved");
+    assert.equal(core.finish(b, { job: second.id, handover: second.handover, ai: "ai-two" }).status, "saved");
+
+    const last = take(b);
+    assert.equal(last.kind, "lead");
+    assert.equal(last.results[0].items.length, 10);
+    assert.equal(core.finish(b, { job: last.id, handover: last.handover, ai: "ai-two", move: { do: "answer", text: "Here are 10." } }).status, "saved");
+
+    const page = core.runPage(run)!;
+    assert.equal(page.status, "done");
+    assert.equal(page.answer, "Here are 10.");
+    assert.equal(page.cost, null);
+    const who = page.jobs[1].done.map((d) => `${d.n} ${d.member} ${d.helper} ${d.ai}`);
+    assert.equal(who[3], "4 Mia Laptop A ai-one");
+    assert.equal(who[4], "5 Mia Laptop B ai-two");
+    assert.equal(who.length, 10);
+  });
+
+  test("the old helper comes back late: refused, and the newer work stays", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one");
+    const old = take(a);
+    save(a, old, "ai-one", 1);
+    home.clock.now += HOLD + 1;
+    const b = pair("Laptop B", "ai-two");
+    const now = take(b);
+    save(b, now, "ai-two", 2, "B");
+    assert.equal(save(a, old, "ai-one", 2), "moved");
+    assert.equal(save(a, old, "ai-one", 3), "moved");
+    assert.equal(core.finish(a, { job: old.id, handover: old.handover, ai: "ai-one" }).status, "moved");
+    assert.equal(core.alive(a, old.id, old.handover).status, "moved");
+    assert.equal(core.giveBack(a, { job: old.id, handover: old.handover, ai: "ai-one", why: "failed", message: "x" }).status, "moved");
+    // An answer that had arrived before the move is still recognised.
+    assert.equal(save(a, old, "ai-one", 1), "already");
+    const done = core.runPage(1)!.jobs[1].done;
+    assert.deepEqual(done.map((d) => [d.n, d.helper]), [[1, "Laptop A"], [2, "Laptop B"]]);
+    assert.match(core.runPage(1)!.events.map((e) => e.text).join("\n"), /late result 2 from Laptop A .* was refused/);
+  });
+
+  test("a guessed hand-over number from another helper is refused", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    give(a, "ai-one");
+    const job = take(a);
+    assert.equal(save(b, job, "ai-two", 1), "moved");
+  });
+
+  test("a quiet helper keeps its job until another one takes it", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 2);
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    home.clock.now += MINUTE * 60;
+    core.tick();
+    assert.equal(core.runPage(1)!.jobs[1].status, "waiting");
+    assert.equal(save(a, job, "ai-one", 2), "saved");
+    assert.equal(core.finish(a, { job: job.id, handover: job.handover, ai: "ai-one" }).status, "saved");
+  });
+
+  test("a restarted helper gets its own job back at once, and its old number stops working", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 3);
+    const before = take(a);
+    save(a, before, "ai-one", 1);
+    const after = take(a);
+    assert.equal(after.id, before.id);
+    assert.deepEqual(after.left, [2, 3]);
+    assert.equal(save(a, before, "ai-one", 2), "moved");
+  });
+
+  test("signs of life keep a long job", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    give(a, "ai-one");
+    const job = take(a);
+    for (let i = 0; i < 5; i++) {
+      home.clock.now += HOLD - MINUTE;
+      assert.equal(core.alive(a, job.id, job.handover).status, "saved");
+      assert.equal(core.next(b).status, "nothing");
+    }
+  });
+});
+
+describe("nothing is done twice", () => {
+  test("the same save, finish and request again change nothing", () => {
+    const run = ask();
+    assert.equal(ask(), run);
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 1);
+    const job = take(a);
+    assert.equal(save(a, job, "ai-one", 1), "saved");
+    assert.equal(core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: item(99) }).status, "already");
+    assert.equal(core.finish(a, { job: job.id, handover: job.handover, ai: "ai-one" }).status, "saved");
+    assert.equal(core.finish(a, { job: job.id, handover: job.handover, ai: "ai-one" }).status, "already");
+    assert.equal(save(a, job, "ai-one", 1), "already");
+    const page = core.runPage(run)!;
+    assert.equal(page.jobs[1].done[0].title, "Supplier 1");
+    assert.equal(page.jobs.length, 3, "one plan, one job, one final lead job");
+  });
+
+  test("the lead's plan sent twice gives the work out once", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const lead = take(a);
+    const sent = { job: lead.id, handover: lead.handover, ai: "ai-one", move: { do: "give_work", jobs: [{ member: "Mia", title: "T", instructions: "I", items: 1 }] } as LeadMove };
+    assert.equal(core.finish(a, sent).status, "saved");
+    assert.equal(core.finish(a, sent).status, "already");
+    assert.equal(core.runPage(1)!.jobsUsed, 1);
+  });
+
+  test("two helpers ask at the same moment: one gets the job", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    assert.deepEqual([core.next(a).status, core.next(b).status], ["job", "nothing"]);
+  });
+});
+
+describe("only what is allowed", () => {
+  test("a member can't give out work or finish early", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 2);
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    const move: LeadMove = { do: "give_work", jobs: [{ member: "Mia", title: "More", instructions: "More", items: 1 }] };
+    const early = core.finish(a, { job: job.id, handover: job.handover, ai: "ai-one", move });
+    assert.equal(early.status, "rejected");
+    assert.match(early.message, /2 of 2 still to do/);
+    save(a, job, "ai-one", 2);
+    core.finish(a, { job: job.id, handover: job.handover, ai: "ai-one", move });
+    assert.equal(core.runPage(1)!.jobsUsed, 1, "the member's move did nothing");
+  });
+
+  test("the lead can only use members of the team, and nothing of a bad plan is kept", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const lead = take(a);
+    const bad = core.finish(a, { job: lead.id, handover: lead.handover, ai: "ai-one", move: { do: "give_work", jobs: [{ member: "Mia", title: "T", instructions: "I", items: 1 }, { member: "Nobody", title: "T", instructions: "I", items: 1 }] } });
+    assert.equal(bad.status, "rejected");
+    assert.match(bad.message, /no member called Nobody/);
+    assert.equal(core.runPage(1)!.jobs.length, 1);
+    for (const move of [undefined, {}, { do: "give_work", jobs: [] }, { do: "give_work", jobs: [{ member: "Mia", title: "T", instructions: "I", items: 5000 }] }]) {
+      assert.equal(core.finish(a, { job: lead.id, handover: lead.handover, ai: "ai-one", move: move as LeadMove }).status, "rejected");
+    }
+  });
+
+  test("a pairing code works once, expires, and a new one replaces it", () => {
+    core.addPairing("one");
+    assert.equal(core.pair("wrong", "k", "X", ["ai"]), null);
+    assert.ok(core.pair("one", "k1", "X", ["ai"]));
+    assert.equal(core.pair("one", "k2", "X", ["ai"]), null);
+    core.addPairing("two");
+    home.clock.now += CODE_LASTS;
+    assert.equal(core.pair("two", "k3", "X", ["ai"]), null);
+    core.addPairing("three");
+    core.addPairing("four");
+    assert.equal(core.pair("three", "k4", "X", ["ai"]), null);
+    assert.equal(core.pair("four", "k5", "X", ["ai"])!.name, "X (2)");
+  });
+
+  test("a removed helper is refused at once and its job moves without waiting", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    give(a, "ai-one");
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    assert.equal(core.helperByKey("key-Laptop A"), a);
+    assert.equal(core.removeHelper(a), true);
+    assert.equal(core.helperByKey("key-Laptop A"), null);
+    assert.deepEqual(take(b).left, [2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.equal(core.runPage(1)!.jobs[1].done[0].helper, "Laptop A", "who did it is still known");
+  });
+
+  test("too many wrong passwords pause sign-in, then it opens again", () => {
+    for (let i = 0; i < 10; i++) {
+      assert.equal(core.mayTryPassword(), true);
+      core.passwordWrong();
+    }
+    assert.equal(core.mayTryPassword(), false);
+    home.clock.now += 11 * MINUTE;
+    assert.equal(core.mayTryPassword(), true);
+  });
+});
+
+describe("limits and problems", () => {
+  test("the job limit stops the run and keeps what is done", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 1, 21);
+    const page = core.runPage(run)!;
+    assert.equal(page.status, "limit");
+    assert.match(page.note, /limit of 20 jobs/);
+    assert.equal(core.next(a).status, "nothing");
+  });
+
+  test("the time limit stops the run mid-job and shows partial results", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one");
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    home.clock.now += 121 * MINUTE;
+    assert.ok(core.nextWake()! <= home.clock.now);
+    core.tick();
+    const page = core.runPage(run)!;
+    assert.equal(page.status, "limit");
+    assert.match(page.note, /limit of 120 minutes/);
+    assert.equal(page.jobs[1].done.length, 1);
+    assert.equal(save(a, job, "ai-one", 2), "moved");
+    assert.equal(core.nextWake(), null);
+  });
+
+  test("stop keeps what is done, and the helper's next save is refused", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one");
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    assert.equal(core.stop(run), true);
+    assert.equal(core.stop(run), false);
+    assert.equal(save(a, job, "ai-one", 2), "moved");
+    assert.equal(core.runPage(run)!.jobs[1].done.length, 1);
+  });
+
+  test("an AI out of capacity gives the job back and rests; another computer carries on", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 3);
+    const job = take(a);
+    save(a, job, "ai-one", 1);
+    const until = home.clock.now + 30 * MINUTE;
+    assert.equal(core.giveBack(a, { job: job.id, handover: job.handover, ai: "ai-one", why: "limit", until, message: "" }).status, "saved");
+    assert.deepEqual(core.next(a), { status: "resting", until });
+    assert.match(core.overview([a]).runs[0].waitingFor, /Laptop A: its AI is out of capacity/);
+    assert.equal(core.nextWake(), until);
+    const b = pair("Laptop B", "ai-two");
+    assert.deepEqual(take(b).left, [2, 3]);
+    core.takeSignals();
+    home.clock.now = until;
+    core.tick();
+    assert.equal(core.takeSignals().look, true, "A is told to look again");
+  });
+
+  test(`a job that fails ${MAX_FAILURES} times in a row stops the run; a saved result starts the count again`, () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 3);
+    const fail = () => {
+      const j = take(a);
+      core.giveBack(a, { job: j.id, handover: j.handover, ai: "ai-one", why: "failed", message: "The AI's answer wasn't readable." });
+    };
+    fail();
+    fail();
+    save(a, take(a), "ai-one", 1);
+    fail();
+    fail();
+    assert.equal(core.runPage(run)!.status, "working");
+    fail();
+    const page = core.runPage(run)!;
+    assert.equal(page.status, "stuck");
+    assert.match(page.note, /failed 3 times in a row.*wasn't readable/);
+    assert.equal(page.jobs[1].done.length, 1);
+  });
+
+  test("says which computer the work is waiting for", () => {
+    ask();
+    assert.match(core.overview().runs[0].waitingFor, /No computer is added yet/);
+    const a = pair("Laptop A", "ai-one");
+    assert.match(core.overview().runs[0].waitingFor, /Waiting for Laptop A, which is offline/);
+    assert.match(core.overview([a]).runs[0].waitingFor, /Waiting for Laptop A to pick it up/);
+    home.sql("UPDATE agents SET main_ai = 'ai-two'");
+    assert.match(core.overview([a]).runs[0].waitingFor, /Waiting for a computer that has ai-two/);
+    assert.equal(core.next(a).status, "nothing", "a member set to one AI never runs on another");
+  });
+});
+
+describe("what is stored", () => {
+  test("keys never reach a stored record", () => {
+    const secret = `sk-ant-${"a1B2".repeat(8)}`;
+    core.ask(1, `Use password=${"hunter2hunter2"} and ${secret}`, "request-0001");
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 1);
+    const job = take(a);
+    core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { ...item(1), text: `Bearer ${"x9".repeat(20)} ${secret}`, points: [{ text: `ghp_${"Ab3".repeat(12)}`, basis: "assumed" }] } });
+    const j = take(a);
+    core.giveBack(a, { job: j.id, handover: j.handover, ai: "ai-one", why: "failed", message: `401 for key ${secret}` });
+    const all = ["settings", "helpers", "teams", "agents", "runs", "tasks", "progress", "results", "events"].map((t) => JSON.stringify(home.sql(`SELECT * FROM ${t}`))).join();
+    for (const s of [secret, "hunter2hunter2", "x9x9x9", "ghp_"]) assert.ok(!all.includes(s), s);
+    assert.ok(all.includes("(hidden)"));
+  });
+
+  test("a result with a broken or unsafe source is refused, and unknown fields are dropped", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 1);
+    const job = take(a);
+    const send = (extra: object) => core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { ...item(1), ...extra } as Item });
+    assert.equal(send({ sources: [{ url: "javascript:alert(1)", title: "x", readAt: "2027-01-04" }] }).status, "rejected");
+    assert.equal(send({ sources: [{ url: "https://example.com", title: "x", readAt: "yesterday" }] }).status, "rejected");
+    assert.equal(send({ title: "" }).status, "rejected");
+    assert.equal(send({ sources: [], approved: true }).status, "saved");
+    const [saved] = core.runPage(1)!.jobs[1].done;
+    assert.ok(!("approved" in saved));
+    assert.equal(saved.points[0].basis, "assumed", "checked against nothing counts as assumed");
+  });
+
+  test("opening the home again keeps everything", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one");
+    save(a, take(a), "ai-one", 1);
+    const before = JSON.stringify(core.runPage(run));
+    core = home.reopen();
+    assert.equal(JSON.stringify(core.runPage(run)), before);
+    assert.equal(core.overview().teams.length, 1);
+  });
+});

@@ -2,7 +2,7 @@
 
 The full spec is in [docs/SPEC.md](docs/SPEC.md). Read it before starting any milestone. Choices and open questions are in [docs/DECISIONS.md](docs/DECISIONS.md), and the step 0 report is in [docs/STEP-0.md](docs/STEP-0.md).
 
-**No code and nothing in the owner's Cloudflare account until the owner OKs the step 0 report.**
+**The step 0 report is approved. Nothing goes into the owner's Cloudflare account, and no real AI runs, until the owner says so.**
 
 ## Two parts
 

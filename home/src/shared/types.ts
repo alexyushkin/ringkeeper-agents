@@ -1,0 +1,111 @@
+// What the home and the helper say to each other. Nothing here belongs to one AI provider.
+
+/** Where something was read, and when. */
+export interface Source {
+  url: string;
+  title: string;
+  /** When it was read, as an ISO date. */
+  readAt: string;
+}
+
+/** One claim in a result: checked against a source, or assumed. */
+export interface Point {
+  text: string;
+  basis: "checked" | "assumed";
+  /** Which source it was checked against, counted from 0. */
+  source?: number;
+}
+
+/** One finished piece of a job. It is saved as soon as it is finished, and never redone. */
+export interface Item {
+  title: string;
+  text: string;
+  points: Point[];
+  sources: Source[];
+  decisions: string[];
+  questions: string[];
+}
+
+/** A saved item, with who did it, where and on which AI. */
+export interface DoneItem extends Item {
+  n: number;
+  member: string;
+  helper: string;
+  ai: string;
+  savedAt: number;
+}
+
+/** Work the lead gives to a member. */
+export interface GivenJob {
+  member: string;
+  title: string;
+  instructions: string;
+  items: number;
+}
+
+/** What the lead does with its turn. Only the lead can do this. */
+export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string };
+
+/** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
+export interface Job {
+  id: number;
+  /** Goes up each time the job is handed out. A save with an older number is refused. */
+  handover: number;
+  kind: "lead" | "member";
+  team: string;
+  member: { name: string; instructions: string; version: number };
+  /** What the user asked for. */
+  goal: string;
+  title: string;
+  instructions: string;
+  items: number;
+  done: DoneItem[];
+  left: number[];
+  decisions: string[];
+  questions: string[];
+  /** For the lead: who can be given work, how many more jobs fit in the limit, and what came back. */
+  members: { name: string; instructions: string }[];
+  jobsLeft: number;
+  results: { title: string; member: string; items: DoneItem[] }[];
+}
+
+export type NextAnswer =
+  | { status: "job"; job: Job }
+  | { status: "nothing" }
+  | { status: "resting"; until: number };
+
+/** saved: stored now. already: stored before, nothing changed. moved: the job is no longer this helper's.
+ * rejected: something is wrong with the answer itself. */
+export type SaveAnswer = { status: "saved" | "already" | "moved" | "rejected"; message: string };
+
+export interface SaveItem {
+  job: number;
+  handover: number;
+  ai: string;
+  n: number;
+  item: Item;
+}
+
+export interface FinishJob {
+  job: number;
+  handover: number;
+  ai: string;
+  /** Only for the lead's own job. */
+  move?: LeadMove;
+}
+
+/** The helper gives a job back without finishing it. What was saved stays saved. */
+export interface GiveBack {
+  job: number;
+  handover: number;
+  ai: string;
+  why: "limit" | "failed";
+  /** When the AI can be tried again, if known. */
+  until?: number;
+  message: string;
+}
+
+export interface Limits {
+  jobs: number;
+  minutes: number;
+}
