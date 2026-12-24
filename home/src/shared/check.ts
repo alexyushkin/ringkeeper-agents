@@ -1,10 +1,12 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import type { GivenJob, Item, LeadMove, Point, Source, Verdict } from "./types.ts";
+import type { GivenJob, Item, LeadMove, NewNote, Point, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
 const MAX_TEXT = 20_000;
 const MAX_LIST = 50;
+/** Notes stay few and short: they come along in later work. */
+const MAX_NOTES = 3;
 
 export class Problem extends Error {}
 
@@ -30,8 +32,15 @@ export function whole(v: unknown, what: string, min: number, max: number): numbe
   return v;
 }
 
-function readSource(v: unknown): Source {
+function readSource(v: unknown, given: string[]): Source {
   if (!isObject(v)) throw new Problem("A source isn't readable.");
+  if (v.url === "") {
+    const name = text(v.title, "A source's title", 500);
+    const title = given.find((g) => g.toLowerCase() === name.toLowerCase());
+    if (!title) throw new Problem("A source has no link, and this job was given no note or file with that name.");
+    const read = new Date(typeof v.readAt === "string" ? v.readAt : "");
+    return { url: "", title, readAt: (Number.isNaN(read.getTime()) ? new Date() : read).toISOString() };
+  }
   const url = text(v.url, "A source's link", 2_000);
   let parsed: URL;
   try {
@@ -55,9 +64,17 @@ function readPoint(v: unknown, sources: number): Point {
   return out;
 }
 
-export function readItem(v: unknown): Item {
+function readNote(v: unknown): NewNote {
+  if (!isObject(v)) throw new Problem("A note isn't readable.");
+  return { title: text(v.title, "A note's name", 100).replace(/\s+/g, " "), text: text(v.text, "A note", 2_000) };
+}
+
+/** given: the names of the notes and files the job was given. Only those can be a source without a link. */
+export function readItem(v: unknown, given: string[] = []): Item {
   if (!isObject(v)) throw new Problem("The result isn't readable.");
-  const sources = list(v.sources, "Sources").map(readSource);
+  const notes = list(v.notes, "Notes").map(readNote);
+  if (notes.length > MAX_NOTES) throw new Problem(`One result can add at most ${MAX_NOTES} notes.`);
+  const sources = list(v.sources, "Sources").map((s) => readSource(s, given));
   return {
     title: text(v.title, "The result's title", 500),
     text: text(v.text, "The result's text"),
@@ -65,6 +82,7 @@ export function readItem(v: unknown): Item {
     sources,
     decisions: list(v.decisions, "Decisions").map((d) => text(d, "A decision", 2_000)),
     questions: list(v.questions, "Questions").map((q) => text(q, "A question", 2_000)),
+    ...(notes.length ? { notes } : {}),
   };
 }
 
@@ -80,6 +98,7 @@ function readGiven(v: unknown, before: number): GivenJob {
       if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > before) throw new Problem("A job can only wait for jobs that come before it in the list.");
       return n;
     }))],
+    reads: [...new Set(list(v.reads, "The notes and files for a job").map((n) => whole(n, "The number of a note or file", 1, 1_000)))],
   };
 }
 

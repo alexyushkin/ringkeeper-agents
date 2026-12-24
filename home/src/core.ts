@@ -9,6 +9,7 @@ import { isTrouble, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
+import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, TeamPage } from "./teams.ts";
 import type { DoneItem, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem, ToCheck } from "./shared/types.ts";
 
@@ -197,6 +198,8 @@ export interface RunPage {
   jobs: { id: number; kind: Job["kind"]; member: string; version: number; title: string; status: JobStatus; note: string; items: number; done: ShownItem[]; waitingFor: string;
     /** The jobs it waits or waited for, by title. */
     after: string[];
+    /** The notes and files it was given, by name. */
+    reads: string[];
     /** While it is worked on: where, and on which AI. */
     on: string }[];
   events: { at: number; text: string }[];
@@ -367,7 +370,11 @@ export class Core {
     return this.teams.agentPage(teamId, agentId);
   }
 
-  /** One change to a client, team, agent, skill or rule. */
+  documentPage(teamId: number, id: number): DocumentPage | null {
+    return this.teams.documentPage(teamId, id);
+  }
+
+  /** One change to a client, team, agent, skill, rule, note or file, or who may read one. */
   edit(what: string, sent: Record<string, unknown>): { id: number } {
     return this.tx(() => {
       const done = this.teams.edit(what, sent);
@@ -442,8 +449,8 @@ export class Core {
   /** Stores one finished item. Sent twice, it is stored once. From a helper that lost the job, it is refused. */
   save(helperId: number, sent: SaveItem): SaveAnswer {
     return this.guarded(() => {
-      let item = readItem(hideSecretsIn(sent.item));
       const t = this.task(sent.job);
+      let item = readItem(hideSecretsIn(sent.item), t ? this.teams.reads(t.gets).map(([, , title]) => title) : []);
       const n = whole(sent.n, "The result's number", 1, t ? Number(t.items) : 1);
       const before = t && this.newest(t).get(n);
       if (before && Number(before.handover) === sent.handover) return { status: "already", message: "This was saved before." };
@@ -521,6 +528,7 @@ export class Core {
         this.addResult(t, num(t.helper_id), t.ai as string | null, this.whole(t));
         this.jobTo(t, "done", {});
         this.event(Number(run.id), `"${t.title}" is finished.`, about);
+        this.keepNotes(t, run);
       }
     }
     if (this.stopAtLimit(run.id)) return;
@@ -530,6 +538,15 @@ export class Core {
     if (!open.length) this.addLeadJob(Number(run.id), Number(run.team_id), "Put the answer together");
   }
 
+  /** What an agent noted becomes the team's only now: its results passed, so nothing sent back or dropped leaves a note. */
+  private keepNotes(t: Row, run: Row): void {
+    const notes = [...this.newest(t).values()].filter((p) => p.state === "ok").flatMap((p) => (JSON.parse(String(p.item)) as Item).notes ?? []);
+    if (!notes.length) return;
+    const { kept, full } = this.teams.documents.keep(Number(run.team_id), Number(t.agent_id), Number(run.id), notes);
+    if (kept) this.event(Number(run.id), `${this.memberName(t)} wrote ${kept === 1 ? "a note" : `${kept} notes`} for the team.`, { task: Number(t.id) });
+    if (full) this.event(Number(run.id), `${full === 1 ? "A note wasn't" : `${full} notes weren't`} kept, because the team's notes are full. Remove some on the team's page.`, { task: Number(t.id) });
+  }
+
   /** All of a job's results together, as they are now. */
   private whole = (t: Row) => JSON.stringify(this.itemsOf(t).done.map(({ n, title, text, points, sources }) => ({ n, title, text, points, sources })));
 
@@ -537,7 +554,8 @@ export class Core {
   private addReview(t: Row, run: Row): void {
     const reviewer = this.teams.reviewer(Number(run.team_id))!;
     // The reviewer checks against the rules the maker was given, not against ones added since.
-    const gets = this.teams.listFor(Number(run.team_id), Number(reviewer.id), t.gets);
+    const reads = this.teams.documents.forReviewer(Number(run.team_id), this.teams.reads(t.gets));
+    const gets = this.teams.listFor(Number(run.team_id), Number(reviewer.id), reads, t.gets);
     this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, checks) VALUES (?, ?, ?, 'review', ?, '', 1, 'waiting', ?, ?, ?)",
       run.id, reviewer.id, reviewer.version, `Check: ${t.title}`, this.now(), gets, t.id);
     this.signals = { look: true, news: true };
@@ -625,7 +643,7 @@ export class Core {
         const written = typed(sent.text, "The text", 20_000);
         to("back", "edited");
         // The points belonged to the old text, so what they call checked may no longer be said. The old version keeps them.
-        this.addVersion(t, n, version + 1, "ok", 0, null, null, { ...item, title, text: written, points: [] });
+        this.addVersion(t, n, version + 1, "ok", 0, null, null, { ...item, title, text: written, points: [], notes: undefined });
         did = "edited";
       } else throw new Problem("Something went wrong on this page. Reload it and try again.");
       this.event(runId, `You ${did} result ${n} of "${t.title}".`, { task: Number(t.id) });
@@ -771,14 +789,16 @@ export class Core {
       return { status: "saved", message: "The run reached its limit." };
     }
     const ids: number[] = [];
+    const shelf = this.teams.reads(t.gets);
     for (const j of move.jobs) {
       const m = members.get(j.member.toLowerCase())!;
+      const reads = this.teams.documents.choose(Number(run.team_id), shelf, j.reads ?? []);
       ids.push(Number(this.sql(
         "INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, waits_for) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?, ?) RETURNING id",
-        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id)), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
+        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
       )[0].id));
       const first = (j.after ?? []).map((n) => `"${move.jobs[n - 1].title}"`);
-      this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}.`, { task: Number(t.id), helper: helperId, ai });
+      this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}${reads.length ? `, with ${and(reads.map(([, , title]) => `"${title}"`))} to read` : ""}.`, { task: Number(t.id), helper: helperId, ai });
     }
     this.signals = { look: true, news: true };
     this.stopAtLimit(run.id);
@@ -1024,6 +1044,7 @@ export class Core {
       return {
         id: Number(t.id), kind: t.kind as Job["kind"], member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
         note: String(t.note), items: Number(t.items), done: this.shown(t), waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
+        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title),
         on: check ? (on(check) ? `${on(check)}, checked by ${check.member}` : "") : on(t),
       };
     });
@@ -1161,7 +1182,7 @@ export class Core {
   private addLeadJob(runId: number, teamId: number, title: string): void {
     const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0];
     this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets) VALUES (?, ?, ?, 'lead', ?, '', 1, 'waiting', ?, ?)",
-      runId, lead.id, lead.version, title, this.now(), this.teams.listFor(teamId, Number(lead.id)));
+      runId, lead.id, lead.version, title, this.now(), this.teams.listFor(teamId, Number(lead.id), this.teams.documents.listAll(teamId)));
     this.signals = { look: true, news: true };
   }
 
@@ -1185,7 +1206,9 @@ export class Core {
 
   private doneItem(t: Row, p: Row): DoneItem {
     const user = p.helper_id === null;
-    return { ...(JSON.parse(String(p.item)) as Item), n: Number(p.n), member: user ? "You" : this.memberName(t), helper: user ? "" : this.helperName(num(p.helper_id)), ai: String(p.ai ?? ""), savedAt: Number(p.saved_at) };
+    // Notes go to others only through the team's own, once the job is finished.
+    const { notes: _, ...item } = JSON.parse(String(p.item)) as Item;
+    return { ...item, n: Number(p.n), member: user ? "You" : this.memberName(t), helper: user ? "" : this.helperName(num(p.helper_id)), ai: String(p.ai ?? ""), savedAt: Number(p.saved_at) };
   }
 
   /** done: what counts, without what was sent back or dropped. left: what still has to be made. */
@@ -1229,8 +1252,10 @@ export class Core {
       decisions: [], questions: [], members: [], jobsLeft: 0, results: [],
       check: items.map((p): ToCheck => {
         const { title, text, points, sources } = JSON.parse(String(p.item)) as Item;
-        return { n: Number(p.n), title, text, points: points.map((x) => x.text), sources, before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
+        return { n: Number(p.n), title, text, points: points.map((x) => x.text), sources: sources.map((s) => (s.url ? s : { ...s, title: unnamed(s.title) })), before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
       }),
+      // Only what the user wrote or added. The list was made without the notes of agents.
+      reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "note" ? unnamed(r.text) : r.text })),
       others: this.itemsOf(job).done.filter((d) => !items.some((p) => p.n === d.n)).map((d) => d.title),
     };
   }
@@ -1244,7 +1269,8 @@ export class Core {
     const { done, left } = this.itemsOf(t);
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
-      ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id) } : {}),
+      ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
+        : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),

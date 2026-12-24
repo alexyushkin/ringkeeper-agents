@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
-import type { Job, ToCheck } from "../../home/src/shared/types.ts";
+import type { Job, Reading, Shelf, ToCheck } from "../../home/src/shared/types.ts";
 import { NotStarted, runProgram } from "./program.ts";
 
 /** What an AI is told for one step. No key, no address, no job number: nothing it could use to act by itself. */
@@ -28,6 +28,10 @@ export interface Brief {
   /** For the lead: its questions to the user so far, with the answers, and how often it may still ask. */
   asked: { question: string; answer: string }[];
   asksLeft: number;
+  /** The notes and files of this job. */
+  reads: Reading[];
+  /** For the lead: the notes and files it can give to a job. */
+  shelf: Shelf[];
   /** This step was done before and came back: what it was, and why. */
   fix: { title: string; text: string; links: string[]; why: string[] } | null;
   /** For the reviewer. It says nothing about who made them, because the home doesn't send that. */
@@ -56,7 +60,7 @@ export interface Ai {
 
 export function briefFor(job: Job): Brief {
   const n = job.left[0] ?? 0;
-  const links = (i: { sources: { url: string }[] }) => i.sources.map((s) => s.url);
+  const links = (i: { sources: { url: string; title: string }[] }) => i.sources.map((s) => s.url || s.title);
   const fix = job.fix?.find((f) => job.kind === "lead" || f.n === n);
   return {
     kind: job.kind, n, goal: job.goal, member: job.member,
@@ -65,7 +69,7 @@ export function briefFor(job: Job): Brief {
     done: job.done.map(({ n, title, text }) => ({ n, title, text })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
-    asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0,
+    asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: job.reads ?? [], shelf: job.shelf ?? [],
     fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why } : null, check: job.check ?? [], others: job.others ?? [],
   };
 }

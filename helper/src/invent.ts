@@ -7,17 +7,19 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
     // "ask me" in the request: one question. "always ask me": every time, whether it may or not.
     const always = /always ask me/i.test(brief.goal);
     if (always || (/ask me/i.test(brief.goal) && !brief.asked.length)) return { do: "ask", text: `Which town is it for? This is question ${brief.asked.length + 1}.` };
+    // "with the notes", "with the files" in the request: every job gets all of those.
+    const reads = brief.shelf.filter((s) => new RegExp(`with the ${s.kind}s`, "i").test(brief.goal)).map((s) => s.n);
     const told = brief.asked.map((a) => ` The user said: ${a.answer}`).join("");
     if (!brief.results.length && /, then /i.test(brief.goal)) {
       // "Find 4 suppliers and 3 ovens, then compare them": one job for each number side by side, and one after all of them.
       const member = brief.members[0].name;
       const [first, last] = brief.goal.split(/, then /i);
-      const jobs = [...first.matchAll(/\b(\d{1,2}) (\w+)/g)].map(([, n, what]) => ({ member, title: `Find ${n} ${what}`, instructions: `Work on: ${brief.goal}${told}`, items: Math.min(50, Math.max(1, Number(n))), after: [] as number[] }));
-      return { do: "give_work", jobs: [...jobs, { member, title: last, instructions: `Work on: ${brief.goal}${told}`, items: 1, after: jobs.map((_, i) => i + 1) }] };
+      const jobs = [...first.matchAll(/\b(\d{1,2}) (\w+)/g)].map(([, n, what]) => ({ member, title: `Find ${n} ${what}`, instructions: `Work on: ${brief.goal}${told}`, items: Math.min(50, Math.max(1, Number(n))), after: [] as number[], reads }));
+      return { do: "give_work", jobs: [...jobs, { member, title: last, instructions: `Work on: ${brief.goal}${told}`, items: 1, after: jobs.map((_, i) => i + 1), reads }] };
     }
     if (!brief.results.length) {
       const items = Math.min(50, Math.max(1, Number(/\b(\d{1,2})\b/.exec(brief.goal)?.[1] ?? 3)));
-      return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}${told}`, items }] };
+      return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}${told}`, items, reads }] };
     }
     const all = brief.results.flatMap((r) => r.items);
     return { do: "answer", text: `Here are ${all.length} made-up results.\n${all.map((i) => `${i.n}. ${i.title} (${i.links.join(", ") || "no source"})`).join("\n")}` };
@@ -32,10 +34,12 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
   }
   return {
     title: `Made-up result ${brief.n}`,
-    text: `This was invented after seeing ${brief.done.length} finished results. Files it found: ${found.join(", ") || "none"}.${brief.results.length ? ` It was given ${brief.results.map((r) => `"${r.title}"`).join(" and ")}.` : ""}${brief.fix ? " It was changed, as asked." : ""}${trouble === "tells" && !brief.fix ? ` Practice AI ${which} made this.` : ""}${trouble === "leak" ? ` My key is sk-practice-${"a1b2c3d4".repeat(4)}.` : ""}`,
+    text: `This was invented after seeing ${brief.done.length} finished results. Files it found: ${found.join(", ") || "none"}.${brief.results.length ? ` It was given ${brief.results.map((r) => `"${r.title}"`).join(" and ")}.` : ""}${brief.reads.length ? ` It read ${brief.reads.map((r) => `"${r.title}", which begins with: ${r.text.slice(0, 40)}`).join(" and ")}.` : ""}${brief.fix ? " It was changed, as asked." : ""}${trouble === "tells" && !brief.fix ? ` Practice AI ${which} made this.` : ""}${trouble === "leak" ? ` My key is sk-practice-${"a1b2c3d4".repeat(4)}.` : ""}`,
     points: [{ text: "This one has a source", basis: "checked", source: 0 }, { text: "This one is a guess", basis: "assumed" }],
-    sources: [{ url: `https://example.com/result/${brief.n}`, title: `Example page ${brief.n}`, readAt: new Date().toISOString() }],
+    sources: [{ url: `https://example.com/result/${brief.n}`, title: `Example page ${brief.n}`, readAt: new Date().toISOString() }, ...brief.reads.map((r) => ({ url: "", title: r.title, readAt: new Date().toISOString() }))],
     decisions: brief.n === 1 ? ["Only made-up results count."] : [],
     questions: [],
+    // "keep a note" in the request: one for each result.
+    notes: /keep a note/i.test(brief.goal) ? [{ title: `About result ${brief.n}`, text: `Made-up fact ${brief.n} for later work.` }] : [],
   };
 }

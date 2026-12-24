@@ -63,7 +63,7 @@ export const APP_JS = String.raw`
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
 const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
-let pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
+let shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
 function el(tag, props, ...kids) {
@@ -79,7 +79,7 @@ function el(tag, props, ...kids) {
 const tag = (status, text) => el("span", { class: "tag " + status }, text || words[status]);
 const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const long = (ms) => ms < 3600000 ? Math.floor(ms / 60000) + " min" : ms < 86400000 ? Math.floor(ms / 3600000) + " h" : (Math.floor(ms / 8640000) / 10) + " days";
-const link = (s) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.title;
+const link = (s) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.url ? s.title : "\u201c" + s.title + "\u201d, from the team's notes and files";
 function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 
 async function api(path, body) {
@@ -164,6 +164,7 @@ function teamList(o) {
 
 // ---------- Setting up a team ----------
 
+const size = (n) => n < 1000 ? plural(n, "character") : "about " + Math.round(n / 1000) + ",000 characters";
 const ask = (question, fn) => () => { if (confirm(question)) act(fn)(); };
 
 function teamPage(t) {
@@ -181,7 +182,8 @@ function teamPage(t) {
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
-        t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions))),
+        t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions)),
+      documentsBox(t, at)),
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job."),
         t.rules.some((r) => !r.code) ? el("ul", {}, t.rules.filter((r) => !r.code).map((r) => el("li", {}, el("p", {}, r.text), el("div", { class: "buttons" }, button(at + "/rule/" + r.id, "Change"),
@@ -195,6 +197,61 @@ function teamPage(t) {
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
 }
 
+function documentsBox(t, at) {
+  const soft = (...x) => el("p", { class: "soft" }, x.filter(Boolean).join(" \u00b7 "));
+  return el("section", {}, el("h2", {}, "Notes and files"), el("p", { class: "soft" }, "The lead sees what is here and gives each job what it needs. Other teams see nothing of it, unless you share it."),
+    t.documents.length ? el("ul", {}, t.documents.map((d) => el("li", {}, el("a", { href: at + "/document/" + d.id }, d.title),
+      soft(d.kind === "file" ? "File" : "Note", size(d.size), d.by === "You" ? "" : "written by " + d.by, time(d.changedAt), d.sharedWith.length ? "shared with " + d.sharedWith.join(", ") : "")))) : el("p", {}, "Nothing yet."),
+    el("div", { class: "buttons" }, button(at + "/document/new-note", "Add a note"), button(at + "/document/new-file", "Add a file")),
+    t.shared.length ? [el("h3", {}, "Shared by other teams"), el("ul", {}, t.shared.map((d) => el("li", {}, el("a", { href: "#/team/" + d.team + "/document/" + d.id }, d.title),
+      soft(d.kind === "file" ? "File" : "Note", size(d.size), "belongs to " + d.teamName))))] : null);
+}
+
+function documentPage(d) {
+  const back = "#/team/" + d.team.id, what = d.kind;
+  const pick = el("select", { id: "share-with" }, d.canShareWith.map((t) => el("option", { value: t.id, selected: t.id === shareWith }, t.name)));
+  // The page is drawn again when something changes: the choice stays.
+  pick.addEventListener("change", () => { shareWith = Number(pick.value); });
+  main.className = "form";
+  main.replaceChildren(
+    el("section", {}, el("h1", {}, d.title), el("p", { class: "soft" }, (what === "file" ? "File" : "Note") + " of " + d.team.name + " \u00b7 " + size(d.size) + " \u00b7 " + (d.by === "You" ? "added by you" : "written by " + d.by) + " \u00b7 " + time(d.changedAt)),
+      d.run ? el("p", {}, el("a", { href: "#/work/" + d.run }, "The work it comes from")) : null,
+      el("div", { class: "buttons" }, button(back + "/document/" + d.id + "/change", what === "file" ? "Replace the file" : "Change"), button(back, "Back to the team"),
+        el("button", { class: "quiet", onclick: ask("Remove this " + what + "? Its text is deleted" + (d.sharedTeams.length ? ", also for the teams you shared it with" : "") + ". Finished results stay.", async () => { await api("edit/remove-document", { team: d.team.id, id: d.id }); location.hash = back; }) }, "Remove"))),
+    el("section", {}, el("h2", {}, "Sharing"),
+      d.sharedTeams.length ? el("ul", {}, d.sharedTeams.map((t) => el("li", {}, el("div", { class: "row" }, el("span", {}, t.name + " can read it"),
+        el("button", { onclick: ask("Take this back from " + t.name + "? No job gets it from now on. One that is being worked on right now may have read it.", () => api("edit/take-back", { team: d.team.id, id: d.id, to: t.id })), "aria-label": "Take back from " + t.name }, "Take back"))))) : el("p", {}, "Only " + d.team.name + " can read it."),
+      d.canShareWith.length ? [el("label", { for: "share-with" }, "Share with another team of the same client"), pick,
+        el("button", { onclick: act(() => api("edit/share", { team: d.team.id, id: d.id, to: Number(pick.value) })) }, "Share"),
+        el("p", { class: "soft" }, "It can read this " + what + ", also after you change it. It can't change it or pass it on.")] : d.sharedTeams.length ? null : el("p", { class: "soft" }, "This client has no other team to share it with.")),
+    el("section", {}, el("h2", {}, "Text"), el("p", { class: "answer" }, d.text)));
+}
+
+/** The text of a chosen file. Many programs on Windows still save text the older way, which isn't UTF-8. */
+async function readFile(f) {
+  if (!f) throw new Error("Choose a file first.");
+  if (f.size > 400000) throw new Error("This file is too big. A file can hold at most 100,000 characters of text.");
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const as = (kind, strict) => new TextDecoder(kind, { fatal: strict }).decode(bytes);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return as("utf-16le", false);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return as("utf-16be", false);
+  try { return as("utf-8", true); } catch { return as("windows-1252", false); }
+}
+
+function documentForm(t, d, kind) {
+  const file = kind === "file", at = "#/team/" + (d ? d.team.id : t.id);
+  const back = d ? at + "/document/" + d.id : at;
+  form(d ? (file ? "Replace " : "Change ") + d.title : file ? "Add a file" : "Add a note", back, "Save", [
+    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "Text files only, such as .txt, .md and .csv, up to 100,000 characters. PDFs, pictures, Word and Excel files don't work yet. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
+    { name: "title", label: "Name", max: 120, optional: file, value: d && d.title, hint: file ? "Empty: the file's own name." : "The lead chooses by the name and the first words. For example: opening hours." },
+    file ? null : { name: "text", label: "Note", max: 10000, long: true, value: d && d.text, hint: "Facts the team may need. Something everyone must always keep to is a rule." },
+  ], async (v) => {
+    const text = file ? await readFile(v.file) : v.text;
+    const { id } = await api("edit/save-document", { team: d ? d.team.id : t.id, kind, title: v.title.trim() || (v.file ? v.file.name : ""), text, ...(d ? { id: d.id, version: d.version } : {}) });
+    return at + "/document/" + id;
+  });
+}
+
 const moreQuestions = "Each check is one more question to an AI, and so is each result that is made again.";
 
 /** One page with fields. Nothing redraws it while someone types; a problem keeps what was typed. */
@@ -202,10 +259,10 @@ function form(title, back, saveText, fields, save, more) {
   const inputs = {};
   const kids = fields.filter(Boolean).flatMap((f) => {
     const id = "f-" + f.name;
-    const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, checked: f.type === "checkbox" && f.value === true };
+    const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true };
     const node = f.options ? el("select", { id }, f.options.map((o) => el("option", { value: o.value, selected: o.value === f.value }, o.text)))
       : el(f.long ? "textarea" : "input", f.long ? { ...props, type: null, class: "tall" } : props);
-    if (!f.options && f.type !== "checkbox") node.value = f.value == null ? "" : f.value;
+    if (!f.options && f.type !== "checkbox" && f.type !== "file") node.value = f.value == null ? "" : f.value;
     inputs[f.name] = node;
     const line = el("div", {}, f.type === "checkbox" ? el("label", { class: "check", for: id }, node, f.label) : [el("label", { for: id }, f.label), node], f.hint ? el("p", { class: "hint" }, f.hint) : null);
     if (f.when) { const see = () => { line.hidden = !f.when(inputs); }; inputs[f.after].addEventListener("change", see); line.see = see; }
@@ -217,7 +274,7 @@ function form(title, back, saveText, fields, save, more) {
     e.preventDefault();
     if (go.disabled) return;
     go.disabled = true;
-    try { say(""); const to = await save(Object.fromEntries(Object.entries(inputs).map(([k, n]) => [k, n.type === "checkbox" ? n.checked : n.type === "number" ? Number(n.value) : n.value]))); location.hash = typeof to === "string" ? to : back; }
+    try { say(""); const to = await save(Object.fromEntries(Object.entries(inputs).map(([k, n]) => [k, n.type === "checkbox" ? n.checked : n.type === "file" ? n.files[0] : n.type === "number" ? Number(n.value) : n.value]))); location.hash = typeof to === "string" ? to : back; }
     catch (err) { say(err.message); window.scrollTo(0, 0); }
     go.disabled = false;
   } }, kids, el("div", { class: "buttons" }, go, button(back, "Cancel")))), ...(more || []));
@@ -373,6 +430,7 @@ function workPage(r) {
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
+        j.reads.length ? el("p", { class: "soft" }, "Given to read: " + j.reads.join(", ")) : null,
         j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
         el("ul", {}, j.done.map((d) => result(r, j, d)))))),
     el("div", { class: "col" },
@@ -408,6 +466,9 @@ function pageFor(hash) {
     draw: (all) => m[4] ? decideForm(Number(m[1]), Number(m[2]), Number(m[3]), m[4], all) : versionsPage(Number(m[1]), all) };
   if ((m = of(/^#\/team\/(\d+)\/writing$/))) return { form: true, load: () => team(m[1]), draw: writingForm };
   if ((m = of(/^#\/team\/(\d+)$/))) return { load: () => team(m[1]), draw: teamPage };
+  if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
+  if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
+  if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
   if (hash === "#/new-team") return { form: true, load: () => api("overview"), draw: newTeamForm };
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };

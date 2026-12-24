@@ -42,7 +42,7 @@ const addHelper = async (me: Record<string, string>, name = "Laptop A") => {
 
 describe("signing in", () => {
   test("nothing is shown or changed without the password", async () => {
-    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/live"]]) {
+    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"]]) {
       assert.equal((await send(m, p, m === "POST" ? { body: {} } : {})).status, 401, p);
     }
     assert.match(await (await send("GET", "/")).text(), /Your home's password/);
@@ -217,4 +217,20 @@ describe("the page", () => {
   test("pairing codes have no look-alike letters", () => {
     for (let i = 0; i < 200; i++) assert.match(pairingCode(), /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
   });
+});
+
+test("notes and files over the page's own addresses", async () => {
+  const me = await signIn();
+  const post = (what: string, body: unknown) => send("POST", `/api/edit/${what}`, { headers: me, body });
+  // The longest file, in letters that take the most room.
+  const text = "\u00fc".repeat(100_000);
+  assert.equal((await post("save-document", { team: 1, kind: "file", title: "long.txt", text })).status, 200);
+  const got = await send("GET", "/api/teams/1/documents/1", { headers: me });
+  assert.equal(((await got.json()) as { text: string }).text, text);
+  const team = await (await send("GET", "/api/teams/1", { headers: me })).text();
+  assert.ok(team.length < 5_000, "the team's page doesn't carry the texts");
+  const gone = await send("GET", "/api/teams/1/documents/2", { headers: me });
+  assert.equal(gone.status, 404);
+  assert.match(await gone.text(), /That note or file isn't here any more/);
+  assert.equal((await post("save-document", { team: 1, kind: "note", title: "x", text: "" })).status, 400);
 });

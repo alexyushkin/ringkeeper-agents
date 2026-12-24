@@ -181,7 +181,7 @@ export class Helper {
           return this.queue({ to: "finish", body: { ...this.stamp(job), verdicts } });
         }
         const n = job.left[0];
-        const item = readItem(value);
+        const item = readItem(value, (job.reads ?? []).map((r) => r.title));
         job.left = job.left.slice(1);
         job.done.push({ ...item, n, member: job.member.name, helper: "", ai: ai.name, savedAt: Date.now() });
         job.decisions.push(...item.decisions);
