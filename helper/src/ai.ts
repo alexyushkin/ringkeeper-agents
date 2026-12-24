@@ -24,7 +24,10 @@ export interface Brief {
   questions: string[];
   members: Job["members"];
   jobsLeft: number;
-  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[] }[]; dropped: string[] }[];
+  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[] }[]; /** What its member couldn't settle. */ questions: string[]; dropped: string[] }[];
+  /** For the lead: its questions to the user so far, with the answers, and how often it may still ask. */
+  asked: { question: string; answer: string }[];
+  asksLeft: number;
   /** This step was done before and came back: what it was, and why. */
   fix: { title: string; text: string; links: string[]; why: string[] } | null;
   /** For the reviewer. It says nothing about who made them, because the home doesn't send that. */
@@ -61,7 +64,8 @@ export function briefFor(job: Job): Brief {
     skills: job.skills ?? [], rules: job.rules ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text }) => ({ n, title, text })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
-    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i) })), dropped: r.dropped ?? [] })),
+    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
+    asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0,
     fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why } : null, check: job.check ?? [], others: job.others ?? [],
   };
 }

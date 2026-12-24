@@ -98,10 +98,11 @@ export function readVerdicts(v: unknown, asked: number[]): Verdict[] {
 export function readMove(v: unknown): LeadMove {
   if (!isObject(v)) throw new Problem("The lead's answer isn't readable.");
   if (v.do === "answer") return { do: "answer", text: text(v.text, "The lead's answer") };
+  if (v.do === "ask") return { do: "ask", text: text(v.text, "The lead's question", 4_000) };
   if (v.do === "give_work") {
     const jobs = list(v.jobs, "The lead's jobs").map(readGiven);
     if (!jobs.length) throw new Problem("The lead gave out no jobs.");
     return { do: "give_work", jobs };
   }
-  throw new Problem("The lead neither gave out work nor answered.");
+  throw new Problem("The lead neither gave out work, asked nor answered.");
 }

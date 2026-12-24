@@ -32,6 +32,9 @@ export const OTHERS_FIRST = 2 * MINUTE;
 const AROUND = 15 * MINUTE;
 /** About how much text the reviewer gets at once. More goes into another check. */
 const CHECK_AT_ONCE = 100_000;
+/** How often the lead may ask the user in one run. After that it goes on with what it knows. */
+export const MAX_ASKS = 3;
+const DECIDE_YOURSELF = "Decide this yourself, and say in your answer what you chose.";
 
 /** new: saved, and not passed yet. back: sent back, so it is made again. user: the user decides. ok: passed. dropped: the user left it out.
  * A version with a newer one after it is always "back", so at most one version of a result isn't. */
@@ -75,6 +78,9 @@ const TABLES = [
   // No helper and no AI means the user made this version, by editing the one before.
   `CREATE TABLE IF NOT EXISTS results (task_id INTEGER NOT NULL, version INTEGER NOT NULL, helper_id INTEGER, ai TEXT,
     data TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (task_id, version)) WITHOUT ROWID`,
+  // What the lead asked the user, and what the user said. The question is an AI's text, the answer the user's own.
+  `CREATE TABLE IF NOT EXISTS questions (run_id INTEGER NOT NULL, n INTEGER NOT NULL, task_id INTEGER NOT NULL, question TEXT NOT NULL,
+    answer TEXT, asked_at INTEGER NOT NULL, answered_at INTEGER, PRIMARY KEY (run_id, n)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS events (run_id INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, task_id INTEGER,
     helper_id INTEGER, ai TEXT, text TEXT NOT NULL, PRIMARY KEY (run_id, n)) WITHOUT ROWID`,
   ...TEAM_TABLES,
@@ -124,6 +130,12 @@ const usable = (h: Row) => (JSON.parse(String(h.ais)) as string[]).filter((a) =>
 const restsOf = (h: Row) => JSON.parse(String(h.rests)) as Record<string, number>;
 /** The AIs of a computer that can work right now. */
 const free = (h: Row, now: number) => usable(h).filter((a) => !(restsOf(h)[a] > now));
+/** How long, roughly, in words. */
+const about = (ms: number) => {
+  const [n, unit] = ms < 90 * MINUTE ? [ms / MINUTE, "minute"] : ms < 2 * DAY ? [ms / 60 / MINUTE, "hour"] : [ms / DAY, "day"];
+  const whole = Math.max(1, Math.round(n));
+  return `about ${whole} ${unit}${whole === 1 ? "" : "s"}`;
+};
 const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};
@@ -135,8 +147,8 @@ export interface Overview {
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
   runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
-    /** How many results wait for the user's decision. */
-    needsYou: number }[];
+    /** How many results wait for the user's decision, and whether the lead waits for an answer. */
+    needsYou: number; asksYou: boolean }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string }[];
 }
 
@@ -145,6 +157,8 @@ export interface ShownItem extends DoneItem {
   version: number;
   state: ItemState;
   why: string;
+  /** Whether the user can change it now, without having been asked. */
+  canEdit: boolean;
 }
 
 /** One version of a result, with everything that was said about it. */
@@ -174,6 +188,12 @@ export interface RunPage {
   endedAt: number | null;
   /** Neither fake AIs nor plans report a cost, so it is unknown, not zero. */
   cost: null;
+  /** What the lead asked the user. An open question has no answer yet. */
+  questions: { n: number; question: string; answer: string | null; at: number }[];
+  /** Every version of the final answer, the newest first. Empty until there is one. */
+  answers: { version: number; text: string; by: string; at: number }[];
+  /** The user changed a result after the answer was written, so the answer may not fit it. */
+  answerIsOlder: boolean;
   jobs: { id: number; kind: Job["kind"]; member: string; version: number; title: string; status: JobStatus; note: string; items: number; done: ShownItem[]; waitingFor: string;
     /** The jobs it waits or waited for, by title. */
     after: string[];
@@ -360,8 +380,9 @@ export class Core {
   // ---------- Helpers: work ----------
 
   /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one.
-   * `holding`: the jobs the helper is at now. One that does a job at a time doesn't say, and is at none when it asks. */
-  next(helperId: number, started = false, holding: number[] = []): NextAnswer {
+   * `holding`: the jobs the helper is at now. One that does a job at a time doesn't say, and is at none when it asks.
+   * `online`: which computers have a live connection, where the home can tell. */
+  next(helperId: number, started = false, holding: number[] = [], online?: number[]): NextAnswer {
     return this.tx(() => {
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
@@ -374,8 +395,8 @@ export class Core {
       if (able.length && !ais.length) return { status: "resting", until: Math.min(...able.map((a) => restsOf(h)[a])) };
       const mine = this.sql("SELECT t.*, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'working' AND t.helper_id = ? ORDER BY t.id", helperId);
       const aiFor = (t: Row): string | undefined => {
-        const need = this.aiFor(t);
-        if (need !== "any") return ais.find((a) => a === need);
+        const need = this.aisFor(t, online);
+        if (need) return need.find((a) => ais.includes(a));
         // Whichever has the least to do here.
         const busy = (a: string) => mine.filter((m) => m.ai === a && m.id !== t.id).length;
         return ais.toSorted((a, b) => busy(a) - busy(b))[0];
@@ -388,7 +409,7 @@ export class Core {
           `SELECT t.*, r.limits FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting' AND (? IS NULL OR r.team_id = ?)
            AND NOT (t.helper_id IS ? AND t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
           mine[0]?.team_id ?? null, mine[0]?.team_id ?? null, helperId, JSON.stringify(holding),
-        ).find((w) => aiFor(w) && this.canStart(w) && !this.othersFirst(w, helperId));
+        ).find((w) => aiFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online));
       if (!t) return { status: "nothing" };
       const ai = aiFor(t)!;
       const from = num(t.helper_id);
@@ -397,7 +418,9 @@ export class Core {
       const moved = from !== null && from !== helperId;
       const again = job.fix?.length ? `, with ${job.fix.length} to do again` : "";
       const carriesOn = job.done.length ? `, carrying on after ${job.done.length} finished` : "";
-      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}"${carriesOn}${again}.`, { task: Number(t.id), helper: helperId, ai });
+      const main = this.agentOf(t).main_ai;
+      const backup = main !== "any" && ai !== main ? ` It uses the backup, ${ai}, because ${main} is out of capacity.` : "";
+      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}"${carriesOn}${again}.${backup}`, { task: Number(t.id), helper: helperId, ai });
       return { status: "job", job };
     });
   }
@@ -495,7 +518,7 @@ export class Core {
         this.jobTo(t, "asking", {});
         this.event(Number(run.id), `${asks === 1 ? "One result" : `${asks} results`} of "${t.title}" ${asks === 1 ? "needs" : "need"} your decision.`, about);
       } else {
-        this.addResult(t, num(t.helper_id), t.ai as string | null, JSON.stringify(this.itemsOf(t).done.map(({ n, title, text, points, sources }) => ({ n, title, text, points, sources }))));
+        this.addResult(t, num(t.helper_id), t.ai as string | null, this.whole(t));
         this.jobTo(t, "done", {});
         this.event(Number(run.id), `"${t.title}" is finished.`, about);
       }
@@ -506,6 +529,9 @@ export class Core {
     if (open.some((o) => o.status === "waiting")) this.signals.look = true;
     if (!open.length) this.addLeadJob(Number(run.id), Number(run.team_id), "Put the answer together");
   }
+
+  /** All of a job's results together, as they are now. */
+  private whole = (t: Row) => JSON.stringify(this.itemsOf(t).done.map(({ n, title, text, points, sources }) => ({ n, title, text, points, sources })));
 
   /** Written by the home alone: the lead can't add to it, and it names nobody. */
   private addReview(t: Row, run: Row): void {
@@ -561,13 +587,22 @@ export class Core {
       t.id, n, version, by, agent, verdict, notes, this.now(), t.id, n, version);
   }
 
-  /** The user's decision about one result that was sent back too often. Only the signed-in page calls this. */
+  /** A passed result can be changed at any time, and once the work is over also one that nobody got to check.
+   * Not one that is being checked or made: the reviewer or the maker would be working on an old text. */
+  private canEdit(t: Row, p: Row): boolean {
+    const over = ["done", "stopped", "stuck"].includes(String(t.status));
+    return p.state === "ok" || (over && (p.state === "new" || p.state === "user"));
+  }
+
+  /** The user's decision about one result that was sent back too often, or the user's own version of any finished one.
+   * Only the signed-in page calls this. */
   decide(runId: number, sent: Record<string, unknown>): { left: number } {
     return this.tx(() => {
       const t = this.task(sent.job);
-      const p = t && Number(t.run_id) === runId && t.status === "asking" ? this.newest(t).get(Number(sent.n)) : undefined;
+      const p = t && Number(t.run_id) === runId ? this.newest(t).get(Number(sent.n)) : undefined;
+      const open = p?.state === "user" && t?.status === "asking";
       // The version too, so a button on an old page never decides about something the user hasn't seen.
-      if (!t || !p || p.state !== "user" || p.version !== sent.version) throw new Problem("This was already decided, maybe on another device, or the work is over. Reload the page.");
+      if (!t || !p || p.version !== sent.version || !(open || (sent.do === "edit" && this.canEdit(t, p)))) throw new Problem("This was already decided, maybe on another device, or the work is over. Reload the page.");
       const n = Number(p.n);
       const version = Number(p.version);
       const to = (state: ItemState, verdict: string, notes = "") => {
@@ -596,10 +631,66 @@ export class Core {
       this.event(runId, `You ${did} result ${n} of "${t.title}".`, { task: Number(t.id) });
       const left = [...this.newest(t).values()].filter((x) => x.state === "user").length;
       // One at a time is fine: the job goes on when the last one is decided.
-      if (!left) this.settle(t);
+      if (open && !left) this.settle(t);
+      else if (!open && t.status === "done") {
+        this.addResult(t, null, null, this.whole(t));
+        // An answer being written now was started from the old text.
+        for (const lead of this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'lead' AND status = 'working'", runId)) {
+          this.jobTo(lead, "waiting", { givenBack: true, note: "You changed a result, so the lead starts this turn again." });
+          this.event(runId, "The lead starts its turn again, with your change.", { task: Number(lead.id) });
+          this.signals.look = true;
+        }
+      }
       this.signals.news = true;
       return { left };
     });
+  }
+
+  private asksUsed(runId: Value): number {
+    return Number(this.sql("SELECT COUNT(*) AS n FROM questions WHERE run_id = ?", runId)[0].n);
+  }
+
+  /** The user's answer to the lead's question, or that the lead should decide. It is information, never an approval. */
+  reply(runId: number, sent: Record<string, unknown>): { n: number } {
+    return this.tx(() => {
+      const q = this.sql("SELECT * FROM questions WHERE run_id = ? AND answer IS NULL ORDER BY n DESC LIMIT 1", runId)[0];
+      const t = q && this.task(q.task_id);
+      if (!t || t.status !== "asking" || q.n !== sent.n) throw new Problem("This was already answered, maybe on another device, or the work is over. Reload the page.");
+      const said = sent.decide === true ? DECIDE_YOURSELF : typed(sent.text, "Your answer", 4_000);
+      this.sql("UPDATE questions SET answer = ?, answered_at = ? WHERE run_id = ? AND n = ?", said, this.now(), runId, q.n);
+      this.jobTo(t, "waiting", { givenBack: true });
+      this.event(runId, sent.decide === true ? "You let the lead decide." : `You answered: ${oneLine(said, 300)}`, { task: Number(t.id) });
+      this.signals = { look: true, news: true };
+      return { n: Number(q.n) };
+    });
+  }
+
+  /** The user's own version of the final answer. The one before is kept. */
+  changeAnswer(runId: number, sent: Record<string, unknown>): { version: number } {
+    return this.tx(() => {
+      const run = this.sql("SELECT * FROM runs WHERE id = ? AND status = 'done'", runId)[0];
+      const last = run && this.answers(run)[0];
+      if (!last || last.version !== sent.version) throw new Problem("The answer changed in the meantime, maybe on another device. Reload the page.");
+      const written = typed(sent.text, "The answer", 20_000);
+      const version = this.addResult(this.answerJob(runId)!, null, null, JSON.stringify({ do: "answer", text: written }));
+      this.sql("UPDATE runs SET answer = ? WHERE id = ?", written, runId);
+      this.event(runId, "You changed the final answer.");
+      this.signals.news = true;
+      return { version };
+    });
+  }
+
+  /** The lead's turn that gave the final answer. */
+  private answerJob(runId: Value): Row | undefined {
+    return this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'lead' ORDER BY id DESC LIMIT 1", runId)[0];
+  }
+
+  private answers(run: Row): RunPage["answers"] {
+    const t = run.answer === null ? undefined : this.answerJob(run.id);
+    if (!t) return [];
+    return this.sql("SELECT r.*, h.name AS helper FROM results r LEFT JOIN helpers h ON h.id = r.helper_id WHERE r.task_id = ? AND json_extract(r.data, '$.do') = 'answer' ORDER BY r.version DESC", t.id).map((r) => ({
+      version: Number(r.version), text: (JSON.parse(String(r.data)) as { text: string }).text, by: r.helper_id === null ? "You" : `${this.memberName(t)} · ${r.helper} · ${r.ai}`, at: Number(r.made_at),
+    }));
   }
 
   /** All versions of one result, for the page. */
@@ -642,6 +733,16 @@ export class Core {
       const unknown = move.jobs.find((j) => !members.has(j.member.toLowerCase()));
       if (unknown) return { status: "rejected", message: `There is no member called ${unknown.member} in this team.` };
     }
+    if (move.do === "ask") {
+      const asks = this.asksUsed(run.id);
+      if (asks >= MAX_ASKS) return { status: "rejected", message: `The lead may ask you at most ${MAX_ASKS} times.` };
+      this.addResult(t, helperId, ai, JSON.stringify(move));
+      this.sql("INSERT INTO questions (run_id, n, task_id, question, asked_at) VALUES (?, ?, ?, ?, ?)", run.id, asks + 1, t.id, move.text, this.now());
+      this.jobTo(t, "asking", {});
+      this.event(Number(run.id), `The lead asks you: ${oneLine(move.text, 300)}`, { task: Number(t.id), helper: helperId, ai });
+      this.stopAtLimit(run.id);
+      return { status: "saved", message: "The question is with the user." };
+    }
     if (move.do === "answer") {
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) move.text = straighten(move.text);
@@ -666,7 +767,7 @@ export class Core {
     this.jobTo(t, "done", {});
     const limits = limitsOf(run);
     if (this.jobsUsed(Number(run.id)) + move.jobs.length > limits.jobs) {
-      this.endRun(run, "limit", `This reached its limit of ${limits.jobs} jobs and stopped. Everything finished is kept.`);
+      this.endRun(run, "limit", `This reached its limit of ${limits.jobs} jobs and stopped, because the lead wanted to give out ${move.jobs.length} more. Everything finished is kept.`);
       return { status: "saved", message: "The run reached its limit." };
     }
     const ids: number[] = [];
@@ -766,7 +867,7 @@ export class Core {
     }
     for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ${WAITS_UNTIL} <= ?`, now)) {
       const { waitingDays } = limitsOf(run);
-      this.endRun(run, "limit", `This waited ${waitingDays} days in total, which is its limit, and stopped. Everything finished is kept.`);
+      this.endRun(run, "limit", `This waited ${waitingDays} ${waitingDays === 1 ? "day" : "days"} in total, which is its limit, and stopped. Everything finished is kept.`);
     }
     // Kept for another computer long enough: now any may take it.
     for (const t of this.sql("SELECT id FROM tasks WHERE status = 'waiting' AND others_until <= ?", now)) {
@@ -813,25 +914,48 @@ export class Core {
   }
 
   /** Whether a job that failed on this computer should be left for another one. */
-  private othersFirst(t: Row, helperId: number): boolean {
+  private othersFirst(t: Row, helperId: number, online?: number[]): boolean {
     const failed = list(t.failed_on);
     if (!failed.includes(helperId)) return false;
     return this.sql("SELECT * FROM helpers WHERE status = 'paired'").some((h) => {
-      if (failed.includes(Number(h.id)) || !this.can(h, t, true)) return false;
+      if (failed.includes(Number(h.id)) || !this.can(h, t, online)) return false;
       if (this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length) return true;
       return Number(t.others_until) > this.now() && this.now() - Number(h.seen_at) < AROUND;
     });
   }
 
-  /** The AI this job needs. */
-  private aiFor(t: Row): string {
-    return String(this.sql("SELECT main_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0].main_ai);
+  private agentOf(t: Row): Row {
+    return this.sql("SELECT main_ai, backup_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0];
   }
 
-  /** Whether this computer has the AI for it. now: and that AI isn't out of capacity. */
-  private can(h: Row, t: Row, now = false): boolean {
-    const ai = this.aiFor(t);
-    return (now ? free(h, this.now()) : usable(h)).some((a) => ai === "any" || a === ai);
+  /** The AIs this job may use now, the main one first. Null: any. The backup is among them only while the main one is
+   * out of capacity. A main AI that is signed out, missing or refused, or a job that failed, never lets it in. */
+  private aisFor(t: Row, online?: number[]): string[] | null {
+    const a = this.agentOf(t);
+    if (a.main_ai === "any") return null;
+    return [String(a.main_ai), ...(a.backup_ai && this.outOfCapacity(String(a.main_ai), online) ? [String(a.backup_ai)] : [])];
+  }
+
+  /** Out of capacity: it rests on at least one computer, and no computer that is on could use it right now. */
+  private outOfCapacity(ai: string, online?: number[]): boolean {
+    const has = this.sql("SELECT * FROM helpers WHERE status = 'paired'").filter((h) => usable(h).includes(ai));
+    const ready = has.filter((h) => free(h, this.now()).includes(ai));
+    return ready.length < has.length && !ready.some((h) => this.isOn(h, online));
+  }
+
+  /** Whether a computer is on, as far as the home can tell: at work, or here a short while ago and still connected. */
+  private isOn(h: Row, online?: number[]): boolean {
+    return this.busy(h) || (this.now() - Number(h.seen_at) < AROUND && (!online || online.includes(Number(h.id))));
+  }
+
+  private busy(h: Row): boolean {
+    return this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length > 0;
+  }
+
+  /** Whether this computer could do the job right now. */
+  private can(h: Row, t: Row, online?: number[]): boolean {
+    const need = this.aisFor(t, online);
+    return free(h, this.now()).some((a) => !need || need.includes(a));
   }
 
   // ---------- What the pages show ----------
@@ -855,6 +979,7 @@ export class Core {
         return {
           id: Number(r.id), team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
           itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"),
+          asksYou: r.status === "working" && jobs.some((j) => j.kind === "lead" && j.status === "asking"),
           needsYou: r.status === "working" ? jobs.filter((j) => j.status === "asking").reduce((n, j) => n + [...this.newest(j).values()].filter((p) => p.state === "user").length, 0) : 0,
           waitingFor: waiting && !jobs.some((j) => j.status === "working") ? this.waitingFor({ ...waiting, limits: r.limits }, online) : "",
         };
@@ -876,10 +1001,14 @@ export class Core {
     // The time since the last count isn't stored yet.
     const since = r.status === "working" ? Math.max(this.now() - Number(r.counted_to), 0) : 0;
     const busy = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status = 'working' LIMIT 1", id).length > 0;
+    const answers = this.answers(r);
+    const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
+      questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
+      answers, answerIsOlder: answers.length > 0 && edited !== null && edited > answers[0].at,
       jobs: this.jobsShown(r, online),
       events: this.sql("SELECT at, text FROM events WHERE run_id = ? ORDER BY n", id).map((e) => ({ at: Number(e.at), text: String(e.text) })),
     };
@@ -903,7 +1032,7 @@ export class Core {
   private shown(t: Row): ShownItem[] {
     if (t.kind !== "member") return [];
     const said = new Map(this.sql("SELECT n, version, notes FROM checks WHERE task_id = ? ORDER BY n, version, k", t.id).map((c) => [`${c.n}/${c.version}`, String(c.notes)]));
-    return [...this.newest(t).values()].map((p) => ({ ...this.doneItem(t, p), version: Number(p.version), state: p.state as ItemState, why: said.get(`${p.n}/${p.version}`) ?? "" }));
+    return [...this.newest(t).values()].map((p) => ({ ...this.doneItem(t, p), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), why: said.get(`${p.n}/${p.version}`) ?? "" }));
   }
 
   /** What to fix on a computer, in words. */
@@ -920,19 +1049,42 @@ export class Core {
     if (this.fullUp(t, atOnce)) return `Starts when another job is finished. This team does ${atOnce === 1 ? "one job" : `${atOnce} jobs`} at a time.`;
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
     if (!helpers.length) return "No computer is added yet. Add one to start.";
-    const ai = this.aiFor(t);
-    const able = helpers.filter((h) => this.can(h, t));
+    const { main_ai: main, backup_ai: backup } = this.agentOf(t);
+    const ai = String(main);
+    if (backup && this.outOfCapacity(ai, online)) return this.waitingForBackup(ai, String(backup), helpers, online);
+    const able = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
     const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
     if (!able.length && fix) return fix;
     if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.`;
     const up = able.filter((h) => online.includes(Number(h.id)));
-    const ready = up.filter((h) => this.can(h, t, true));
-    const idle = ready.filter((h) => !this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length);
+    const ready = up.filter((h) => this.can(h, t, online));
+    const idle = ready.filter((h) => !this.busy(h));
     if (idle.length) return `Waiting for ${(idle.find((h) => !list(t.failed_on).includes(Number(h.id))) ?? idle[0]).name} to pick it up.`;
     if (ready.length) return `Waiting for ${ready[0].name}, which is busy with other work.`;
-    if (up.length) return `Waiting for ${up[0].name}: its AI is out of capacity for now.${fix && ` ${fix}`}`;
+    if (up.length) return `Waiting for ${up[0].name}: ${ai === "any" ? "its AI" : ai} is out of capacity for now${ai === "any" ? "" : ", and there is no backup AI"}. ${this.triedAgain(up, ai)}${fix && ` ${fix}`}`;
     const last = able.find((h) => Number(h.id) === num(t.helper_id)) ?? able[0];
     return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.${fix && ` ${fix}`}`;
+  }
+
+  /** When an AI that is out of capacity is tried again, at the earliest. */
+  private triedAgain(on: Row[], ai: string): string {
+    const until = Math.min(...on.flatMap((h) => Object.entries(restsOf(h)).filter(([a, u]) => (ai === "any" || a === ai) && u > this.now()).map(([, u]) => u)));
+    return Number.isFinite(until) ? `It is tried again in ${about(until - this.now())}.` : "";
+  }
+
+  /** The same, for a job whose main AI is out of capacity and that has a backup. */
+  private waitingForBackup(main: string, backup: string, helpers: Row[], online: number[]): string {
+    const out = `${main} is out of capacity. ${this.triedAgain(helpers, main)}`;
+    const has = helpers.filter((h) => (JSON.parse(String(h.ais)) as string[]).includes(backup));
+    if (!has.length) return `${out} The backup, ${backup}, isn't on any of your computers.`;
+    const able = has.filter((h) => usable(h).includes(backup));
+    if (!able.length) return `${out} The backup can't be used either: ${this.problemOf(has[0], backup)}`;
+    const ready = able.filter((h) => free(h, this.now()).includes(backup));
+    if (!ready.length) return `${out} So is the backup, ${backup}.`;
+    const up = ready.filter((h) => online.includes(Number(h.id)));
+    if (!up.length) return `${out} The backup, ${backup}, is on ${ready[0].name}, which is offline. Turn it on to go on sooner.`;
+    const idle = up.find((h) => !this.busy(h));
+    return `${out} Until then the backup, ${backup}, goes on. Waiting for ${(idle ?? up[0]).name}${idle ? " to pick it up" : ", which is busy with other work"}.`;
   }
 
   // ---------- Inside ----------
@@ -986,10 +1138,24 @@ export class Core {
   /** The only place a run's status changes. Jobs still open are stopped with it; what they saved is kept. */
   private endRun(run: Row, to: RunStatus, note: string): void {
     if (!RUN_CHANGES[run.status as RunStatus].includes(to)) throw new Error(`A run can't go from ${run.status} to ${to}.`);
+    if (to !== "done") note += this.soFar(run);
+    if (to === "limit") note += " To go further, raise the limit on the team's page and ask again.";
     for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking')", run.id)) this.jobTo(t, "stopped", {});
     this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, note, this.now(), run.id);
     if (note) this.event(Number(run.id), note);
     this.signals = { look: true, news: true };
+  }
+
+  /** What a run that ends early has, in numbers. */
+  private soFar(run: Row): string {
+    const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member'", run.id);
+    const all = jobs.flatMap((t) => [...this.newest(t).values()]);
+    const total = jobs.reduce((n, t) => n + Number(t.items), 0) - all.filter((p) => p.state === "dropped").length;
+    if (!total) return "";
+    const fresh = all.filter((p) => p.state === "new").length;
+    const done = all.filter((p) => p.state === "ok").length + fresh;
+    const unchecked = fresh && this.teams.reviewer(Number(run.team_id)) ? `, ${fresh} of them not checked yet` : "";
+    return ` ${done} of ${total} ${total === 1 ? "result is" : "results are"} finished${unchecked}.`;
   }
 
   private addLeadJob(runId: number, teamId: number, title: string): void {
@@ -1038,7 +1204,7 @@ export class Core {
   private toFix(t: Row): Fix[] {
     const why = (n: Value, version: Value) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND version = ? AND verdict = 'back' ORDER BY k", t.id, n, version).map((c) => String(c.notes));
     if (t.kind === "lead") {
-      const last = this.sql("SELECT version, data FROM results WHERE task_id = ? ORDER BY version DESC LIMIT 1", t.id)[0];
+      const last = this.sql("SELECT version, data FROM results WHERE task_id = ? AND json_extract(data, '$.do') = 'answer' ORDER BY version DESC LIMIT 1", t.id)[0];
       return last ? [{ n: 0, title: "", text: (JSON.parse(String(last.data)) as { text?: string }).text ?? "", sources: [], why: why(0, last.version) }] : [];
     }
     return [...this.newest(t).values()].filter((p) => p.state === "back").map((p) => {
@@ -1076,7 +1242,9 @@ export class Core {
     if (t.kind === "review") return this.reviewJob(t, run);
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
+    const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
+      ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id) } : {}),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
