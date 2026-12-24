@@ -603,7 +603,9 @@ test("a home from before these limits is updated, and its work goes on", () => {
   give(a, "ai-one", 3);
   save(a, take(a), "ai-one", 1);
   // Back to how version 1 kept it.
-  for (const c of ["failed_on", "others_until", "given_back"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
+  for (const t of ["skills", "rules"]) home.sql(`DROP TABLE ${t}`);
+  home.sql("ALTER TABLE teams DROP COLUMN removed");
+  for (const c of ["failed_on", "others_until", "given_back", "gets"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
   for (const c of ["worked", "waited", "counted_to"]) home.sql(`ALTER TABLE runs DROP COLUMN ${c}`);
   home.sql("ALTER TABLE helpers DROP COLUMN trouble");
   home.sql("ALTER TABLE runs ADD COLUMN ends_at INTEGER NOT NULL DEFAULT 5");

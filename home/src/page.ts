@@ -36,8 +36,10 @@ h1{font-size:1.35rem;margin:0 0 .5rem}h2{font-size:1rem;margin:0 0 .5rem}h3{font
 p{margin:.25rem 0}ul{list-style:none;margin:0;padding:0}
 li{padding:.7rem 0;border-top:1px solid var(--line)}li:first-child{border-top:0;padding-top:0}
 label{display:block;margin-bottom:.25rem}
-input,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
-textarea{min-height:5.5rem;resize:vertical}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
+select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
+.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}
+a.button{display:inline-flex;align-items:center;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);color:inherit;text-decoration:none}
 button{font:inherit;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);background:transparent;color:inherit;cursor:pointer}
 button.main{background:var(--main);border-color:var(--main);color:var(--card);font-weight:600}
 button.quiet{border-color:transparent;color:var(--soft)}
@@ -59,7 +61,7 @@ export const APP_JS = String.raw`
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
 const words = { waiting: "Waiting", working: "Working", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
-let pairing = null, draft = "", once = newOnce(), asking = false, opened = new Set();
+let pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
 function el(tag, props, ...kids) {
@@ -115,21 +117,157 @@ function computers(o) {
     code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
 }
 
+const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+const aiWords = (a) => a.mainAi === "any" ? "any AI" : a.mainAi + (a.backupAi ? ", backup " + a.backupAi : "");
+const button = (href, text) => el("a", { class: "button", href }, text);
+
 function askBox(o) {
-  const team = o.teams[0];
+  if (!o.teams.length) return el("section", {}, el("h2", {}, "Ask a team"), el("p", {}, "You have no team yet."), button("#/new-team", "New team"));
+  if (!o.teams.some((t) => t.id === teamId)) teamId = o.teams[0].id;
+  const pick = el("select", { id: "team" }, o.teams.map((t) => el("option", { value: t.id, selected: t.id === teamId }, t.name + ", for " + t.client)));
+  const about = el("p", { class: "soft" });
+  const tell = () => {
+    const t = o.teams.find((x) => x.id === teamId);
+    about.textContent = t.members.map((m) => m.name + (m.role === "lead" && m.name !== "Lead" ? " (lead)" : "")).join(", ") +
+      " · stops after " + plural(t.limits.jobs, "job") + ", " + plural(t.limits.minutes, "minute") + " of work or " + plural(t.limits.waitingDays, "day") + " of waiting";
+  };
+  tell();
+  pick.addEventListener("change", () => { teamId = Number(pick.value); once = newOnce(); tell(); });
   const box = el("textarea", { id: "ask", maxlength: 10000, placeholder: "For example: find 10 suppliers of paper bags" });
   box.value = draft;
   box.addEventListener("input", () => { draft = box.value; });
-  return el("section", {}, el("h2", {}, team.name), el("p", { class: "soft" }, "For: " + team.client), el("p", { class: "soft" }, team.members.map((m) => m.name + (m.role === "lead" && m.name !== "Lead" ? " (lead)" : "")).join(", ") +
-    " · stops after " + team.limits.jobs + " jobs, " + team.limits.minutes + " minutes of work or " + team.limits.waitingDays + " days of waiting"),
-    el("label", { for: "ask" }, "What should the team do?"), box,
-    el("button", { class: "main", disabled: asking, onclick: async () => {
-      if (asking) return;
-      asking = true;
-      try { say(""); const r = await api("runs", { team: team.id, request: draft, once }); draft = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
-      catch (e) { say(e.message); }
-      asking = false; show();
-    } }, "Ask the team"));
+  const go = el("button", { class: "main", onclick: async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    try { say(""); const r = await api("runs", { team: teamId, request: draft, once }); draft = ""; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
+    catch (e) { say(e.message); }
+    go.disabled = false;
+  } }, "Ask the team");
+  return el("section", {}, el("h2", {}, "Ask a team"), el("label", { for: "team" }, "Team"), pick, about,
+    el("label", { for: "ask" }, "What should the team do?"), box, go);
+}
+
+function teamList(o) {
+  return el("section", {}, el("h2", {}, "Teams"),
+    o.clients.map((c) => {
+      const mine = o.teams.filter((t) => t.clientId === c.id);
+      return el("div", {}, el("div", { class: "row" }, el("h3", {}, c.name), el("a", { href: "#/client/" + c.id, "aria-label": "Rename " + c.name }, "Rename")),
+        mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("a", { href: "#/team/" + t.id }, t.name), el("p", { class: "soft" }, plural(t.members.length - 1, "member") + " and a lead")))) : el("p", { class: "soft" }, "No team yet."));
+    }),
+    el("div", { class: "buttons" }, button("#/new-team", "New team")));
+}
+
+// ---------- Setting up a team ----------
+
+const ask = (question, fn) => () => { if (confirm(question)) act(fn)(); };
+
+function teamPage(t) {
+  const at = "#/team/" + t.id;
+  main.className = "two";
+  main.replaceChildren(
+    el("div", { class: "col" },
+      el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "For: " + t.client.name),
+        el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"))),
+      el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
+        el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, a.role === "lead" ? "Lead" : "Member")),
+        el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
+        el("p", { class: "soft" }, "Uses " + aiWords(a) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
+          a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
+        el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member")))),
+    el("div", { class: "col" },
+      el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job."),
+        t.rules.length ? el("ul", {}, t.rules.map((r) => el("li", {}, el("p", {}, r.text), el("div", { class: "buttons" }, button(at + "/rule/" + r.id, "Change"),
+          el("button", { class: "quiet", onclick: ask("Remove this rule?", () => api("edit/remove-rule", { team: t.id, id: r.id })) }, "Remove"))))) : el("p", {}, "No rules yet."),
+        el("div", { class: "buttons" }, button(at + "/rule/new", "Add a rule"))),
+      el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job")), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"),
+        el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
+          el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
+}
+
+/** One page with fields. Nothing redraws it while someone types; a problem keeps what was typed. */
+function form(title, back, saveText, fields, save, more) {
+  const inputs = {};
+  const kids = fields.filter(Boolean).flatMap((f) => {
+    const id = "f-" + f.name;
+    const props = { id, maxlength: f.max, min: f.min, required: !f.optional, type: f.type };
+    const node = f.options ? el("select", { id }, f.options.map((o) => el("option", { value: o.value, selected: o.value === f.value }, o.text)))
+      : el(f.long ? "textarea" : "input", f.long ? { ...props, type: null, class: "tall" } : props);
+    if (!f.options) node.value = f.value == null ? "" : f.value;
+    inputs[f.name] = node;
+    const line = el("div", {}, el("label", { for: id }, f.label), node, f.hint ? el("p", { class: "hint" }, f.hint) : null);
+    if (f.when) { const see = () => { line.hidden = !f.when(inputs); }; inputs[f.after].addEventListener("change", see); line.see = see; }
+    return [line];
+  });
+  const go = el("button", { class: "main" }, saveText);
+  main.className = "form";
+  main.replaceChildren(el("section", {}, el("h1", {}, title), el("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    if (go.disabled) return;
+    go.disabled = true;
+    try { say(""); const to = await save(Object.fromEntries(Object.entries(inputs).map(([k, n]) => [k, n.type === "number" ? Number(n.value) : n.value]))); location.hash = typeof to === "string" ? to : back; }
+    catch (err) { say(err.message); window.scrollTo(0, 0); }
+    go.disabled = false;
+  } }, kids, el("div", { class: "buttons" }, go, button(back, "Cancel")))), ...(more || []));
+  for (const k of kids) if (k.see) k.see();
+}
+
+const newTeamForm = (o) => form("New team", "#/", "Make the team", [
+  { name: "name", label: "Team name", max: 60 },
+  { name: "client", label: "Who is it for?", hint: "A team works for one client, and that can't be changed later.", value: String(o.clients[0].id), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
+  { name: "newClient", label: "The new client's name", max: 60, optional: true, after: "client", when: (i) => i.client.value === "new" },
+], async (v) => "#/team/" + (await api("edit/add-team", v.client === "new" ? { name: v.name, newClient: v.newClient } : { name: v.name, client: Number(v.client) })).id);
+
+function clientForm(o, id) {
+  const c = o.clients.find((x) => x.id === id);
+  if (!c) throw new Error("That client isn't here any more.");
+  form("Rename client", "#/", "Save", [{ name: "name", label: "Client name", max: 60, value: c.name }], (v) => api("edit/save-client", { id, name: v.name }),
+    c.own ? [] : [el("section", {}, el("button", { class: "quiet", onclick: ask("Remove " + c.name + "?", async () => { await api("edit/remove-client", { id }); location.hash = "#/"; }) }, "Remove this client"))]);
+}
+
+const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
+  { name: "name", label: "Team name", max: 60, value: t.name },
+  { name: "jobs", label: "Most jobs for one request", type: "number", min: 1, value: t.limits.jobs },
+  { name: "minutes", label: "Most minutes of work for one request", type: "number", min: 1, value: t.limits.minutes, hint: "Only time in which a computer works counts." },
+  { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
+], (v) => api("edit/save-team", { team: t.id, ...v }));
+
+function ruleForm(t, id) {
+  const r = t.rules.find((x) => x.id === id);
+  if (id !== null && !r) throw new Error("That rule isn't here any more.");
+  form(r ? "Change rule" : "Add a rule", "#/team/" + t.id, "Save", [{ name: "text", label: "Rule for everyone in " + t.name, max: 500, long: true, value: r && r.text, hint: "For example: write prices in euros. A rule never gives anyone more access." }],
+    (v) => api("edit/save-rule", { team: t.id, text: v.text, ...(r ? { id } : {}) }));
+}
+
+function agentForm(t, a, o) {
+  const back = "#/team/" + t.id, at = back + "/agent/" + (a && a.id);
+  const ais = [...new Set([...o.ais, ...(a ? [a.mainAi, a.backupAi] : [])])].filter((x) => x && x !== "any").map((x) => ({ value: x, text: x }));
+  form(a ? "Change " + a.name : "Add a member", back, "Save", [
+    { name: "name", label: "Name", max: 60, value: a && a.name },
+    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with." },
+    { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "With one AI chosen, jobs wait for a computer that has it." },
+    { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Kept here, but not used yet. That comes with a later update." },
+  ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, ...(a ? { id: a.id, version: a.version } : {}) }),
+  a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
+    a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
+      el("div", { class: "buttons" }, button(at + "/skill/" + s.id, "Change"),
+        el("button", { class: "quiet", onclick: ask("Remove the skill " + s.title + "?", async () => { await api("edit/remove-skill", { team: t.id, agent: a.id, id: s.id }); location.hash = back; }) }, "Remove"))))) : el("p", {}, "No skills yet."),
+    el("div", { class: "buttons" }, button(at + "/skill/new", "Add a skill")))] : [el("p", { class: "soft" }, "You can add skills once the member is saved.")]);
+}
+
+function skillForm(t, a, id) {
+  const s = a.skills.find((x) => x.id === id);
+  if (id !== null && !s) throw new Error("That skill isn't here any more.");
+  form(s ? "Change skill" : "Add a skill for " + a.name, "#/team/" + t.id + "/agent/" + a.id, "Save", [
+    { name: "title", label: "Skill name", max: 60, value: s && s.title, hint: "For example: compare prices" },
+    { name: "text", label: "How to do it", max: 10000, long: true, value: s && s.text },
+  ], (v) => api("edit/save-skill", { team: t.id, agent: a.id, ...v, ...(s ? { id, version: s.version } : {}) }));
+}
+
+function copyForm(t, a, o) {
+  form("Copy " + a.name, "#/team/" + t.id, "Copy", [{ name: "to", label: "To which team?", value: String(t.id), options: o.teams.map((x) => ({ value: String(x.id), text: x.name + ", for " + x.client })),
+    hint: "Copies the instructions and skills, nothing else. Look through them first if the other team is for another client." }],
+  async (v) => { await api("edit/copy-agent", { team: t.id, id: a.id, to: Number(v.to) }); return "#/team/" + v.to; });
 }
 
 function result(d) {
@@ -160,23 +298,47 @@ function workPage(r) {
       el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
 }
 
+let parts = null;
 function homeView(o) {
-  main.className = "two";
-  main.replaceChildren(el("div", { class: "col" }, askBox(o), el("section", {}, el("h2", {}, "Work"),
-    o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask the team above."))), el("div", { class: "col" }, computers(o)));
+  const teams = JSON.stringify([o.teams, o.clients]);
+  const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
+  const side = computers(o);
+  // The box to type in stays as it is while the rest is refreshed.
+  if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); }
+  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
+  parts = { teams, work, side };
 }
 
-let showing = 0;
+/** Which page the address asks for. form: it isn't redrawn while it is open. */
+function pageFor(hash) {
+  const of = (re) => re.exec(hash);
+  let m;
+  const team = (id) => api("teams/" + id), agent = (id, a) => api("teams/" + id + "/agents/" + a);
+  const n = (v) => v === "new" ? null : Number(v);
+  if ((m = of(/^#\/work\/(\d+)$/))) return { load: () => api("runs/" + m[1]), draw: workPage };
+  if ((m = of(/^#\/team\/(\d+)$/))) return { load: () => team(m[1]), draw: teamPage };
+  if (hash === "#/new-team") return { form: true, load: () => api("overview"), draw: newTeamForm };
+  if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
+  if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
+  if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };
+  if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), m[2] === "new" ? null : agent(m[1], m[2]), api("overview")]), draw: (d) => agentForm(...d) };
+  if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
+  if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
+  return { load: () => api("overview"), draw: homeView };
+}
+
+let showing = 0, openForm = "";
 async function show() {
+  const hash = location.hash;
+  if (openForm && openForm === hash) return;
   const turn = ++showing;
-  const m = /^#\/work\/(\d+)$/.exec(location.hash);
-  const typing = document.activeElement && document.activeElement.id === "ask" ? document.activeElement.selectionStart : null;
+  const page = pageFor(hash);
   try {
-    const data = await api(m ? "runs/" + m[1] : "overview");
+    const data = await page.load();
     if (turn !== showing) return;
-    m ? workPage(data) : homeView(data);
-    const box = document.getElementById("ask");
-    if (typing !== null && box) { box.focus(); box.setSelectionRange(typing, typing); }
+    openForm = "";
+    page.draw(data);
+    if (page.form) openForm = hash;
   } catch (e) { if (turn === showing) say(e.message); }
 }
 
@@ -191,7 +353,7 @@ function connect() {
 }
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
-window.addEventListener("hashchange", () => { say(""); window.scrollTo(0, 0); show(); });
+window.addEventListener("hashchange", () => { say(""); openForm = ""; window.scrollTo(0, 0); show(); });
 document.getElementById("out").addEventListener("click", act(async () => { await api("sign-out", {}); location.reload(); }));
 show(); connect();
 `;

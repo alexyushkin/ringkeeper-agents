@@ -13,6 +13,9 @@ export interface Brief {
   n: number;
   goal: string;
   member: Job["member"];
+  /** The agent's own skills, and the team's rules. Both come from the user. */
+  skills: Job["skills"];
+  rules: string[];
   title: string;
   instructions: string;
   items: number;
@@ -42,7 +45,9 @@ export interface Ai {
 
 export function briefFor(job: Job): Brief {
   return {
-    kind: job.kind, n: job.left[0] ?? 0, goal: job.goal, member: job.member, title: job.title, instructions: job.instructions, items: job.items,
+    kind: job.kind, n: job.left[0] ?? 0, goal: job.goal, member: job.member,
+    // A home or a kept job from before M2 has neither.
+    skills: job.skills ?? [], rules: job.rules ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text }) => ({ n, title, text })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: i.sources.map((s) => s.url) })) })),

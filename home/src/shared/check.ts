@@ -10,7 +10,7 @@ export class Problem extends Error {}
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-function text(v: unknown, what: string, max = MAX_TEXT, empty = false): string {
+export function text(v: unknown, what: string, max = MAX_TEXT, empty = false): string {
   if (typeof v !== "string" || (!empty && !v.trim())) throw new Problem(`${what} is missing.`);
   if (v.length > max) throw new Problem(`${what} is too long (${v.length} characters, at most ${max}).`);
   return v.trim();

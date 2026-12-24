@@ -1,0 +1,352 @@
+// Setting up clients, teams and agents: what the user changes on the pages, and what a job is given of it.
+// Skills are stored under their agent and rules under their team, so there is no way to read one without naming its
+// owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
+import type { Row, Sql, Value } from "./core.ts";
+import { Problem, text, whole } from "./shared/check.ts";
+import { hideSecrets } from "./shared/secrets.ts";
+import type { Limits } from "./shared/types.ts";
+
+export const DEFAULT_LIMITS: Limits = { jobs: 20, minutes: 120, waitingDays: 7 };
+export const LEAD = "You lead the team. Split the request into jobs, give them to the members, and give one final answer with sources.";
+export const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
+/** The AIs a helper can use. One that only an added computer has is offered too. */
+const KNOWN_AIS = ["Claude", "Codex"];
+
+const MAX_NAME = 60;
+const MAX_INSTRUCTIONS = 10_000;
+const MAX_MEMBERS = 12;
+const MAX_SKILLS = 10;
+/** All of an agent's skills go along with every question to its AI, so together they stay short. */
+const MAX_SKILL_TEXT = 40_000;
+const MAX_RULES = 30;
+const MAX_RULE = 500;
+
+export const TEAM_TABLES = [
+  // Each change is a new version. A removed skill has no current version, and jobs that used it keep theirs.
+  `CREATE TABLE IF NOT EXISTS skills (agent_id INTEGER NOT NULL, id INTEGER NOT NULL, version INTEGER NOT NULL, current INTEGER NOT NULL,
+    title TEXT NOT NULL, text TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (agent_id, id, version)) WITHOUT ROWID`,
+  // status: used, replaced or removed. agent_id is empty for a rule of the whole team. Lessons (M4) use the same table.
+  `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
+    source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+];
+
+/** What a job was given when it was made: skills with their version, and rules. */
+interface Gets {
+  skills?: [id: number, version: number][];
+  rules?: number[];
+}
+
+export interface TeamPage {
+  id: number;
+  name: string;
+  client: { id: number; name: string };
+  limits: Limits;
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[] }[];
+  rules: { id: number; text: string; madeAt: number }[];
+}
+
+export interface AgentPage {
+  id: number;
+  name: string;
+  role: string;
+  version: number;
+  instructions: string;
+  mainAi: string;
+  backupAi: string | null;
+  skills: { id: number; version: number; title: string; text: string }[];
+}
+
+type Sent = Record<string, unknown>;
+
+/** Text from the user. A key in it is refused rather than hidden, so nobody relies on instructions with a hole in them. */
+function typed(v: unknown, what: string, max: number): string {
+  const said = text(v, what, max);
+  if (hideSecrets(said) !== said) throw new Problem(`${what} seems to hold a key or password. Take it out: an agent never needs one.`);
+  return said;
+}
+const named = (v: unknown, what: string) => typed(typeof v === "string" ? v.replace(/\s+/g, " ") : v, what, MAX_NAME);
+const same = (a: Value, b: string) => String(a).toLowerCase() === b.toLowerCase();
+
+export class Teams {
+  private readonly sql: Sql;
+  private readonly now: () => number;
+
+  constructor(sql: Sql, now: () => number) {
+    this.sql = sql;
+    this.now = now;
+  }
+
+  /** The first team, so a new home can be used at once. */
+  first(): void {
+    this.sql("INSERT INTO clients (id, name, own) VALUES (1, 'My own work', 1)");
+    this.addTeam(1, "First team");
+  }
+
+  // ---------- What a job is given ----------
+
+  /** Written on the job when it is made. The home sends nothing that isn't on this list. */
+  listFor(teamId: number, agentId: number): string {
+    const gets: Gets = {
+      skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
+      rules: this.rules(teamId).map((r) => Number(r.id)),
+    };
+    return JSON.stringify(gets);
+  }
+
+  /** The texts on a job's list. Asked for by the job's own team and agent, so another team's can't turn up. */
+  given(teamId: number, agentId: number, list: Value): { skills: { title: string; text: string }[]; rules: string[] } {
+    const gets = JSON.parse(String(list)) as Gets;
+    return {
+      skills: (gets.skills ?? []).map(([id, version]) => {
+        const s = this.sql("SELECT title, text FROM skills WHERE agent_id = ? AND id = ? AND version = ?", agentId, id, version)[0];
+        return { title: String(s.title), text: String(s.text) };
+      }),
+      rules: (gets.rules ?? []).map((id) => String(this.sql("SELECT text FROM rules WHERE team_id = ? AND id = ?", teamId, id)[0].text)),
+    };
+  }
+
+  // ---------- What the pages show ----------
+
+  ais(): string[] {
+    const more = this.sql("SELECT ais FROM helpers WHERE status = 'paired' ORDER BY id").flatMap((h) => JSON.parse(String(h.ais)) as string[]);
+    return [...new Set([...KNOWN_AIS, ...more])];
+  }
+
+  teamPage(id: number): TeamPage | null {
+    const t = this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ? AND t.removed = 0", id)[0];
+    if (!t) return null;
+    return {
+      id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: JSON.parse(String(t.limits)) as Limits,
+      agents: this.agents(id).map((a) => ({
+        id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
+        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)),
+      })),
+      rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at) })),
+    };
+  }
+
+  agentPage(teamId: number, agentId: number): AgentPage | null {
+    const a = this.agents(teamId).find((x) => Number(x.id) === agentId);
+    return a ? {
+      id: agentId, name: String(a.name), role: String(a.role), version: Number(a.version), instructions: String(a.instructions), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
+      skills: this.skills(agentId).map((s) => ({ id: Number(s.id), version: Number(s.version), title: String(s.title), text: String(s.text) })),
+    } : null;
+  }
+
+  // ---------- What the user changes ----------
+
+  /** Runs inside one transaction: a problem keeps everything as it was. */
+  edit(what: string, sent: Sent): { id: number } {
+    switch (what) {
+      case "save-client": return this.saveClient(sent);
+      case "remove-client": return this.removeClient(sent);
+      case "add-team": return { id: this.addTeam(sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client), named(sent.name, "The team's name")) };
+      case "save-team": return this.saveTeam(sent);
+      case "remove-team": return this.removeTeam(sent);
+      case "save-agent": return this.saveAgent(sent);
+      case "remove-agent": return this.removeAgent(sent);
+      case "copy-agent": return this.copyAgent(sent);
+      case "save-skill": return this.saveSkill(sent);
+      case "remove-skill": return this.removeSkill(sent);
+      case "save-rule": return this.saveRule(sent);
+      case "remove-rule": return this.removeRule(sent);
+      default: throw new Problem("Something went wrong on this page. Reload it and try again.");
+    }
+  }
+
+  private saveClient(sent: Sent): { id: number } {
+    const name = named(sent.name, "The client's name");
+    const id = sent.id === undefined ? null : this.client(sent.id);
+    const taken = this.sql("SELECT id, name FROM clients").find((c) => same(c.name, name) && Number(c.id) !== id);
+    if (taken) throw new Problem(`There is already a client called ${taken.name}.`);
+    if (id === null) return { id: Number(this.sql("INSERT INTO clients (name) VALUES (?) RETURNING id", name)[0].id) };
+    this.sql("UPDATE clients SET name = ? WHERE id = ?", name, id);
+    return { id };
+  }
+
+  private removeClient(sent: Sent): { id: number } {
+    const id = this.client(sent.id);
+    if (Number(this.sql("SELECT own FROM clients WHERE id = ?", id)[0].own)) throw new Problem("Your own work can't be removed.");
+    // Removed teams count too: their finished work still belongs to this client.
+    if (this.sql("SELECT 1 FROM teams WHERE client_id = ? LIMIT 1", id).length) throw new Problem("This client has or had a team, so it stays with that team's work.");
+    this.sql("DELETE FROM clients WHERE id = ?", id);
+    return { id };
+  }
+
+  private addTeam(client: number, name: string): number {
+    this.client(client);
+    this.freeTeamName(client, name, null);
+    const id = Number(this.sql("INSERT INTO teams (client_id, name, limits) VALUES (?, ?, ?) RETURNING id", client, name, JSON.stringify(DEFAULT_LIMITS))[0].id);
+    this.addAgent(id, "Lead", "lead", LEAD);
+    this.addAgent(id, "Mia", "member", MEMBER);
+    return id;
+  }
+
+  private saveTeam(sent: Sent): { id: number } {
+    const team = this.team(sent.team);
+    const name = named(sent.name, "The team's name");
+    this.freeTeamName(Number(team.client_id), name, Number(team.id));
+    // The client isn't changed here, on purpose: a team's work, notes and connections belong to one client for good.
+    const limits: Limits = {
+      jobs: whole(sent.jobs, "The most jobs", 1, 200),
+      minutes: whole(sent.minutes, "The most minutes of work", 1, 1_440),
+      waitingDays: whole(sent.waitingDays, "The most days of waiting", 1, 30),
+    };
+    this.sql("UPDATE teams SET name = ?, limits = ? WHERE id = ?", name, JSON.stringify(limits), team.id);
+    return { id: Number(team.id) };
+  }
+
+  private removeTeam(sent: Sent): { id: number } {
+    const id = Number(this.team(sent.team).id);
+    if (this.sql("SELECT 1 FROM runs WHERE team_id = ? AND status = 'working' LIMIT 1", id).length) throw new Problem("This team is still working. Stop its work first.");
+    this.sql("UPDATE teams SET removed = 1 WHERE id = ?", id);
+    return { id };
+  }
+
+  private saveAgent(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const name = named(sent.name, "The name");
+    const how = typed(sent.instructions, "What this agent does", MAX_INSTRUCTIONS);
+    const before = sent.id === undefined ? null : this.agent(team, sent.id);
+    const others = this.agents(team).filter((a) => a.id !== before?.id);
+    if (others.some((a) => same(a.name, name))) throw new Problem(`There is already someone called ${name} in this team.`);
+    const known = ["any", ...this.ais(), ...(before ? [String(before.main_ai), String(before.backup_ai)] : [])];
+    const main = String(sent.mainAi ?? "any");
+    const backup = sent.backupAi ? String(sent.backupAi) : null;
+    if (!known.includes(main) || (backup && !known.includes(backup))) throw new Problem("Choose an AI from the list.");
+    if (backup && main === "any") throw new Problem("With any AI there is no backup to choose: another one can always go on.");
+    if (backup === main) throw new Problem("The backup has to be another AI than the main one.");
+    if (!before) return { id: this.addAgent(team, name, "member", how, main, backup) };
+    // The same again, for example because our answer was lost: nothing to do.
+    if (before.name === name && before.instructions === how && before.main_ai === main && before.backup_ai === backup) return { id: Number(before.id) };
+    if (Number(before.version) !== sent.version) throw new Problem(CHANGED);
+    this.sql("UPDATE agents SET current = 0 WHERE id = ? AND version = ?", before.id, before.version);
+    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
+      before.id, Number(before.version) + 1, team, name, before.role, how, main, backup);
+    return { id: Number(before.id) };
+  }
+
+  private removeAgent(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const a = this.agent(team, sent.id);
+    if (a.role === "lead") throw new Problem("A team needs its lead.");
+    if (this.agents(team).length <= 2) throw new Problem("A team needs at least one member besides the lead.");
+    this.sql("UPDATE agents SET current = 0 WHERE id = ? AND version = ?", a.id, a.version);
+    return { id: Number(a.id) };
+  }
+
+  /** Instructions and skills only. Everything else hangs on the old agent or the old team, so it can't come along. */
+  private copyAgent(sent: Sent): { id: number } {
+    const a = this.agent(Number(this.team(sent.team).id), sent.id);
+    const to = Number(this.team(sent.to).id);
+    const taken = this.agents(to);
+    let name = String(a.name);
+    for (let i = 2; taken.some((x) => same(x.name, name)); i++) name = `${String(a.name).slice(0, MAX_NAME - 5)} (${i})`;
+    const id = this.addAgent(to, name, "member", String(a.instructions));
+    this.skills(Number(a.id)).forEach((s, i) => this.addSkill(id, i + 1, 1, String(s.title), String(s.text)));
+    return { id };
+  }
+
+  private saveSkill(sent: Sent): { id: number } {
+    const agent = Number(this.agent(Number(this.team(sent.team).id), sent.agent).id);
+    const title = named(sent.title, "The skill's name");
+    const how = typed(sent.text, "The skill", MAX_INSTRUCTIONS);
+    const all = this.skills(agent);
+    const before = sent.id === undefined ? null : all.find((s) => s.id === sent.id);
+    if (before === undefined) throw new Problem("That skill isn't here any more. Reload the page.");
+    const others = all.filter((s) => s !== before);
+    if (others.some((s) => same(s.title, title))) throw new Problem(`There is already a skill called ${title} here.`);
+    if (others.length >= MAX_SKILLS) throw new Problem(`An agent can have at most ${MAX_SKILLS} skills.`);
+    const long = others.reduce((n, s) => n + String(s.text).length, how.length);
+    if (long > MAX_SKILL_TEXT) throw new Problem(`Together this agent's skills would be ${long} characters long, and at most ${MAX_SKILL_TEXT} fit. Shorten one.`);
+    if (!before) {
+      const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM skills WHERE agent_id = ?", agent)[0].id);
+      this.addSkill(agent, id, 1, title, how);
+      return { id };
+    }
+    if (before.title === title && before.text === how) return { id: Number(before.id) };
+    if (Number(before.version) !== sent.version) throw new Problem(CHANGED);
+    this.sql("UPDATE skills SET current = 0 WHERE agent_id = ? AND id = ? AND version = ?", agent, before.id, before.version);
+    this.addSkill(agent, Number(before.id), Number(before.version) + 1, title, how);
+    return { id: Number(before.id) };
+  }
+
+  private removeSkill(sent: Sent): { id: number } {
+    const agent = Number(this.agent(Number(this.team(sent.team).id), sent.agent).id);
+    this.sql("UPDATE skills SET current = 0 WHERE agent_id = ? AND id = ? AND current = 1", agent, Number(sent.id));
+    return { id: Number(sent.id) };
+  }
+
+  /** A changed rule is a new one that replaces the old one, so a job can always show the rule it was given. */
+  private saveRule(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const said = typed(typeof sent.text === "string" ? sent.text.replace(/\s+/g, " ") : sent.text, "The rule", MAX_RULE);
+    const all = this.rules(team);
+    const twin = all.find((r) => same(r.text, said));
+    if (twin && (sent.id === undefined || (twin.id === sent.id && twin.text === said))) return { id: Number(twin.id) };
+    if (twin && twin.id !== sent.id) throw new Problem("This team already has that rule.");
+    if (sent.id === undefined && all.length >= MAX_RULES) throw new Problem(`A team can have at most ${MAX_RULES} rules. Remove one first, or put two together.`);
+    if (sent.id !== undefined && !all.some((r) => r.id === sent.id)) throw new Problem(CHANGED);
+    if (sent.id !== undefined) this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, Number(sent.id));
+    const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM rules WHERE team_id = ?", team)[0].id);
+    this.sql("INSERT INTO rules (team_id, id, text, source, status, replaces, made_at) VALUES (?, ?, ?, 'user', 'used', ?, ?)", team, id, said, sent.id === undefined ? null : Number(sent.id), this.now());
+    return { id };
+  }
+
+  private removeRule(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    this.sql("UPDATE rules SET status = 'removed' WHERE team_id = ? AND id = ? AND status = 'used'", team, Number(sent.id));
+    return { id: Number(sent.id) };
+  }
+
+  // ---------- Inside ----------
+
+  private client(id: unknown): number {
+    if (typeof id !== "number" || !this.sql("SELECT 1 FROM clients WHERE id = ?", id).length) throw new Problem("That client doesn't exist any more. Reload the page.");
+    return id;
+  }
+
+  private team(id: unknown): Row {
+    const t = typeof id === "number" ? this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", id)[0] : undefined;
+    if (!t) throw new Problem("That team doesn't exist any more. Reload the page.");
+    return t;
+  }
+
+  private freeTeamName(client: number, name: string, but: number | null): void {
+    const taken = this.sql("SELECT id, name FROM teams WHERE client_id = ? AND removed = 0", client).some((t) => same(t.name, name) && Number(t.id) !== but);
+    if (taken) throw new Problem(`This client already has a team called ${name}.`);
+  }
+
+  private agents(team: number): Row[] {
+    return this.sql("SELECT * FROM agents WHERE team_id = ? AND current = 1 ORDER BY role, id", team);
+  }
+
+  private agent(team: number, id: unknown): Row {
+    const a = this.agents(team).find((x) => x.id === id);
+    if (!a) throw new Problem("That agent isn't in this team any more. Reload the page.");
+    return a;
+  }
+
+  private addAgent(team: number, name: string, role: "lead" | "member", how: string, main = "any", backup: string | null = null): number {
+    if (role === "member" && this.agents(team).length > MAX_MEMBERS) throw new Problem(`A team can have at most ${MAX_MEMBERS} members besides the lead.`);
+    // "any": whichever AI the helper has. An agent set to one AI waits for a computer that has it.
+    return Number(this.sql(
+      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai)
+       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, main, backup)[0].id);
+  }
+
+  private skills(agent: number): Row[] {
+    return this.sql("SELECT * FROM skills WHERE agent_id = ? AND current = 1 ORDER BY id", agent);
+  }
+
+  private addSkill(agent: number, id: number, version: number, title: string, how: string): void {
+    this.sql("INSERT INTO skills (agent_id, id, version, current, title, text, made_at) VALUES (?, ?, ?, 1, ?, ?, ?)", agent, id, version, title, how, this.now());
+  }
+
+  /** The rules for everyone in the team. */
+  private rules(team: number): Row[] {
+    return this.sql("SELECT * FROM rules WHERE team_id = ? AND agent_id IS NULL AND status = 'used' ORDER BY id", team);
+  }
+}
+
+const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";
