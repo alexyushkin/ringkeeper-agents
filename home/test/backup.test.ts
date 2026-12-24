@@ -57,7 +57,7 @@ describe("the backup steps in only when the main AI is out of capacity", () => {
     limit(a, one);
     const two = take(a);
     assert.deepEqual([two.ai, two.left, two.done.length], ["Codex", [2, 3], 1]);
-    assert.match(events(), /Laptop A started "Find", carrying on after 1 finished\. It uses the backup, Codex, because Claude is out of capacity\./);
+    assert.match(events(), /Laptop A started "Find" with Codex, carrying on after 1 finished\. It uses the backup, Codex, because Claude is out of capacity\./);
     // The backup keeps the job it has, also when the main AI is back.
     home.clock.now += 3 * HOUR;
     core.tick();
