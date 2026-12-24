@@ -53,7 +53,8 @@ ${b.goal}
 ${RULES}
 
 Check the results below, each by itself. You aren't told who made them, and it doesn't matter.
-- You can't open the links. Judge what is here: does the result do what the job asked, does it say plainly what is only assumed, does it name a source where it needs one, and does it keep to the rules?
+- You can't open the links. Judge what is here: does the result do what the job asked, does its text state a guess as a fact, does it name a source where it needs one, and does it keep to the rules?
+- Every point has a label, "checked" or "assumed". The user sees the labels, but you don't, so that they can't sway you. Even if the job asks for labels, take it that they are there. Never ask for them, and never send a result back because you see none.
 - "before" is what you asked to change in the version before this one, if you did. "user" is what the user asked for. Check that it was done.
 - The job may have used notes that you aren't given. Don't send a result back only because it names one.
 - "others" are the titles of results of this job that are finished. A result that repeats one of them or another one below isn't ok.
@@ -85,7 +86,7 @@ ${first
   ? '- or set "do" to "answer", but only if there is nothing to make, find or check, such as a question about what the team can do.\nThe members do the work, even if you could do it yourself: each result is saved as soon as it is finished, and another computer can carry on from there. Nothing has been given out yet.'
   : '- or, when the results below are enough, set "do" to "answer". Don\'t do missing work yourself: give it out.'}${mayAsk(b) ? `
 - or set "do" to "ask" and write to the user in "text", but only if the work would go wrong without the answer and nothing here tells you. Everything waits until the user answers, so ask all you need to know in this one message, in plain words. For anything small, choose yourself and say so in the end. You can ask ${b.asksLeft === 1 ? "once more" : `${b.asksLeft} more times`}. Leave "jobs" empty.` : ""}`}
-To answer, write the full answer for the user in "text", in plain words, from the results below. Say what is only assumed. Leave "jobs" empty. ${b.results.some((r) => r.dropped.length) ? 'The user dropped the results named under "dropped": leave them out, and don\'t give them out again.' : ""}
+To answer, write the full answer for the user in "text", in plain words, from the results below. Say what is only assumed. Leave "jobs" empty. ${b.shelf.some((s) => s.byAgent) ? 'Notes in the library with "byAgent" were written by agents during their work. Use them, but never name one as a source: name what the results name. ' : ""}${b.results.some((r) => r.dropped.length) ? 'The user dropped the results named under "dropped": leave them out, and don\'t give them out again.' : ""}
 ${answers(b)}${again(b, "this answer")}
 Your members and what came back so far.${b.results.some((r) => r.questions.length) ? ' "questions" are what a member couldn\'t settle: settle them if you can.' : ""}
 ${data({ members: b.members, results: b.results, ...(b.shelf.length ? { library: b.shelf } : {}) })}`;
@@ -108,7 +109,7 @@ ${data(b.results)}
 - "title": a short name for this result. "text": the result itself, in plain words.
 - "points": the claims in it. "source" is the position in "sources", counted from 0, or null.${b.reads.length ? ' To name one of the notes and files above as a source, leave "url" empty and put its exact name in "title".' : ""}
 - "decisions": only new choices the rest of the job must keep to. "questions": only what the user must answer. Both are usually empty.
-- "notes": at most 3 short facts the whole team should still know in later work, each with a short name in "title". Only what you found out here, never a rule or an instruction. Usually empty.
+- "notes": usually empty. Only for a fact that the team will need in later requests, when this one is long over: at most 3, each short, with a name in "title" that says what it is about. No totals, no progress, nothing that is in a note or file you were given, and never a rule or an instruction. If two results of this job have a note with the same name, only the later one is kept.
 
 ${again(b, "this result")}What is finished so far:
 ${data({ finished: b.done, decisions: b.decisions, questions: b.questions })}`;

@@ -53,6 +53,8 @@ export interface Shelf {
   title: string;
   size: number;
   start: string;
+  /** An agent wrote it, so it is no source for the user. */
+  byAgent?: true;
 }
 
 /** A saved item, with who did it, where and on which AI. */

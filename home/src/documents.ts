@@ -113,7 +113,7 @@ export class Documents {
   shelf(team: number, list: Listed[]): Shelf[] {
     return list.flatMap((l, i) => {
       const d = this.readable(team, l, `, SUBSTR(d.text, 1, ${START}) AS start`);
-      return d ? [{ n: i + 1, kind: kindOf(d), title: l[2], size: Number(d.size), start: String(d.start) }] : [];
+      return d ? [{ n: i + 1, kind: kindOf(d), title: l[2], size: Number(d.size), start: String(d.start), ...(d.agent_id === null ? {} : { byAgent: true as const }) }] : [];
     });
   }
 
@@ -123,12 +123,13 @@ export class Documents {
     return this.sql(`SELECT ${LINE}${more} ${SHARED} AND s.from_team = ? AND s.id = ?`, team, from, id)[0];
   }
 
-  /** Keeps what an agent noted in its finished results. Returns how many were kept, and how many didn't fit. */
+  /** Keeps what an agent noted in the finished results of one job. Under one name only the last counts: each result is made
+   * by itself, so real Claude and Codex noted a new "Running total" with every result. Returns how many were kept, and how many didn't fit. */
   keep(team: number, agent: number, run: number, notes: NewNote[]): { kept: number; full: number } {
     const all = this.own(team);
     let mine = all.filter((d) => d.agent_id !== null).length;
     const out = { kept: 0, full: 0 };
-    for (const n of notes) {
+    for (const n of new Map(notes.map((n) => [n.title.toLowerCase(), n])).values()) {
       if (this.sql("SELECT 1 FROM documents WHERE team_id = ? AND removed = 0 AND text = ? LIMIT 1", team, n.text).length) continue;
       if (all.length >= MAX_DOCUMENTS || mine >= MAX_BY_AGENTS) {
         out.full++;
