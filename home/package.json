@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev": "wrangler dev",
     "check": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\""
   },
@@ -16,5 +17,13 @@
     "@types/node": "24.19.5",
     "typescript": "7.1.2",
     "wrangler": "4.177.0"
+  },
+  "description": "Ringkeeper Agents: the home, always online in your own Cloudflare account.",
+  "cloudflare": {
+    "bindings": {
+      "HOME_PASSWORD": {
+        "description": "Choose a password of **at least 10 characters**. You type it to open your home. Keep it private: anyone with it can use your teams."
+      }
+    }
   }
 }
