@@ -427,7 +427,7 @@ export class Core {
       const carriesOn = job.done.length ? `, carrying on after ${job.done.length} finished` : "";
       const main = this.agentOf(t).main_ai;
       const backup = main !== "any" && ai !== main ? ` It uses the backup, ${ai}, because ${main} is out of capacity.` : "";
-      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}"${carriesOn}${again}.${backup}`, { task: Number(t.id), helper: helperId, ai });
+      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}" with ${ai}${carriesOn}${again}.${backup}`, { task: Number(t.id), helper: helperId, ai });
       return { status: "job", job };
     });
   }

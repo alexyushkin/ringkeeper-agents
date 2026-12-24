@@ -12,10 +12,9 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
     const told = brief.asked.map((a) => ` The user said: ${a.answer}`).join("");
     if (!brief.results.length && /, then /i.test(brief.goal)) {
       // "Find 4 suppliers and 3 ovens, then compare them": one job for each number side by side, and one after all of them.
-      const member = brief.members[0].name;
       const [first, last] = brief.goal.split(/, then /i);
-      const jobs = [...first.matchAll(/\b(\d{1,2}) (\w+)/g)].map(([, n, what]) => ({ member, title: `Find ${n} ${what}`, instructions: `Work on: ${brief.goal}${told}`, items: Math.min(50, Math.max(1, Number(n))), after: [] as number[], reads }));
-      return { do: "give_work", jobs: [...jobs, { member, title: last, instructions: `Work on: ${brief.goal}${told}`, items: 1, after: jobs.map((_, i) => i + 1), reads }] };
+      const jobs = [...first.matchAll(/\b(\d{1,2}) (\w+)/g)].map(([, n, what], i) => ({ member: brief.members[i % brief.members.length].name, title: `Find ${n} ${what}`, instructions: `Work on: ${brief.goal}${told}`, items: Math.min(50, Math.max(1, Number(n))), after: [] as number[], reads }));
+      return { do: "give_work", jobs: [...jobs, { member: brief.members[jobs.length % brief.members.length].name, title: last, instructions: `Work on: ${brief.goal}${told}`, items: 1, after: jobs.map((_, i) => i + 1), reads }] };
     }
     if (!brief.results.length) {
       const items = Math.min(50, Math.max(1, Number(/\b(\d{1,2})\b/.exec(brief.goal)?.[1] ?? 3)));

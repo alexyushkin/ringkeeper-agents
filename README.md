@@ -2,7 +2,7 @@
 
 Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 
-**Status: early building. There is nothing to install yet.** The first part works on one computer with made-up AIs: a team's work moves from one laptop to another, on another AI, and nothing finished is redone. It has also worked once with real Claude and Codex.
+**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. With real Claude and Codex only the move between laptops has been tried, once, before there was a reviewer. Teams can't use your other tools yet.
 
 ## Two parts
 

@@ -108,6 +108,7 @@ With these choices:
 - **A note or file can be named as a source**, without a link. The home accepts only the name of one that the job was given.
 - **Sharing is one item with one team of the same client**, by a button. The other team reads it as it is now, also after a change, and can't change it or pass it on. Its AI isn't told which team it came from. Taking it back stops every job that starts later, but a job being worked on at that moment may have read it.
 - **Removing a note or file deletes its text.** Removing a team ends everything it shared.
+- **The history names the AI each time a job starts**, not only when the backup steps in. Before, you could see it only on each result, so not for the lead's planning or the reviewer's checks.
 - **You can change any result that passed**, also after the work is over. Work already going on keeps the old text, except a lead's turn: that starts again, which costs one more question to the AI. A result that is being made or checked can't be changed until that is done.
 - **You can change the final answer** when the work is done. If you changed a result after it was written, the page says that the answer may still hold the old text.
 - **A run that ends early says how much is finished**, and how much of that nobody checked. It can't be continued yet: raise the limit and ask again.
@@ -159,6 +160,28 @@ On December 24, 2026, with real Claude and real Codex on their own plans. Both h
 - Claude answered 5 questions, with about 31,000 tokens in and 2,200 out. The question that was cut off isn't in that, because its use is unknown. Codex answered 7, with about 55,000 in and 1,000 out.
 
 This was the third try. The first two finished on Claude alone, before the lead was told to split the work. One good run doesn't show that the lead always will.
+
+## The whole scenario, with made-up AIs
+
+`helper/test/scenario.test.ts` runs it on Cloudflare's simulator, on this computer, with the helpers as their own programs and the calls the page makes. Both AIs are made up.
+
+- The lead asks the user something, then gives out two jobs side by side and a third that waits for both. Each gets the team's file.
+- Laptop A finishes one job, which is checked, and 4 of 10 results of the other. Then it is killed, and the home is restarted.
+- Laptop B, with the other AI, carries on from the 5th. The reviewer sends 2 back, the home sends back 1 that says who made it, and only those 3 are made again. A key in a result is hidden before it is stored.
+- The lead gives one answer with sources. The page says who did what, on which computer and which AI.
+- Then a second team of the same client works on a third computer, where the main AI runs out and the backup goes on. It gets the one note shared with it, and not after that was taken back. It sees nothing else of the first team.
+
+Not in it: approving a change to a live service, which comes with M3.
+
+## Before the real run of M2
+
+Planned, not run. It needs the owner's OK first.
+
+- The same request, with real Claude on one helper and real Codex on the other: 10 results, 2 more side by side, and a comparison, with a reviewer.
+- At least 18 questions to the AIs: 2 for the lead, 13 for the results and 3 for the checks. Each question to the user and each send-back adds more. It is stopped by hand at 30.
+- In the first real run a question took about 6,000 to 8,000 tokens in and 150 to 450 out. So this one would take roughly 110,000 to 240,000 in and 3,000 to 14,000 out, for both plans together. That is an estimate: checks carry all the results of a job, so they may take more. What share of a plan it is can't be said beforehand.
+- `npm run check-locks` comes first if Claude or Codex was updated since the last check.
+- What only a real run can show: whether the lead splits the work and picks the right files, whether the reviewer sends back what deserves it, and whether the notes are useful.
 
 ## Still to check in M1
 

@@ -77,6 +77,7 @@ export function briefFor(job: Job): Brief {
 /** How a practice AI should behave: how long it takes, and what goes wrong at which result. */
 export interface Practice {
   slow?: number;
+  /** By step, or by AI and step, such as "one 3". */
   at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "tells" | "hang" | Trouble>;
 }
 
@@ -96,8 +97,9 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
       }
       const step = stepName(brief);
       appendFileSync(join(settings, "practice.log"), `${step}\n`);
-      const program = practice.at?.[step] === "missing" ? join(settings, "not-here") : process.execPath;
-      const ran = await runProgram(program, [PROGRAM, which, String(practice.slow ?? 0), practice.at?.[step] ?? ""], JSON.stringify(brief), folder, signal);
+      const wrong = practice.at?.[`${which} ${step}`] ?? practice.at?.[step] ?? "";
+      const program = wrong === "missing" ? join(settings, "not-here") : process.execPath;
+      const ran = await runProgram(program, [PROGRAM, which, String(practice.slow ?? 0), wrong], JSON.stringify(brief), folder, signal);
       if (ran.stopped === "time") return { status: "failed", message: "The AI took too long." };
       if (ran.code !== 0) return { status: "failed", message: "The AI stopped unexpectedly." };
       return which === "one" ? readOne(ran.out) : readTwo(ran.out);
