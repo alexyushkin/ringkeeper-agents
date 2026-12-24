@@ -1,14 +1,29 @@
 # Ringkeeper Agents
 
-Build a team of AI agents and use it from any device. You talk to a lead, it gives work to the members, a reviewer checks the results, and you're asked only when a decision or an approval is needed.
+Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 
-**Status: planning. There is nothing to install yet.**
+**Status: early building. There is nothing to install yet.** The first part works on one computer with made-up AIs: a team's work moves from one laptop to another, on another AI, and nothing finished is redone.
 
-It will have two parts:
+## Two parts
 
-- **The home**, always online in your own free Cloudflare account. It holds your teams, jobs, progress, results and approvals, and you open it in a browser on any phone or computer.
-- **The helper**, a small program on your laptop, server or cloud computer. It does the agents' work with the AI you already have.
+- **The home** (`home/`) is always online. It holds teams, jobs, progress and results. You open it in a browser.
+- **The helper** (`helper/`) runs on your computer. It asks the home for work, runs the AI and sends back each result as soon as it's finished.
 
-## License
+## Try it on one computer
 
-[MIT](LICENSE) © 2026 Alexey Yushkin
+You need [Node.js](https://nodejs.org) 24 or newer. Nothing is sent to Cloudflare or to an AI.
+
+1. In `home/`, run `npm ci`. Copy `.dev.vars.example` to `.dev.vars` and put a password of at least 10 characters in it.
+2. Run `npm run dev`, then open the address it shows and sign in.
+3. Press **Add a computer**. In `helper/`, run the command it shows, then `npm run helper -- start`.
+4. Ask the team for something, such as "Find 10 suppliers of paper bags".
+
+To see the laptop switch, add a second computer with `--ai two --folder second`, start it with `--folder second`, and close the first one while it works. After about 5 minutes the second one carries on. Press **Remove** on the first one to move the work at once.
+
+## Tests
+
+`npm test` in `home/` and in `helper/`. They use made-up AIs and data only.
+
+The plan is in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+MIT license.
