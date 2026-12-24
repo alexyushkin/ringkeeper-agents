@@ -112,7 +112,7 @@ function computers(o) {
       h.doing ? el("p", {}, h.doing) : null,
       h.problem ? el("p", {}, h.problem) : null,
       h.problem ? el("button", { onclick: act(() => api("helpers/" + h.id + "/try-again", {})) }, "Try again") : null,
-      el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished job goes to another computer.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
+      el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished work goes to another computer.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
       : el("p", {}, "No computer is added yet. Your team's work runs on a computer you add."),
     code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
 }
@@ -129,7 +129,7 @@ function askBox(o) {
   const tell = () => {
     const t = o.teams.find((x) => x.id === teamId);
     about.textContent = t.members.map((m) => m.name + (m.role === "lead" && m.name !== "Lead" ? " (lead)" : "")).join(", ") +
-      " · stops after " + plural(t.limits.jobs, "job") + ", " + plural(t.limits.minutes, "minute") + " of work or " + plural(t.limits.waitingDays, "day") + " of waiting";
+      " · up to " + plural(t.limits.atOnce, "job") + " at the same time · stops after " + plural(t.limits.jobs, "job") + ", " + plural(t.limits.minutes, "minute") + " of work or " + plural(t.limits.waitingDays, "day") + " of waiting";
   };
   tell();
   pick.addEventListener("change", () => { teamId = Number(pick.value); once = newOnce(); tell(); });
@@ -180,7 +180,7 @@ function teamPage(t) {
         t.rules.length ? el("ul", {}, t.rules.map((r) => el("li", {}, el("p", {}, r.text), el("div", { class: "buttons" }, button(at + "/rule/" + r.id, "Change"),
           el("button", { class: "quiet", onclick: ask("Remove this rule?", () => api("edit/remove-rule", { team: t.id, id: r.id })) }, "Remove"))))) : el("p", {}, "No rules yet."),
         el("div", { class: "buttons" }, button(at + "/rule/new", "Add a rule"))),
-      el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job")), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"),
+      el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"),
         el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
 }
@@ -228,6 +228,7 @@ function clientForm(o, id) {
 const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "name", label: "Team name", max: 60, value: t.name },
   { name: "jobs", label: "Most jobs for one request", type: "number", min: 1, value: t.limits.jobs },
+  { name: "atOnce", label: "Most jobs at the same time", type: "number", min: 1, value: t.limits.atOnce, hint: "On all computers together. More at once is faster, but uses up an AI plan faster too." },
   { name: "minutes", label: "Most minutes of work for one request", type: "number", min: 1, value: t.limits.minutes, hint: "Only time in which a computer works counts." },
   { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
 ], (v) => api("edit/save-team", { team: t.id, ...v }));
@@ -281,16 +282,19 @@ function result(d) {
 
 function workPage(r) {
   const jobs = r.jobs.filter((j) => j.kind === "member");
-  const waiting = r.jobs.find((j) => j.waitingFor);
+  // While something is being worked on, only the job itself says what it waits for.
+  const waiting = r.jobs.some((j) => j.status === "working") ? null : r.jobs.find((j) => j.waitingFor);
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(waiting && !r.jobs.some((j) => j.status === "working") ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
       r.answer ? el("section", {}, el("h2", {}, "The lead's answer"), el("p", { class: "answer" }, r.answer)) : null,
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
-        el("p", { class: "soft" }, j.member + " · " + j.done.length + " of " + j.items + " done"), j.note ? el("p", {}, j.note) : null,
+        el("p", { class: "soft" }, j.member + " · " + j.done.length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
+        j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
+        j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
         el("ul", {}, j.done.map(result))))),
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),

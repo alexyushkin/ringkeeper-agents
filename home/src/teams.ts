@@ -6,7 +6,9 @@ import { Problem, text, whole } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import type { Limits } from "./shared/types.ts";
 
-export const DEFAULT_LIMITS: Limits = { jobs: 20, minutes: 120, waitingDays: 7 };
+export const DEFAULT_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7 };
+/** As stored. Limits stored before a new one was added get its default. */
+export const limitsOf = (r: Row): Limits => ({ ...DEFAULT_LIMITS, ...(JSON.parse(String(r.limits)) as Partial<Limits>) });
 export const LEAD = "You lead the team. Split the request into jobs, give them to the members, and give one final answer with sources.";
 export const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
 /** The AIs a helper can use. One that only an added computer has is offered too. */
@@ -116,7 +118,7 @@ export class Teams {
     const t = this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ? AND t.removed = 0", id)[0];
     if (!t) return null;
     return {
-      id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: JSON.parse(String(t.limits)) as Limits,
+      id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)),
@@ -190,6 +192,7 @@ export class Teams {
     const limits: Limits = {
       jobs: whole(sent.jobs, "The most jobs", 1, 200),
       minutes: whole(sent.minutes, "The most minutes of work", 1, 1_440),
+      atOnce: whole(sent.atOnce ?? limitsOf(team).atOnce, "The most jobs at the same time", 1, 10),
       waitingDays: whole(sent.waitingDays, "The most days of waiting", 1, 30),
     };
     this.sql("UPDATE teams SET name = ?, limits = ? WHERE id = ?", name, JSON.stringify(limits), team.id);

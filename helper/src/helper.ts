@@ -1,4 +1,5 @@
-// The helper's loop: ask for a job, do it one result at a time, and send each result as soon as it is finished.
+// The helper's loop: ask for jobs, do each one result at a time, and send each result as soon as it is finished.
+// It can be at several jobs at the same time, all of one team, each in its own folder with its own AI program.
 // Everything is written to this computer first and kept until the home confirms it, so a crash or a lost connection
 // costs at most the one result being worked on.
 import { Problem, readItem, readMove } from "../../home/src/shared/check.ts";
@@ -10,6 +11,7 @@ import type { Ai, Answer } from "./ai.ts";
 import { NoAnswer, Refused, Removed } from "./client.ts";
 import type { HomeClient } from "./client.ts";
 import type { Live } from "./live.ts";
+import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
 
 export interface Timing {
@@ -28,7 +30,9 @@ export const TIMING: Timing = { ask: 60_000, askWhenLive: 10 * 60_000, alive: 2 
 export interface HelperParts {
   store: Store;
   client: HomeClient;
-  ai: Ai;
+  ais: Ai[];
+  /** How many jobs at the same time. */
+  atOnce?: number;
   /** The helper's own key, so it can be hidden wherever it turns up. */
   key: string;
   say: (line: string) => void;
@@ -43,14 +47,19 @@ export class Helper {
   private readonly stopping = new AbortController();
   private live: Live | null = null;
   private wake: () => void = () => {};
-  /** Set while the AI works, to stop it. */
-  private working: AbortController | null = null;
-  private looked = false;
+  /** Something happened since the turn began, so it goes round again instead of sleeping. */
+  private poked = false;
+  /** The jobs an AI is working on right now, and how to stop each. */
+  private readonly working = new Map<Job, { stop: AbortController; done: Promise<void> }>();
+  /** When to ask the home for work next. */
+  private askAt = 0;
   /** Until the home has answered once. */
   private fresh = true;
-  /** The job whose folder was kept when the others were removed. */
-  private cleared: Job | null | undefined;
+  /** The jobs whose folders were kept when the others were removed. */
+  private cleared: string | null = null;
   private removed: Removed | null = null;
+  /** Something unexpected while an AI worked. It ends the helper, as it would outside a job. */
+  private broken: unknown;
   private retryAt = 0;
   private retryWait = 0;
 
@@ -63,69 +72,101 @@ export class Helper {
   stop(): void {
     this.stopping.abort();
     this.parts.client.close();
-    this.working?.abort();
-    this.wake();
+    this.stopWork();
+    this.poke();
+  }
+
+  private stopWork(): void {
+    for (const w of this.working.values()) w.stop.abort();
   }
 
   /** Runs until stop(), or until the home says this computer was removed (then it throws Removed). */
   async run(): Promise<void> {
     this.live = this.parts.live?.(() => this.look()) ?? null;
     try {
-      if (this.state.job) {
-        this.parts.say(`Carrying on with "${this.state.job.title}".`);
+      if (this.state.jobs.length) {
+        this.parts.say(`Carrying on with ${this.state.jobs.map((j) => `"${j.title}"`).join(" and ")}.`);
         await this.send();
-        await this.stillMine();
+        await Promise.all(this.state.jobs.map((j) => this.stillMine(j)));
       }
       while (!this.stopping.signal.aborted) {
         if (this.removed) throw this.removed;
+        if (this.broken) throw this.broken;
         await this.turn();
       }
     } finally {
       this.live?.close();
+      this.stopWork();
+      await Promise.all([...this.working.values()].map((w) => w.done));
     }
   }
 
+  /** Sends what is finished, starts what can start, and asks for more if there is room. */
   private async turn(): Promise<void> {
+    this.poked = false;
     await this.send();
-    const job = this.state.job;
-    if (job && job.left.length) return this.step(job);
+    this.dropFinished();
+    for (const job of this.state.jobs) {
+      // Never two teams at the same time, whatever the home says: the AI of one would work next to the files of the other.
+      if (job.left.length && !this.working.has(job) && job.teamId === this.state.jobs[0].teamId) this.start(job);
+    }
     if (this.state.unsent.length) return this.sleep(this.retryAt - Date.now());
-    if (job) return this.drop();
-    this.looked = false;
+    // A finished job makes room and wakes this up. Nothing else needs a time.
+    // A home that doesn't say whose job it is knows only one job at a time, and would hand the same one out again.
+    if (this.state.jobs.length >= (this.parts.atOnce ?? 1) || this.state.jobs.some((j) => !j.teamId)) return this.sleep(this.timing.askWhenLive);
+    const wait = Math.max(this.askAt, this.retryAt) - Date.now();
+    if (wait > 0) return this.sleep(wait);
     let a;
     try {
-      a = await this.parts.client.next(this.fresh);
+      a = await this.parts.client.next(this.fresh, this.state.jobs.map((j) => j.id));
       this.fresh = false;
     } catch (e) {
       return this.noAnswer(e);
     }
     this.answered();
-    if (a.status === "job") {
-      // The lead's job has one step and saves nothing by itself.
-      this.state.job = a.job.kind === "lead" ? { ...a.job, left: [1] } : a.job;
-      this.keep();
-      const saved = a.job.done.length;
-      this.parts.say(`Working on "${a.job.title}"${saved ? `, carrying on after ${saved} finished` : ""}.`);
-      // Everything was already saved by the last helper: only the finish is missing.
-      if (!this.state.job.left.length) this.queue({ to: "finish", body: this.stamp(this.state.job) });
-      return;
-    }
+    if (a.status === "job") return this.take(a.job);
     // Told to look while asking: ask again rather than miss it.
-    if (this.looked) return;
+    if (this.poked) return;
     const idle = this.live?.up ? this.timing.askWhenLive : this.timing.ask;
-    await this.sleep(a.status === "resting" ? Math.min(Math.max(a.until - Date.now(), 1_000), idle) : idle);
+    this.askAt = Date.now() + (a.status === "resting" ? Math.min(Math.max(a.until - Date.now(), 1_000), idle) : idle);
+  }
+
+  private take(got: Job): void {
+    // Handed out again under a new number: the old one no longer counts.
+    for (const old of this.state.jobs.filter((j) => j.id === got.id)) this.movedOn(old.id, old.handover);
+    // The lead's job has one step and saves nothing by itself.
+    const job = got.kind === "lead" ? { ...got, left: [1] } : got;
+    this.state.jobs.push(job);
+    this.keep();
+    const saved = job.done.length;
+    this.parts.say(`Working on "${job.title}"${this.parts.ais.length > 1 ? ` with ${this.aiName(job)}` : ""}${saved ? `, carrying on after ${saved} finished` : ""}.`);
+    // Everything was already saved by the last helper: only the finish is missing.
+    if (!job.left.length) this.queue({ to: "finish", body: this.stamp(job) });
+  }
+
+  private start(job: Job): void {
+    const stop = new AbortController();
+    const done = this.step(job, stop.signal).catch((e: unknown) => {
+      this.broken ??= e;
+    }).finally(() => {
+      this.working.delete(job);
+      this.poke();
+    });
+    this.working.set(job, { stop, done });
   }
 
   /** One result, or the lead's one turn. */
-  private async step(job: Job): Promise<void> {
-    const working = new AbortController();
-    this.working = working;
-    const alive = setInterval(() => void this.stillMine(), this.timing.alive);
-    let a: Answer = await askAi(this.parts.ai, briefFor(job), this.parts.store.jobFolder(job), working.signal);
-    clearInterval(alive);
-    this.working = null;
+  private async step(job: Job, stopped: AbortSignal): Promise<void> {
+    const ai = this.parts.ais.find((a) => a.name === this.aiName(job));
+    if (!ai) {
+      const message = `${troubleText("missing", this.aiName(job), "this computer")}.`;
+      return this.giveBack(job, { why: "trouble", what: "missing", message });
+    }
+    const folder = this.parts.store.jobFolder(job);
+    const alive = setInterval(() => void this.stillMine(job), this.timing.alive);
+    let a: Answer = await askAi(ai, briefFor(job), folder, stopped).finally(() => clearInterval(alive));
     // Stopped, or the job moved on: whatever the AI said no longer counts.
-    if (working.signal.aborted || this.state.job !== job) return;
+    if (stopped.aborted || !this.state.jobs.includes(job)) return;
     if (a.status === "ok") {
       try {
         const value = hideSecretsIn(a.value, [this.parts.key]);
@@ -137,12 +178,12 @@ export class Helper {
         const n = job.left[0];
         const item = readItem(value);
         job.left = job.left.slice(1);
-        job.done.push({ ...item, n, member: job.member.name, helper: "", ai: this.parts.ai.name, savedAt: Date.now() });
+        job.done.push({ ...item, n, member: job.member.name, helper: "", ai: ai.name, savedAt: Date.now() });
         job.decisions.push(...item.decisions);
         job.questions.push(...item.questions);
         const list: Unsent[] = [{ to: "save", body: { ...this.stamp(job), n, item } }];
         if (!job.left.length) list.push({ to: "finish", body: this.stamp(job) });
-        this.parts.say(`Finished ${n} of ${job.items}.`);
+        this.parts.say(`Finished ${n} of ${job.items} in "${job.title}".`);
         return this.queue(...list);
       } catch (e) {
         if (!(e instanceof Problem)) throw e;
@@ -150,7 +191,7 @@ export class Helper {
       }
     }
     if (a.status === "trouble") {
-      const message = `${troubleText(a.what, this.parts.ai.name, "this computer")}, then start the helper again or press Try again in your home.`;
+      const message = `${troubleText(a.what, ai.name, "this computer")}, then start the helper again or press Try again in your home.`;
       if (a.detail) this.parts.say(a.detail);
       this.parts.say(message);
       return this.giveBack(job, { why: "trouble", what: a.what, message });
@@ -159,10 +200,12 @@ export class Helper {
     this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message } : { why: "failed", message: a.message });
   }
 
-  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.parts.ai.name });
+  /** The home says which AI does a job. An older home doesn't, and knows only one. */
+  private aiName = (job: Job) => job.ai ?? this.parts.ais[0].name;
+  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.aiName(job) });
 
   private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "message">): void {
-    this.state.job = null;
+    this.letGo(job);
     this.queue({ to: "give-back", body: { ...this.stamp(job), ...how } });
   }
 
@@ -186,10 +229,10 @@ export class Helper {
         this.movedOn(u.body.job, u.body.handover);
       } else {
         // The home can't use this. The job goes back, unless that is what was refused.
-        const job = this.state.job;
+        const job = this.state.jobs.find((j) => j.id === u.body.job);
         this.parts.say(a.message);
         this.state.unsent = this.state.unsent.filter((x) => x.body.job !== u.body.job);
-        if (job && job.id === u.body.job) this.giveBack(job, { why: "failed", message: a.message });
+        if (job) this.giveBack(job, { why: "failed", message: a.message });
         else this.keep();
       }
     }
@@ -197,46 +240,51 @@ export class Helper {
 
   private movedOn(job: number, handover: number): void {
     this.state.unsent = this.state.unsent.filter((x) => x.body.job !== job || x.body.handover !== handover);
-    if (this.state.job?.id === job && this.state.job.handover === handover) {
-      this.parts.say(`"${this.state.job.title}" moved on or was stopped, so this computer lets it go.`);
-      this.state.job = null;
-      this.working?.abort();
+    const mine = this.state.jobs.find((j) => j.id === job && j.handover === handover);
+    if (mine) {
+      this.parts.say(`"${mine.title}" moved on or was stopped, so this computer lets it go.`);
+      this.letGo(mine);
     }
     this.keep();
+    this.poke();
   }
 
-  /** Tells the home the work goes on, and hears if it shouldn't. */
-  private async stillMine(): Promise<void> {
-    const job = this.state.job;
-    if (!job) return;
+  /** This computer no longer does this job. An AI still working on it is stopped, and there is room for another. */
+  private letGo(job: Job): void {
+    this.working.get(job)?.stop.abort();
+    this.state.jobs = this.state.jobs.filter((j) => j !== job);
+    this.askAt = 0;
+  }
+
+  /** Tells the home the work on a job goes on, and hears if it shouldn't. */
+  private async stillMine(job: Job): Promise<void> {
     try {
       if ((await this.parts.client.alive(job.id, job.handover)).status === "moved" && !this.stopping.signal.aborted) this.movedOn(job.id, job.handover);
     } catch (e) {
       // Without an answer the AI carries on. The home decides when the result arrives.
       if (e instanceof Removed) {
         this.removed = e;
-        this.working?.abort();
-        this.wake();
+        this.stopWork();
+        this.poke();
       }
     }
   }
 
   private look(): void {
-    this.looked = true;
     this.retryAt = 0;
-    if (this.working) void this.stillMine();
-    else this.wake();
+    this.askAt = 0;
+    for (const job of this.working.keys()) void this.stillMine(job);
+    this.poke();
   }
 
-  private noAnswer(e: unknown): Promise<void> | void {
+  /** With results still to do, the work goes on without the home. */
+  private noAnswer(e: unknown): void {
     if (e instanceof Removed) throw e;
     if (!(e instanceof NoAnswer) && !(e instanceof Refused)) throw e;
     if (this.stopping.signal.aborted) return;
     if (!this.retryWait) this.parts.say(`${e.message} Finished work is kept on this computer and sent later.`);
     this.retryWait = Math.min(Math.max(this.retryWait * 2, this.timing.retry[0]), this.timing.retry[1]);
     this.retryAt = Date.now() + this.retryWait;
-    // With results still to do, the work goes on without the home.
-    if (!this.state.job?.left.length && !this.state.unsent.length) return this.sleep(this.retryWait);
   }
 
   private answered(): void {
@@ -250,22 +298,31 @@ export class Helper {
     this.keep();
   }
 
-  private drop(): void {
-    this.state.job = null;
+  /** A job is over when all of it is done and the home has confirmed it. */
+  private dropFinished(): void {
+    const over = this.state.jobs.filter((j) => !j.left.length && !this.state.unsent.some((u) => u.body.job === j.id));
+    if (!over.length) return;
+    for (const j of over) this.letGo(j);
     this.keep();
   }
 
   private keep(): void {
-    const job = this.state.job;
-    if (job !== this.cleared) {
-      this.cleared = job;
-      this.parts.store.clearJobFolders(job);
+    const kept = this.state.jobs.map(folderName).join();
+    if (kept !== this.cleared) {
+      this.cleared = kept;
+      this.parts.store.clearJobFolders(this.state.jobs);
     }
     this.parts.store.saveState(this.state);
   }
 
+  /** Goes round again, now or right after what it is doing. */
+  private poke(): void {
+    this.poked = true;
+    this.wake();
+  }
+
   private sleep(ms: number): Promise<void> {
-    if (this.stopping.signal.aborted || this.removed) return Promise.resolve();
+    if (this.stopping.signal.aborted || this.removed || this.poked) return Promise.resolve();
     return new Promise((done) => {
       const t = setTimeout(finish, Math.max(ms, 0));
       const self = this;

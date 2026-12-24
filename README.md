@@ -22,9 +22,11 @@ Under **Teams** you can make more teams, each for one client, and set who is in 
 
 To see the laptop switch, add a second computer with `--ai two --folder data-second`, start it with `--folder data-second`, and close the first one while it works. After about 5 minutes the second one carries on. Press **Remove** on the first one to move the work at once.
 
+To see jobs side by side, pair one computer with `--ai one --ai two` and ask for "Find 4 suppliers and 4 ovens, then compare them". The two searches run at the same time, and the comparison starts when both are finished.
+
 ## Claude and Codex
 
-Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex` runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
+Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
 After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It uses nothing of your plan.
 

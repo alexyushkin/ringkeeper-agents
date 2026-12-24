@@ -68,13 +68,18 @@ export function readItem(v: unknown): Item {
   };
 }
 
-function readGiven(v: unknown): GivenJob {
+function readGiven(v: unknown, before: number): GivenJob {
   if (!isObject(v)) throw new Problem("A job isn't readable.");
   return {
     member: text(v.member, "Who the job is for", 200),
     title: text(v.title, "The job's title", 500),
     instructions: text(v.instructions, "What to do in the job"),
     items: whole(v.items, "How many results the job needs", 1, MAX_ITEMS),
+    after: [...new Set(list(v.after, "The jobs to wait for").map((n) => {
+      // Only earlier ones, so jobs can never wait for each other in a circle.
+      if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > before) throw new Problem("A job can only wait for jobs that come before it in the list.");
+      return n;
+    }))],
   };
 }
 

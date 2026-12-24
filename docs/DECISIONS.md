@@ -78,6 +78,14 @@ With these choices:
 - **A key typed into instructions, a skill or a rule is refused**, not hidden, so nobody relies on a text with a hole in it.
 - **All of an agent's skills go along with every question**, because an AI starts fresh each time. So there are limits: 10 skills and 40,000 characters per agent, 30 rules of 500 characters per team, and 12 members besides the lead.
 - **The backup AI can be chosen, but isn't used yet.** Part 4 does that, and the page says so.
+- **The lead says which jobs must be finished first**, and only jobs earlier in its list count, so jobs can never wait for each other in a circle.
+- **A member sees another job's results only if its own job waited for that job.** The lead sees everything.
+- **Two jobs of a request at the same time**, on all computers together, unless the team's limit says otherwise (1 to 10). A computer has a limit of its own, `--at-once`, also 2.
+- **A computer never works for two teams at the same time**, not even two of the same client. So no AI ever runs while another team's files are on that computer. The home doesn't hand such a job out, and the helper doesn't start one.
+- **A job for any AI goes to the AI with the least to do** on that computer. One tied to an AI waits for that AI.
+- **Each AI of a computer runs out of capacity by itself.** The others go on.
+- **Two jobs at once count once** toward the minutes of work: the limit is about time, not about how much is used.
+- **The jobs that have waited longest go first**, whichever team they are for.
 
 ## Open
 
@@ -86,8 +94,8 @@ With these choices:
 - For M2: the home leaves the maker's name and AI out of a checker's job, but the work's own text could still give them away, such as "I checked this on Claude". Decide whether code looks for that before the checker gets it.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The helper keeps its key in a file only the user's account can read. Use the system's own key storage when the installer comes (M5).
-- One AI and one job at a time per helper. More comes in M2.
-- A stopped helper keeps its job for up to 5 minutes. It could hand the job back when stopped on purpose.
+- With several teams busy, a computer stays with the one it works for until none of that team's jobs is under way. Somebody with one computer and a very long request may want the others to get a turn.
+- A stopped helper keeps its jobs for up to 5 minutes. It could hand them back when stopped on purpose.
 
 ## Measured on Cloudflare
 

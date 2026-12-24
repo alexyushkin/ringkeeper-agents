@@ -223,16 +223,39 @@ test("claude reaches its limit after one result, codex on another computer finis
   const w = await new World().open();
   try {
     const run = w.ask(3);
-    const a = await w.pair("Laptop A", "one", {}, "Claude");
+    const a = await w.pair("Laptop A", "one", {}, ["Claude"]);
     set(a.folder, { resetsAt: Math.floor(Date.now() / 1000) + 7200, at: { 2: "limit" } });
-    w.start(a.folder, "one", aiIn("claude", a.folder));
+    w.start(a.folder, "one", [aiIn("claude", a.folder)]);
     await until("Claude's limit", () => log(a.folder).some((l) => l.step === "2"));
-    const b = await w.pair("Laptop B", "two", {}, "Codex");
-    w.start(b.folder, "two", aiIn("codex", b.folder));
+    const b = await w.pair("Laptop B", "two", {}, ["Codex"]);
+    w.start(b.folder, "two", [aiIn("codex", b.folder)]);
     await until("the answer", () => w.page(run).status === "done");
     assert.deepEqual(log(a.folder).map((l) => l.step), ["lead", "1", "2"]);
     assert.deepEqual(log(b.folder).map((l) => l.step), ["2", "3", "lead"]);
     assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude", "Codex", "Codex"]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("claude and codex on one computer: claude reaches its limit, codex does the rest there", async () => {
+  const w = await new World().open();
+  try {
+    const run = w.ask(3);
+    const a = await w.pair("Laptop A", "one", {}, ["Claude", "Codex"]);
+    // Both read the same settings, so only a step Claude gets can stop on them.
+    set(a.folder, { resetsAt: Math.floor(Date.now() / 1000) + 7200 });
+    const claude = aiIn("claude", a.folder);
+    let asked = 0;
+    w.start(a.folder, "one", [{ ...claude, ask: async (...args) => (asked++, claude.ask(...args)) }, aiIn("codex", a.folder)], 2);
+    await until("the lead's plan", () => w.page(run).jobs.length > 1);
+    set(a.folder, { resetsAt: Math.floor(Date.now() / 1000) + 7200, at: { 2: "limit", 3: "limit", lead: "limit" } });
+    await until("Claude's limit", () => /Claude is out of capacity/.test(w.home.core.overview().helpers[0].doing) || w.page(run).status === "done");
+    set(a.folder, {});
+    const before = asked;
+    await until("the answer", () => w.page(run).status === "done");
+    assert.equal(asked, before, "a resting AI isn't asked again");
+    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.n), [1, 2, 3]);
   } finally {
     await w.close();
   }
