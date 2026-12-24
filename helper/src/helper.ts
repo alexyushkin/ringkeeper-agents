@@ -4,7 +4,8 @@
 import { Problem, readItem, readMove } from "../../home/src/shared/check.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import type { GiveBack, Job } from "../../home/src/shared/types.ts";
-import { briefFor } from "./ai.ts";
+import { troubleText } from "../../home/src/shared/trouble.ts";
+import { askAi, briefFor } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { NoAnswer, Refused, Removed } from "./client.ts";
 import type { HomeClient } from "./client.ts";
@@ -45,6 +46,8 @@ export class Helper {
   /** Set while the AI works, to stop it. */
   private working: AbortController | null = null;
   private looked = false;
+  /** Until the home has answered once. */
+  private fresh = true;
   /** The job whose folder was kept when the others were removed. */
   private cleared: Job | null | undefined;
   private removed: Removed | null = null;
@@ -91,7 +94,8 @@ export class Helper {
     this.looked = false;
     let a;
     try {
-      a = await this.parts.client.next();
+      a = await this.parts.client.next(this.fresh);
+      this.fresh = false;
     } catch (e) {
       return this.noAnswer(e);
     }
@@ -117,15 +121,9 @@ export class Helper {
     const working = new AbortController();
     this.working = working;
     const alive = setInterval(() => void this.stillMine(), this.timing.alive);
-    let a: Answer;
-    try {
-      a = await this.parts.ai.ask(briefFor(job), this.parts.store.jobFolder(job), working.signal);
-    } catch {
-      a = { status: "failed", message: `${this.parts.ai.name} couldn't be started on this computer.` };
-    } finally {
-      clearInterval(alive);
-      this.working = null;
-    }
+    let a: Answer = await askAi(this.parts.ai, briefFor(job), this.parts.store.jobFolder(job), working.signal);
+    clearInterval(alive);
+    this.working = null;
     // Stopped, or the job moved on: whatever the AI said no longer counts.
     if (working.signal.aborted || this.state.job !== job) return;
     if (a.status === "ok") {
@@ -151,13 +149,18 @@ export class Helper {
         a = { status: "failed", message: `The AI's answer couldn't be used. ${e.message}` };
       }
     }
+    if (a.status === "trouble") {
+      const message = `${troubleText(a.what, this.parts.ai.name, "this computer")}, then start the helper again or press Try again in your home.`;
+      this.parts.say(message);
+      return this.giveBack(job, { why: "trouble", what: a.what, message });
+    }
     this.parts.say(a.message);
     this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message } : { why: "failed", message: a.message });
   }
 
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.parts.ai.name });
 
-  private giveBack(job: Job, how: Pick<GiveBack, "why" | "until" | "message">): void {
+  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "message">): void {
     this.state.job = null;
     this.queue({ to: "give-back", body: { ...this.stamp(job), ...how } });
   }

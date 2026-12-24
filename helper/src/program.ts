@@ -19,6 +19,8 @@ export function cleanEnvironment(env: NodeJS.ProcessEnv): Record<string, string>
 
 /** What the guard answers when the program isn't there. */
 export const NOT_STARTED = 127;
+/** The program isn't on this computer, or can't be started. */
+export class NotStarted extends Error {}
 const GUARD = fileURLToPath(new URL("./guard.ts", import.meta.url));
 
 export function stopTree(pid: number): void {
@@ -65,7 +67,7 @@ export function runProgram(command: string, args: string[], input: string, folde
     });
     child.on("close", (code) => {
       tidy();
-      if (code === NOT_STARTED && !stopped) failed(new Error("not started"));
+      if (code === NOT_STARTED && !stopped) failed(new NotStarted());
       else done({ code: stopped ? null : code, out, stopped });
     });
     child.stdin!.end(input);

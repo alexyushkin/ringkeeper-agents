@@ -74,6 +74,7 @@ function el(tag, props, ...kids) {
 }
 const tag = (status, text) => el("span", { class: "tag " + status }, text || words[status]);
 const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const long = (ms) => ms < 3600000 ? Math.floor(ms / 60000) + " min" : ms < 86400000 ? Math.floor(ms / 3600000) + " h" : (Math.floor(ms / 8640000) / 10) + " days";
 const link = (s) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.title;
 function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 
@@ -104,9 +105,11 @@ function computers(o) {
     el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + ".")) : null;
   return el("section", {}, el("h2", {}, "Computers"),
     o.helpers.length ? el("ul", {}, o.helpers.map((h) => el("li", {},
-      el("div", { class: "row" }, el("h3", {}, h.name), tag(h.online ? "online" : "offline", h.online ? "Online" : "Offline")),
+      el("div", { class: "row" }, el("h3", {}, h.name), h.problem ? tag("stuck", "Needs attention") : tag(h.online ? "online" : "offline", h.online ? "Online" : "Offline")),
       el("p", { class: "soft" }, h.ais.join(", ") + (h.online || !h.seenAt ? "" : " · last seen " + time(h.seenAt))),
       h.doing ? el("p", {}, h.doing) : null,
+      h.problem ? el("p", {}, h.problem) : null,
+      h.problem ? el("button", { onclick: act(() => api("helpers/" + h.id + "/try-again", {})) }, "Try again") : null,
       el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished job goes to another computer.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
       : el("p", {}, "No computer is added yet. Your team's work runs on a computer you add."),
     code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
@@ -118,7 +121,7 @@ function askBox(o) {
   box.value = draft;
   box.addEventListener("input", () => { draft = box.value; });
   return el("section", {}, el("h2", {}, team.name), el("p", { class: "soft" }, "For: " + team.client), el("p", { class: "soft" }, team.members.map((m) => m.name + (m.role === "lead" && m.name !== "Lead" ? " (lead)" : "")).join(", ") +
-    " · stops after " + team.limits.jobs + " jobs or " + team.limits.minutes + " minutes"),
+    " · stops after " + team.limits.jobs + " jobs, " + team.limits.minutes + " minutes of work or " + team.limits.waitingDays + " days of waiting"),
     el("label", { for: "ask" }, "What should the team do?"), box,
     el("button", { class: "main", disabled: asking, onclick: async () => {
       if (asking) return;
@@ -144,7 +147,7 @@ function workPage(r) {
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(r.status)), el("p", { class: "answer" }, r.request),
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(waiting && !r.jobs.some((j) => j.status === "working") ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
       r.answer ? el("section", {}, el("h2", {}, "The lead's answer"), el("p", { class: "answer" }, r.answer)) : null,
@@ -153,7 +156,7 @@ function workPage(r) {
         el("ul", {}, j.done.map(result))))),
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),
-        el("p", {}, Math.round(((r.endedAt || Date.now()) - r.startedAt) / 60000) + " of " + r.limits.minutes + " minutes"), el("p", {}, "Cost: unknown")),
+        el("p", {}, Math.floor(r.worked / 60000) + " of " + r.limits.minutes + " minutes of work"), el("p", {}, "Waited " + long(r.waited) + " of " + r.limits.waitingDays + " days"), el("p", {}, "Cost: unknown")),
       el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
 }
 

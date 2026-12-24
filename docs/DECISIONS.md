@@ -19,6 +19,12 @@ On December 24, 2026 the owner approved step 0 with its suggestions, and M1 with
 - AI order: Claude and Codex, then OpenRouter, then Ollama.
 - Shared types and rules live inside the home's folder, because the deploy button sees only that folder.
 
+Later that day, after testing M1:
+
+- **Only work counts toward the minutes limit.** Time without a computer, or with an AI out of capacity, is waiting. Waiting has its own limit, 7 days in total by default.
+- **An AI that is signed out, missing or has a refused key is the computer's problem, not the job's.** That computer gets no more jobs for that AI until it's fixed, and it isn't one of the 3 failures. Another computer takes over, or the job waits and the user is told what to fix.
+- **A job that failed on one computer goes to a different one first**, if there is one.
+
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
@@ -30,6 +36,10 @@ On December 24, 2026 the owner approved step 0 with its suggestions, and M1 with
 - **Node's own test tool**, and no other packages in the finished home or helper.
 - **A guard program** stops the AI if its helper is killed, so it doesn't go on using a plan.
 - **Each job gets its own folder on the helper**, removed when the job is over, so nothing of one team is left for the next. The tables for teams, notes, files, memory and skills are in [TABLES.md](TABLES.md).
+
+- **Work time is counted at each sign of life**, which a helper gives every 2 minutes. So a run can go up to 2 minutes over its limit, but the time after a laptop is closed never counts as work.
+- **A computer with a problem is tried again** when the user presses Try again in the home, or when its helper is started again.
+- **A failed job is kept for another computer** as long as that one is busy, and for 2 minutes if it's idle. After that the first computer may try again.
 
 ## Open
 
@@ -48,4 +58,4 @@ On December 24, 2026 the owner approved step 0 with its suggestions, and M1 with
 - Whether restoring to an earlier point works on the free plan.
 - Whether the AI can be kept out of Connect's data folder, on Claude and on Codex.
 
-These need the owner's Cloudflare account or real AIs, so they are still open. On Cloudflare's own simulator, a whole run of 10 results with a laptop switch wrote about 90 rows, against 100,000 a day on the free plan. Computing time can't be judged on the simulator.
+These need the owner's Cloudflare account or real AIs, so they are still open. On Cloudflare's own simulator, a whole run of 10 results with a laptop switch wrote about 110 rows, against 100,000 a day on the free plan. Computing time can't be judged on the simulator.

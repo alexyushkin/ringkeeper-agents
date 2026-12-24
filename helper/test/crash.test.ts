@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { runProgram } from "../src/program.ts";
+import { NotStarted, runProgram } from "../src/program.ts";
 import { Store } from "../src/store.ts";
 import { World, asked, runHelper, until } from "./kit.ts";
 
@@ -61,8 +61,8 @@ describe("a helper stops at each point, and nothing is lost or done twice", () =
     await until("the AI to be stopped", () => !alive(pid), 10);
   });
 
-  test("an AI program that isn't on this computer is a plain failure", async () => {
-    await assert.rejects(runProgram("no-such-program-here", [], "", w.folder(), new AbortController().signal));
+  test("an AI program that isn't on this computer is reported as not there", async () => {
+    await assert.rejects(runProgram("no-such-program-here", [], "", w.folder(), new AbortController().signal), NotStarted);
   });
 });
 

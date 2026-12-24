@@ -5,6 +5,8 @@ import { Problem, readItem, readMove, whole } from "./shared/check.ts";
 import { hideSecrets, hideSecretsIn } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { JobStatus, RunStatus } from "./shared/status.ts";
+import { isTrouble, troubleText } from "./shared/trouble.ts";
+import type { Trouble } from "./shared/trouble.ts";
 import type { DoneItem, FinishJob, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem } from "./shared/types.ts";
 
 export type Value = string | number | null;
@@ -12,6 +14,7 @@ export type Row = Record<string, Value>;
 export type Sql = (query: string, ...args: Value[]) => Row[];
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 /** How long a silent helper keeps its job before another one may take it. */
 export const HOLD = 5 * MINUTE;
 export const CODE_LASTS = 10 * MINUTE;
@@ -20,7 +23,11 @@ export const MAX_FAILURES = 3;
 const MAX_REQUEST = 10_000;
 const WRONG_LIMIT = 10;
 const WRONG_WINDOW = 10 * MINUTE;
-const DEFAULT_LIMITS: Limits = { jobs: 20, minutes: 120 };
+const DEFAULT_LIMITS: Limits = { jobs: 20, minutes: 120, waitingDays: 7 };
+/** How long a job that failed on one computer is kept for another one that has nothing to do. */
+export const OTHERS_FIRST = 2 * MINUTE;
+/** An idle helper asks at least every 10 minutes, and that is written down at most every 5. */
+const AROUND = 15 * MINUTE;
 
 // WITHOUT ROWID where the key is the order we read in: each insert is then one written row, which is what
 // Cloudflare's free plan counts. Every row about work belongs to one run, and a run to one team: docs/TABLES.md.
@@ -28,7 +35,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
     code_hash TEXT, code_until INTEGER, key_hash TEXT, ais TEXT NOT NULL DEFAULT '[]',
-    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER)`,
+    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}')`,
   // A client or project. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL)`,
@@ -38,11 +45,12 @@ const TABLES = [
     PRIMARY KEY (id, version)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
-    ends_at INTEGER NOT NULL, ended_at INTEGER)`,
+    ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, agent_id INTEGER NOT NULL,
     agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
-    items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0, hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL, ended_at INTEGER)`,
+    items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0,
+    hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ended_at INTEGER,
+    failed_on TEXT NOT NULL DEFAULT '[]', others_until INTEGER, given_back INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
   `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
   `CREATE TABLE IF NOT EXISTS progress (task_id INTEGER NOT NULL, n INTEGER NOT NULL, handover INTEGER NOT NULL,
@@ -54,10 +62,28 @@ const TABLES = [
     helper_id INTEGER, ai TEXT, text TEXT NOT NULL, PRIMARY KEY (run_id, n)) WITHOUT ROWID`,
 ];
 
+/** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
+const TO_VERSION_2 = [
+  "ALTER TABLE helpers ADD COLUMN trouble TEXT NOT NULL DEFAULT '{}'",
+  "ALTER TABLE runs ADD COLUMN worked INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE runs ADD COLUMN counted_to INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE runs DROP COLUMN ends_at",
+  "UPDATE runs SET counted_to = started_at, limits = json_set(limits, '$.waitingDays', 7)",
+  "UPDATE teams SET limits = json_set(limits, '$.waitingDays', 7)",
+  "ALTER TABLE tasks ADD COLUMN failed_on TEXT NOT NULL DEFAULT '[]'",
+  "ALTER TABLE tasks ADD COLUMN others_until INTEGER",
+  "ALTER TABLE tasks ADD COLUMN given_back INTEGER NOT NULL DEFAULT 0",
+];
+
 const LEAD = "You lead the team. Split the request into jobs, give them to the members, and give one final answer with sources.";
 const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
 
 const oneLine = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
+const list = (v: Value | undefined) => JSON.parse(String(v)) as number[];
+const troubles = (h: Row) => JSON.parse(String(h.trouble)) as Record<string, Trouble>;
+/** The AIs of a computer that can be used now. */
+const usable = (h: Row) => (JSON.parse(String(h.ais)) as string[]).filter((a) => !Object.hasOwn(troubles(h), a));
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};
 
@@ -65,7 +91,7 @@ export interface Overview {
   now: number;
   teams: { id: number; name: string; client: string; members: { name: string; role: string }[]; limits: Limits }[];
   runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string }[];
-  helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string }[];
+  helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string }[];
 }
 
 export interface RunPage {
@@ -77,6 +103,9 @@ export interface RunPage {
   answer: string | null;
   limits: Limits;
   jobsUsed: number;
+  /** Milliseconds in which a computer worked on it, and in which it waited. */
+  worked: number;
+  waited: number;
   startedAt: number;
   endedAt: number | null;
   /** Neither fake AIs nor plans report a cost, so it is unknown, not zero. */
@@ -102,8 +131,13 @@ export class Core {
 
   private setUp(): void {
     for (const t of TABLES) this.sql(t);
-    if (this.setting("version")) return;
-    this.set("version", "1");
+    const version = this.setting("version");
+    if (version === "1") {
+      for (const change of TO_VERSION_2) this.sql(change);
+      this.set("version", "2");
+    }
+    if (version) return;
+    this.set("version", "2");
     this.sql("INSERT INTO clients (id, name, own) VALUES (1, 'My own work', 1)");
     this.sql("INSERT INTO teams (id, client_id, name, limits) VALUES (1, 1, 'First team', ?)", JSON.stringify(DEFAULT_LIMITS));
     // "any": whichever AI the helper has. A member set to one AI waits for a computer that has it.
@@ -184,6 +218,23 @@ export class Core {
     });
   }
 
+  /** The user fixed what was wrong on a computer: its AIs may be tried again. */
+  tryAgain(id: number): boolean {
+    return this.tx(() => {
+      const h = this.sql("SELECT * FROM helpers WHERE id = ? AND status = 'paired'", id)[0];
+      if (!h) return false;
+      this.clearTrouble(h);
+      return true;
+    });
+  }
+
+  private clearTrouble(h: Row): void {
+    if (!Object.keys(troubles(h)).length) return;
+    this.sql("UPDATE helpers SET trouble = '{}' WHERE id = ?", h.id);
+    h.trouble = "{}";
+    this.signals = { look: true, news: true };
+  }
+
   // ---------- The user: ask, stop ----------
 
   /** Starts a run. The same `once` again gives the first run back, so a double tap doesn't start two. */
@@ -200,8 +251,8 @@ export class Core {
       const limits = JSON.parse(String(team.limits)) as Limits;
       const now = this.now();
       const id = Number(
-        this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, ends_at) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
-          teamId, once, goal, JSON.stringify(limits), now, now + limits.minutes * MINUTE)[0].id,
+        this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
+          teamId, once, goal, JSON.stringify(limits), now, now)[0].id,
       );
       this.event(id, "You asked the team.");
       this.addLeadJob(id, teamId, "Plan the work");
@@ -221,22 +272,24 @@ export class Core {
   // ---------- Helpers: work ----------
 
   /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one. */
-  next(helperId: number): NextAnswer {
+  next(helperId: number, started = false): NextAnswer {
     return this.tx(() => {
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
+      // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
+      if (started) this.clearTrouble(h);
       this.expire();
       this.seen(h);
       const rest = num(h.resting_until);
       if (rest && rest > this.now()) return { status: "resting", until: rest };
-      const ais = JSON.parse(String(h.ais)) as string[];
+      const ais = usable(h);
       // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
       const t =
         this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? ORDER BY id LIMIT 1", helperId)[0] ??
         this.sql(
           `SELECT t.* FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.status = 'waiting'
-           AND (a.main_ai = 'any' OR a.main_ai IN (SELECT value FROM json_each(?))) ORDER BY t.id LIMIT 1`,
+           AND (a.main_ai = 'any' OR a.main_ai IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
           JSON.stringify(ais),
-        )[0];
+        ).find((w) => !this.othersFirst(w, helperId));
       if (!t || !ais.length) return { status: "nothing" };
       const from = num(t.helper_id);
       this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1 });
@@ -262,6 +315,7 @@ export class Core {
       this.sql("INSERT INTO progress (task_id, n, handover, helper_id, ai, item, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         t.id, n, sent.handover, helperId, this.aiName(helperId, sent.ai), JSON.stringify(item), this.now());
       this.keepWorking(t, true);
+      this.stopAtLimit(t.run_id);
       this.signals.news = true;
       return { status: "saved", message: `Result ${n} is saved.` };
     });
@@ -282,6 +336,7 @@ export class Core {
       this.addResult(t, helperId, ai, JSON.stringify(done.map(({ n, title, text, points, sources }) => ({ n, title, text, points, sources }))));
       this.jobTo(t, "done", {});
       this.event(Number(t.run_id), `"${t.title}" is finished.`, { task: Number(t.id), helper: helperId, ai });
+      if (this.stopAtLimit(t.run_id)) return { status: "saved", message: "The run reached its limit." };
       const open = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working') LIMIT 1", t.run_id)[0];
       if (!open) {
         const run = this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0];
@@ -319,6 +374,7 @@ export class Core {
       this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}.`, { task: Number(t.id), helper: helperId, ai });
     }
     this.signals = { look: true, news: true };
+    this.stopAtLimit(run.id);
     return { status: "saved", message: "The work is given out." };
   }
 
@@ -326,6 +382,8 @@ export class Core {
   giveBack(helperId: number, sent: GiveBack): SaveAnswer {
     return this.guarded(() => {
       const t = this.task(sent.job);
+      // Sent twice, because our answer was lost: it is one failure, not two.
+      if (t && num(t.helper_id) === helperId && Number(t.given_back) === sent.handover) return { status: "already", message: "This job was given back before." };
       if (!t || !this.holds(t, helperId, sent.handover)) return { status: "moved", message: MOVED };
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       const ai = this.aiName(helperId, sent.ai);
@@ -333,10 +391,16 @@ export class Core {
       if (t.status === "waiting") this.jobTo(t, "working", {});
       const held = this.task(sent.job)!;
       if (sent.why === "limit") {
-        const until = Math.min(Math.max(Number(sent.until) || 0, this.now() + MINUTE), this.now() + 7 * 24 * 60 * MINUTE);
+        const until = Math.min(Math.max(Number(sent.until) || 0, this.now() + MINUTE), this.now() + 7 * DAY);
         this.sql("UPDATE helpers SET resting_until = ? WHERE id = ?", until, helperId);
-        this.jobTo(held, "waiting", { note: `${ai} on ${h.name} is out of capacity for now.` });
+        this.jobTo(held, "waiting", { note: `${ai} on ${h.name} is out of capacity for now.`, givenBack: true });
         this.event(Number(t.run_id), `${ai} on ${h.name} reached its limit. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
+      } else if (sent.why === "trouble" && isTrouble(sent.what)) {
+        // The computer's problem, not the job's: no failure is counted, and this AI gets nothing here until it is fixed.
+        this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...troubles(h), [ai]: sent.what }), helperId);
+        const text = troubleText(sent.what, ai, String(h.name));
+        this.jobTo(held, "waiting", { note: `${text}. Any other computer can carry on.`, givenBack: true });
+        this.event(Number(t.run_id), `${text}. "${t.title}" can go to another computer.`, { task: Number(t.id), helper: helperId, ai });
       } else {
         const failures = Number(t.failures) + 1;
         this.event(Number(t.run_id), `${ai} on ${h.name} couldn't do "${t.title}": ${said}`, { task: Number(t.id), helper: helperId, ai });
@@ -345,10 +409,12 @@ export class Core {
           const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
           this.endRun(run, "stuck", `"${t.title}" failed ${MAX_FAILURES} times in a row, so the team stopped. The last problem: ${said} Everything finished is kept.`);
         } else {
-          this.jobTo(held, "waiting", { note: said, failures });
+          const failedOn = [...new Set([...list(t.failed_on), helperId])];
+          this.jobTo(held, "waiting", { note: said, failures, failedOn, givenBack: true });
         }
       }
       this.signals = { look: true, news: true };
+      this.stopAtLimit(t.run_id);
       return { status: "saved", message: "The job is back with the home." };
     });
   }
@@ -359,13 +425,14 @@ export class Core {
       const t = this.task(job);
       if (!t || !this.holds(t, helperId, handover)) return { status: "moved", message: MOVED };
       this.keepWorking(t, false);
+      if (this.stopAtLimit(t.run_id)) return { status: "moved", message: MOVED };
       return { status: "saved", message: "Carry on." };
     });
   }
 
   // ---------- Time ----------
 
-  /** Does what is due: stops runs at their time limit and frees the jobs of silent helpers. */
+  /** Does what is due: frees the jobs of silent helpers and stops runs that waited too long. */
   tick(): void {
     this.tx(() => this.expire());
   }
@@ -375,30 +442,83 @@ export class Core {
     const r = this.sql(
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
-         UNION ALL SELECT MIN(r.ends_at) FROM runs r WHERE r.id IN (SELECT run_id FROM tasks WHERE status IN ('waiting', 'working'))
+         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS})
+         UNION ALL SELECT MIN(others_until) FROM tasks WHERE status = 'waiting' AND others_until > ?
          UNION ALL SELECT MIN(resting_until) FROM helpers WHERE status = 'paired' AND resting_until > ?)`,
-      this.now(),
+      this.now(), this.now(),
     )[0];
     return num(r.at);
   }
 
   private expire(): void {
     const now = this.now();
-    for (const run of this.sql("SELECT * FROM runs WHERE id IN (SELECT run_id FROM tasks WHERE status IN ('waiting', 'working')) AND status = 'working' AND ends_at <= ?", now)) {
-      const { minutes } = JSON.parse(String(run.limits)) as Limits;
-      this.endRun(run, "limit", `This reached its limit of ${minutes} minutes and stopped. Everything finished is kept.`);
-    }
     for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND hold_until <= ?", now)) {
       const name = this.helperName(num(t.helper_id));
       this.jobTo(t, "waiting", { note: `${name} went quiet. Any computer can carry on.` });
       this.event(Number(t.run_id), `${name} went quiet, so "${t.title}" can go to another computer.`, { task: Number(t.id), helper: num(t.helper_id) });
       this.signals = { look: true, news: true };
     }
+    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ${WAITS_UNTIL} <= ?`, now)) {
+      const { waitingDays } = JSON.parse(String(run.limits)) as Limits;
+      this.endRun(run, "limit", `This waited ${waitingDays} days in total, which is its limit, and stopped. Everything finished is kept.`);
+    }
+    // Kept for another computer long enough: now any may take it.
+    for (const t of this.sql("SELECT id FROM tasks WHERE status = 'waiting' AND others_until <= ?", now)) {
+      this.sql("UPDATE tasks SET others_until = NULL WHERE id = ?", t.id);
+      this.signals.look = true;
+    }
     // A helper whose AI has capacity again should hear about waiting work.
     for (const h of this.sql("SELECT id FROM helpers WHERE status = 'paired' AND resting_until <= ?", now)) {
       this.sql("UPDATE helpers SET resting_until = NULL WHERE id = ?", h.id);
       this.signals.look = true;
     }
+  }
+
+  /** Counts the time since the last count, as work or as waiting. */
+  private count(runId: Value, as: "worked" | "waited"): void {
+    this.sql(`UPDATE runs SET ${as} = ${as} + MAX(? - counted_to, 0), counted_to = ? WHERE id = ?`, this.now(), this.now(), runId);
+  }
+
+  /** Counts what went before a sign of life or a change of this job. It was work only if this computer was at it:
+   * a computer that went quiet, or takes the job now, wasn't. */
+  private countBefore(t: Row, takes: boolean): void {
+    if (t.status === "working" && !takes && Number(t.hold_until) > this.now()) this.count(t.run_id, "worked");
+    else if (!this.othersWork(t)) this.count(t.run_id, "waited");
+  }
+
+  /** Whether another of the run's jobs is being worked on. */
+  private othersWork(t: Row): boolean {
+    return this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status = 'working' AND id <> ? LIMIT 1", t.run_id, t.id).length > 0;
+  }
+
+  /** Stops a run that used up its minutes. Checked at every sign of life, so only time a computer really worked counts. */
+  private stopAtLimit(runId: Value): boolean {
+    const run = this.sql("SELECT * FROM runs WHERE id = ?", runId)[0];
+    const { minutes } = JSON.parse(String(run.limits)) as Limits;
+    if (run.status !== "working" || Number(run.worked) < minutes * MINUTE) return false;
+    this.endRun(run, "limit", `This reached its limit of ${minutes} minutes of work and stopped. Everything finished is kept.`);
+    return true;
+  }
+
+  /** Whether a job that failed on this computer should be left for another one. */
+  private othersFirst(t: Row, helperId: number): boolean {
+    const failed = list(t.failed_on);
+    if (!failed.includes(helperId)) return false;
+    return this.sql("SELECT * FROM helpers WHERE status = 'paired'").some((h) => {
+      if (failed.includes(Number(h.id)) || Number(h.resting_until) > this.now() || !this.can(h, t)) return false;
+      if (this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length) return true;
+      return Number(t.others_until) > this.now() && this.now() - Number(h.seen_at) < AROUND;
+    });
+  }
+
+  /** The AI this job needs. */
+  private aiFor(t: Row): string {
+    return String(this.sql("SELECT main_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0].main_ai);
+  }
+
+  private can(h: Row, t: Row): boolean {
+    const ai = this.aiFor(t);
+    return usable(h).some((a) => ai === "any" || a === ai);
   }
 
   // ---------- What the pages show ----------
@@ -428,7 +548,7 @@ export class Core {
         const rest = num(h.resting_until);
         return {
           id: Number(h.id), name: String(h.name), ais: JSON.parse(String(h.ais)) as string[], online: online.includes(Number(h.id)), seenAt: num(h.seen_at),
-          doing: rest && rest > now ? "Out of capacity for now" : t ? `Working on "${t.title}"` : "",
+          doing: rest && rest > now ? "Out of capacity for now" : t ? `Working on "${t.title}"` : "", problem: this.problemOf(h),
         };
       }),
     };
@@ -437,7 +557,11 @@ export class Core {
   runPage(id: number, online: number[] = []): RunPage | null {
     const r = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.id = ?", id)[0];
     if (!r) return null;
+    // The time since the last count isn't stored yet.
+    const since = r.status === "working" ? Math.max(this.now() - Number(r.counted_to), 0) : 0;
+    const busy = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status = 'working' LIMIT 1", id).length > 0;
     return {
+      worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: JSON.parse(String(r.limits)) as Limits, jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       jobs: this.sql("SELECT t.*, a.name AS member, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? ORDER BY t.id", id).map((t) => ({
@@ -448,19 +572,27 @@ export class Core {
     };
   }
 
+  /** What to fix on a computer, in words. */
+  private problemOf(h: Row, ai = "any"): string {
+    const said = Object.entries(troubles(h)).filter(([a]) => ai === "any" || a === ai).map(([a, what]) => troubleText(what, a, String(h.name)));
+    return said.length ? `${said.join(". ")}, then press Try again.` : "";
+  }
+
   /** Which computer a waiting job is waiting for, in words. */
   private waitingFor(t: Row, online: number[]): string {
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
     if (!helpers.length) return "No computer is added yet. Add one to start.";
-    const ai = String(this.sql("SELECT main_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0].main_ai);
-    const able = helpers.filter((h) => (JSON.parse(String(h.ais)) as string[]).some((a) => ai === "any" || a === ai));
+    const ai = this.aiFor(t);
+    const able = helpers.filter((h) => this.can(h, t));
+    const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
+    if (!able.length && fix) return fix;
     if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.`;
     const up = able.filter((h) => online.includes(Number(h.id)));
     const ready = up.filter((h) => !(Number(h.resting_until) > this.now()));
-    if (ready.length) return `Waiting for ${ready[0].name} to pick it up.`;
-    if (up.length) return `Waiting for ${up[0].name}: its AI is out of capacity for now.`;
+    if (ready.length) return `Waiting for ${(ready.find((h) => !list(t.failed_on).includes(Number(h.id))) ?? ready[0]).name} to pick it up.`;
+    if (up.length) return `Waiting for ${up[0].name}: its AI is out of capacity for now.${fix && ` ${fix}`}`;
     const last = able.find((h) => Number(h.id) === num(t.helper_id)) ?? able[0];
-    return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.`;
+    return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.${fix && ` ${fix}`}`;
   }
 
   // ---------- Inside ----------
@@ -491,18 +623,21 @@ export class Core {
 
   private keepWorking(t: Row, saved: boolean): void {
     if (t.status === "waiting") this.jobTo(t, "working", {});
-    this.sql(`UPDATE tasks SET hold_until = ?${saved ? ", failures = 0" : ""} WHERE id = ?`, this.now() + this.hold, t.id);
+    else this.countBefore(t, false);
+    this.sql(`UPDATE tasks SET hold_until = ?${saved ? ", failures = 0, failed_on = '[]'" : ""} WHERE id = ?`, this.now() + this.hold, t.id);
   }
 
   /** The only place a job's status changes. */
-  private jobTo(t: Row, to: JobStatus, set: { helper?: number; handover?: number; note?: string; failures?: number }): void {
+  private jobTo(t: Row, to: JobStatus, set: { helper?: number; handover?: number; note?: string; failures?: number; failedOn?: number[]; givenBack?: boolean }): void {
     const from = t.status as JobStatus;
     if (!JOB_CHANGES[from].includes(to)) throw new Error(`A job can't go from ${from} to ${to}.`);
+    this.countBefore(t, to === "working");
     const over = to === "done" || to === "stopped" || to === "stuck";
     const changed = this.sql(
-      "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ? WHERE id = ? AND status = ? RETURNING id",
+      "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ?, failed_on = ?, others_until = ?, given_back = ? WHERE id = ? AND status = ? RETURNING id",
       to, set.helper ?? t.helper_id, set.handover ?? t.handover, set.note ?? "", set.failures ?? t.failures,
-      to === "working" ? this.now() + this.hold : null, over ? this.now() : null, t.id, from,
+      to === "working" ? this.now() + this.hold : null, over ? this.now() : null,
+      set.failedOn ? JSON.stringify(set.failedOn) : t.failed_on, set.failedOn ? this.now() + OTHERS_FIRST : null, set.givenBack ? t.handover : t.given_back, t.id, from,
     );
     if (!changed.length) throw new Error("The job changed at the same time.");
     this.signals.news = true;
@@ -597,5 +732,9 @@ export class Core {
     this.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value);
   }
 }
+
+/** Runs with open jobs that nobody is working on, and when each has waited too long. */
+const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status = 'waiting' EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
+const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
 
 const MOVED = "This job moved on, so nothing was changed.";

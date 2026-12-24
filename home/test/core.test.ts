@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import { CODE_LASTS, HOLD, MAX_FAILURES } from "../src/core.ts";
+import { CODE_LASTS, HOLD, MAX_FAILURES, OTHERS_FIRST } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import type { Item, Job, LeadMove } from "../src/shared/types.ts";
+import type { Trouble } from "../src/shared/trouble.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 let home: TestHome;
 let core: Core;
 beforeEach(() => {
@@ -270,14 +273,87 @@ describe("limits and problems", () => {
     give(a, "ai-one");
     const job = take(a);
     save(a, job, "ai-one", 1);
-    home.clock.now += 121 * MINUTE;
-    assert.ok(core.nextWake()! <= home.clock.now);
+    let last = "";
+    for (let m = 0; m < 120; m += 2) {
+      assert.equal(last === "moved", false, "not before the limit");
+      home.clock.now += 2 * MINUTE;
+      last = core.alive(a, job.id, job.handover).status;
+    }
+    assert.equal(last, "moved");
+    const page = core.runPage(run)!;
+    assert.equal(page.status, "limit");
+    assert.equal(page.worked, 120 * MINUTE);
+    assert.match(page.note, /limit of 120 minutes of work/);
+    assert.equal(page.jobs[1].done.length, 1);
+    assert.equal(save(a, job, "ai-one", 2), "moved");
+    assert.equal(core.nextWake(), null);
+  });
+
+  test("waiting uses up no minutes: no computer, one that is off, or an AI out of capacity", () => {
+    const run = ask();
+    home.clock.now += 5 * HOUR;
+    core.tick();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 5);
+    let job = take(a);
+    home.clock.now += 4 * MINUTE;
+    save(a, job, "ai-one", 1);
+    // Off for a night: neither the night nor the minutes until the home noticed count as work.
+    home.clock.now += HOLD;
+    core.tick();
+    home.clock.now += 10 * HOUR;
+    job = take(a);
+    home.clock.now += 3 * MINUTE;
+    save(a, job, "ai-one", 2);
+    core.giveBack(a, { job: job.id, handover: job.handover, ai: "ai-one", why: "limit", until: home.clock.now + 6 * HOUR, message: "" });
+    home.clock.now += 6 * HOUR;
+    core.tick();
+    job = take(a);
+    // Asleep, and the home's timer didn't get to run: still not work.
+    home.clock.now += 3 * HOUR;
+    save(a, job, "ai-one", 3);
+    const page = core.runPage(run)!;
+    assert.equal(page.status, "working");
+    assert.equal(page.worked, 7 * MINUTE);
+    assert.equal(page.waited, 24 * HOUR + HOLD);
+  });
+
+  test("two computers side by side count once, and one going quiet doesn't stop the count", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    give(a, "ai-one", 5, 2);
+    const [one, two] = [take(a), take(b)];
+    for (let i = 0; i < 5; i++) {
+      home.clock.now += 2 * MINUTE;
+      if (i < 1) core.alive(a, one.id, one.handover);
+      core.alive(b, two.id, two.handover);
+      core.tick();
+    }
+    const page = core.runPage(run)!;
+    assert.deepEqual([page.worked, page.waited], [10 * MINUTE, 0]);
+    assert.deepEqual(page.jobs.slice(1).map((j) => j.status), ["waiting", "working"]);
+  });
+
+  test("a run that waits 7 days in total stops, says so, and keeps what is done", () => {
+    const run = ask();
+    home.clock.now += 4 * DAY;
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one");
+    save(a, take(a), "ai-one", 1);
+    home.clock.now += HOLD;
+    core.tick();
+    const due = core.nextWake()!;
+    assert.equal(due, home.clock.now + 3 * DAY - HOLD);
+    home.clock.now = due - 1;
+    core.tick();
+    assert.equal(core.runPage(run)!.status, "working");
+    home.clock.now = due;
     core.tick();
     const page = core.runPage(run)!;
     assert.equal(page.status, "limit");
-    assert.match(page.note, /limit of 120 minutes/);
+    assert.match(page.note, /waited 7 days in total/);
     assert.equal(page.jobs[1].done.length, 1);
-    assert.equal(save(a, job, "ai-one", 2), "moved");
     assert.equal(core.nextWake(), null);
   });
 
@@ -331,6 +407,126 @@ describe("limits and problems", () => {
     assert.equal(page.status, "stuck");
     assert.match(page.note, /failed 3 times in a row.*wasn't readable/);
     assert.equal(page.jobs[1].done.length, 1);
+  });
+
+  const back = (helper: number, job: Job, ai: string, why: "failed" | "trouble", what?: Trouble) =>
+    core.giveBack(helper, { job: job.id, handover: job.handover, ai, why, what, message: "The AI's answer wasn't readable." }).status;
+
+  for (const [what, words] of [["signed_out", /ai-one is signed out on Laptop A\. Sign in/], ["missing", /ai-one can't be started on Laptop A\. Install/], ["key_refused", /key for ai-one on Laptop A was refused/]] as const) {
+    test(`an AI that is ${what} is the computer's problem: another computer carries on, and nothing counts as a failure`, () => {
+      const run = ask();
+      const a = pair("Laptop A", "ai-one");
+      give(a, "ai-one", 3);
+      const job = take(a);
+      save(a, job, "ai-one", 1);
+      assert.equal(back(a, job, "ai-one", "trouble", what), "saved");
+      assert.equal(core.takeSignals().look, true, "the others are told at once");
+      assert.equal(core.next(a).status, "nothing", "A gets no more work for that AI");
+      assert.match(core.overview([a]).helpers[0].problem, words);
+      assert.match(core.overview([a]).runs[0].waitingFor, words, "the user is told what to fix");
+      const b = pair("Laptop B", "ai-two");
+      assert.match(core.overview([a, b]).runs[0].waitingFor, /Waiting for Laptop B to pick it up/);
+      const second = take(b);
+      assert.deepEqual(second.left, [2, 3]);
+      assert.equal(home.sql("SELECT failures FROM tasks WHERE id = ?", job.id)[0].failures, 0);
+      for (const n of second.left) save(b, second, "ai-two", n);
+      core.finish(b, { job: second.id, handover: second.handover, ai: "ai-two" });
+      const lead = take(b);
+      core.finish(b, { job: lead.id, handover: lead.handover, ai: "ai-two", move: { do: "answer", text: "Done." } });
+      assert.equal(core.runPage(run)!.status, "done");
+    });
+  }
+
+  test("trouble on the only computer never stops the run; it goes on after Try again or a restart", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 3);
+    for (let i = 0; i < 6; i++) {
+      assert.equal(back(a, take(a), "ai-one", "trouble", "signed_out"), "saved");
+      assert.equal(core.next(a).status, "nothing");
+      if (i % 2) assert.equal(core.tryAgain(a), true);
+      else assert.equal(core.next(a, true).status, "job");
+    }
+    assert.equal(core.runPage(run)!.status, "working");
+    assert.equal(core.overview([a]).helpers[0].problem, "");
+    assert.deepEqual(take(a).left, [1, 2, 3]);
+    assert.equal(core.tryAgain(99), false);
+  });
+
+  test("a member tied to the AI in trouble waits for that computer, not for one with another AI", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    give(a, "ai-one", 3);
+    home.sql("UPDATE agents SET main_ai = 'ai-one'");
+    back(a, take(a), "ai-one", "trouble", "signed_out");
+    assert.equal(core.next(b).status, "nothing", "a backup is only for an AI out of capacity");
+    assert.match(core.overview([a, b]).runs[0].waitingFor, /signed out on Laptop A/);
+  });
+
+  test("a job that failed on one computer goes to another one first", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 3);
+    back(a, take(a), "ai-one", "failed");
+    const again = take(a);
+    assert.equal(again.kind, "member", "with no other computer, the same one tries again at once");
+    const b = pair("Laptop B", "ai-two");
+    back(a, again, "ai-one", "failed");
+    assert.equal(core.next(a).status, "nothing", "kept for B");
+    assert.match(core.overview([a, b]).runs[0].waitingFor, /Waiting for Laptop B/);
+    const second = take(b);
+    save(b, second, "ai-two", 1);
+    assert.equal(core.runPage(run)!.status, "working");
+    // A result was saved, so the count and the list of computers start again.
+    back(b, second, "ai-two", "failed");
+    assert.equal(core.next(b).status, "nothing");
+    assert.deepEqual(take(a).left, [2, 3]);
+  });
+
+  test("it waits for another computer that is busy, but not for one that is off", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    const b = pair("Laptop B", "ai-two");
+    give(a, "ai-one", 3, 2);
+    const [one, two] = [take(a), take(b)];
+    back(a, one, "ai-one", "failed");
+    for (let i = 0; i < 10; i++) {
+      home.clock.now += 2 * MINUTE;
+      core.alive(b, two.id, two.handover);
+      core.tick();
+      assert.equal(core.next(a).status, "nothing", "B is busy, not gone");
+    }
+    // B goes quiet: A takes B's job, and then its own again.
+    home.clock.now += HOLD;
+    core.tick();
+    assert.equal(take(a).id, one.id);
+  });
+
+  test("an idle computer that doesn't come for a failed job in time doesn't hold it up", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    pair("Laptop B", "ai-two");
+    give(a, "ai-one", 3);
+    back(a, take(a), "ai-one", "failed");
+    assert.equal(core.next(a).status, "nothing");
+    assert.equal(core.nextWake(), home.clock.now + OTHERS_FIRST);
+    home.clock.now += OTHERS_FIRST;
+    core.takeSignals();
+    core.tick();
+    assert.equal(core.takeSignals().look, true, "A is told to look again");
+    take(a);
+  });
+
+  test("a job given back twice, because the answer was lost, is one failure", () => {
+    ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 3);
+    const job = take(a);
+    assert.equal(back(a, job, "ai-one", "failed"), "saved");
+    assert.equal(back(a, job, "ai-one", "failed"), "already");
+    assert.equal(back(a, job, "ai-one", "failed"), "already");
+    assert.equal(home.sql("SELECT failures FROM tasks WHERE id = ?", job.id)[0].failures, 1);
   });
 
   test("says which computer the work is waiting for", () => {
@@ -399,6 +595,26 @@ describe("what is stored", () => {
     assert.equal(JSON.stringify(core.runPage(run)), before);
     assert.equal(core.overview().teams.length, 1);
   });
+});
+
+test("a home from before these limits is updated, and its work goes on", () => {
+  const run = ask();
+  const a = pair("Laptop A", "ai-one");
+  give(a, "ai-one", 3);
+  save(a, take(a), "ai-one", 1);
+  // Back to how version 1 kept it.
+  for (const c of ["failed_on", "others_until", "given_back"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
+  for (const c of ["worked", "waited", "counted_to"]) home.sql(`ALTER TABLE runs DROP COLUMN ${c}`);
+  home.sql("ALTER TABLE helpers DROP COLUMN trouble");
+  home.sql("ALTER TABLE runs ADD COLUMN ends_at INTEGER NOT NULL DEFAULT 5");
+  for (const t of ["runs", "teams"]) home.sql(`UPDATE ${t} SET limits = '{"jobs":20,"minutes":120}'`);
+  home.sql("UPDATE settings SET value = '1' WHERE key = 'version'");
+  core = home.reopen();
+  core = home.reopen();
+  core.tick();
+  const page = core.runPage(run)!;
+  assert.deepEqual([page.status, page.limits], ["working", { jobs: 20, minutes: 120, waitingDays: 7 }]);
+  assert.deepEqual(take(a).left, [2, 3]);
 });
 
 describe("teams are kept apart", () => {

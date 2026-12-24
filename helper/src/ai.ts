@@ -2,8 +2,9 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Trouble } from "../../home/src/shared/trouble.ts";
 import type { Job } from "../../home/src/shared/types.ts";
-import { runProgram } from "./program.ts";
+import { NotStarted, runProgram } from "./program.ts";
 
 /** What an AI is told for one step. No key, no address, no job number: nothing it could use to act by itself. */
 export interface Brief {
@@ -27,6 +28,8 @@ export type Answer =
   | { status: "ok"; value: unknown }
   /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does. */
   | { status: "limit"; until?: number; message: string }
+  /** It can't be used on this computer until the user fixes something. The job itself is fine. */
+  | { status: "trouble"; what: Trouble }
   | { status: "failed"; message: string };
 
 export interface Ai {
@@ -47,7 +50,7 @@ export function briefFor(job: Job): Brief {
 /** How a practice AI should behave: how long it takes, and what goes wrong at which result. */
 export interface Practice {
   slow?: number;
-  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "hang">;
+  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "hang" | Trouble>;
 }
 
 const PROGRAM = fileURLToPath(new URL("./practice-ai.ts", import.meta.url));
@@ -66,12 +69,22 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
       }
       const step = brief.kind === "lead" ? "lead" : String(brief.n);
       appendFileSync(join(settings, "practice.log"), `${step}\n`);
-      const ran = await runProgram(process.execPath, [PROGRAM, which, String(practice.slow ?? 0), practice.at?.[step] ?? ""], JSON.stringify(brief), folder, signal);
+      const program = practice.at?.[step] === "missing" ? join(settings, "not-here") : process.execPath;
+      const ran = await runProgram(program, [PROGRAM, which, String(practice.slow ?? 0), practice.at?.[step] ?? ""], JSON.stringify(brief), folder, signal);
       if (ran.stopped === "time") return { status: "failed", message: "The AI took too long." };
       if (ran.code !== 0) return { status: "failed", message: "The AI stopped unexpectedly." };
       return which === "one" ? readOne(ran.out) : readTwo(ran.out);
     },
   };
+}
+
+/** Asks an AI. A program that can't be started is trouble with this computer. */
+export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal): Promise<Answer> {
+  try {
+    return await ai.ask(brief, folder, signal);
+  } catch (e) {
+    return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
+  }
 }
 
 const UNREADABLE: Answer = { status: "failed", message: "The AI's answer wasn't readable." };
@@ -82,6 +95,7 @@ function readOne(out: string): Answer {
     const v = JSON.parse(out) as { ended: string; again_at?: number; answer?: unknown };
     if (v.ended === "ok") return { status: "ok", value: v.answer };
     if (v.ended === "usage_limit") return { status: "limit", until: v.again_at, message: "The AI reached its usage limit." };
+    if (v.ended === "signed_out" || v.ended === "key_refused") return { status: "trouble", what: v.ended };
     return { status: "failed", message: "The AI stopped with an error." };
   } catch {
     return UNREADABLE;
@@ -91,10 +105,12 @@ function readOne(out: string): Answer {
 /** One event per line, with the answer as text inside the last one. */
 function readTwo(out: string): Answer {
   try {
-    const events = out.trim().split("\n").map((l) => JSON.parse(l) as { event: string; text?: string; retry_after_seconds?: number });
+    const events = out.trim().split("\n").map((l) => JSON.parse(l) as { event: string; text?: string; retry_after_seconds?: number; code?: string });
     const last = events.at(-1);
     if (last?.event === "final") return { status: "ok", value: JSON.parse(last.text ?? "") };
     if (last?.event === "rate_limited") return { status: "limit", until: Date.now() + (last.retry_after_seconds ?? 0) * 1000, message: "The AI reached its usage limit." };
+    if (last?.event === "error" && last.code === "login_required") return { status: "trouble", what: "signed_out" };
+    if (last?.event === "error" && last.code === "invalid_key") return { status: "trouble", what: "key_refused" };
     if (last?.event === "error") return { status: "failed", message: "The AI stopped with an error." };
   } catch {
     // Answered below.

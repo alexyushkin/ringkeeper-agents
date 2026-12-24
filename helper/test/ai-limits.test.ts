@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { World, asked, sleep, until } from "./kit.ts";
+import { World, asked, setPractice, sleep, until } from "./kit.ts";
 
 let w: World;
 beforeEach(async () => {
@@ -39,7 +39,35 @@ describe("the AI can't go on", () => {
         assert.match(w.page(run).note, trouble === "nonsense" ? /wasn't readable/ : /stopped with an error/);
         A.helper.stop();
         await A.done;
+        w.home.core.removeHelper(a.settings.id);
       }
     });
+
+    for (const trouble of ["signed_out", "missing", "key_refused"] as const) {
+      test(`AI ${which} is ${trouble} on laptop A: laptop B finishes, and A works again after a restart`, async () => {
+        const run = w.ask(3);
+        const a = await w.pair("Laptop A", which, { at: { 2: trouble } });
+        const A = w.start(a.folder, which);
+        await until("A to need attention", () => w.home.core.overview().helpers[0].problem);
+        await sleep(200);
+        assert.deepEqual(steps(a.folder), [1, 2], "asked once, not three times");
+        assert.equal(w.page(run).status, "working");
+        assert.match(A.lines.join("\n"), /on this computer.*start the helper again/);
+        const b = await w.pair("Laptop B", which === "one" ? "two" : "one");
+        w.start(b.folder, which === "one" ? "two" : "one");
+        await until("the answer", () => w.page(run).status === "done");
+        assert.deepEqual(steps(b.folder), [2, 3]);
+
+        w.home.core.removeHelper(b.settings.id);
+        const next = w.ask(1);
+        await sleep(200);
+        assert.equal(w.page(next).status, "working", "A still gets nothing");
+        A.helper.stop();
+        await A.done;
+        setPractice(a.folder, {});
+        w.start(a.folder, which);
+        await until("A to finish the next one", () => w.page(next).status === "done");
+      });
+    }
   }
 });
