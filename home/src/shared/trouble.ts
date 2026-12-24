@@ -1,6 +1,6 @@
 // What can be wrong with an AI on one computer. It is that computer's problem, never the job's.
 
-export const TROUBLES = ["signed_out", "missing", "key_refused"] as const;
+export const TROUBLES = ["signed_out", "missing", "key_refused", "unsafe"] as const;
 export type Trouble = (typeof TROUBLES)[number];
 
 export const isTrouble = (v: unknown): v is Trouble => (TROUBLES as readonly unknown[]).includes(v);
@@ -9,5 +9,6 @@ export const isTrouble = (v: unknown): v is Trouble => (TROUBLES as readonly unk
 export function troubleText(what: Trouble, ai: string, computer: string): string {
   if (what === "signed_out") return `${ai} is signed out on ${computer}. Sign in to it there`;
   if (what === "missing") return `${ai} can't be started on ${computer}. Install it there`;
+  if (what === "unsafe") return `${ai} isn't set up safely on ${computer}. Change what the helper's window says there`;
   return `The key for ${ai} on ${computer} was refused. Put a working one there`;
 }

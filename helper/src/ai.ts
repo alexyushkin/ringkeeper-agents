@@ -29,11 +29,13 @@ export type Answer =
   /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does. */
   | { status: "limit"; until?: number; message: string }
   /** It can't be used on this computer until the user fixes something. The job itself is fine. */
-  | { status: "trouble"; what: Trouble }
+  | { status: "trouble"; what: Trouble; /** Shown on this computer only. Written here, never taken from what the program said. */ detail?: string }
   | { status: "failed"; message: string };
 
 export interface Ai {
   name: string;
+  /** Looks whether it can be used here, without asking the AI anything. null: all good. */
+  ready?(): Promise<Extract<Answer, { status: "trouble" }> | null>;
   /** `folder` is the job's own folder, the only place the AI works in. */
   ask(brief: Brief, folder: string, signal: AbortSignal): Promise<Answer>;
 }

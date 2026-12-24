@@ -11,6 +11,7 @@
   "scripts": {
     "helper": "node src/main.ts",
     "check": "tsc --noEmit",
+    "check-locks": "node check/locks.ts",
     "test": "node --test --test-concurrency=4 \"test/*.test.ts\""
   },
   "devDependencies": {

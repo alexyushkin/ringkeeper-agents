@@ -39,23 +39,53 @@ Later that day, after testing M1:
 
 - **Work time is counted at each sign of life**, which a helper gives every 2 minutes. So a run can go up to 2 minutes over its limit, but the time after a laptop is closed never counts as work.
 - **A computer with a problem is tried again** when the user presses Try again in the home, or when its helper is started again.
+- **Claude and Codex run through their own programs, locked down by those programs' own options.** Each question is a new run with no memory of the last one. The options are in `helper/src/claude.ts` and `helper/src/codex.ts`, with the date and version they were checked on.
+- **Claude gets five tools**: read, write, edit, find and search files, all kept to the job's folder by its `--restricted` option. No command line and no web.
+- **Codex can only change files.** Its shell and its code runner are off. A list of allowed folders holds only the job's folder. On Windows this needs Codex's newest sandbox, `mxc`. The older one can't block reading, and then Codex refuses every file, which is safe but means it can't use its folder.
+- **No web for now.** A made-up job doesn't need it, so real AIs are told never to name a source they weren't given. Reading the web comes with its own check that it can't reach this computer or the local network.
+- **What the AI was given is checked after each answer.** If a new version of either program adds a tool, the answer isn't used and that computer needs attention.
+- **Only a plan sign-in is used.** If Claude or Codex is signed in with a key that is charged per use, the helper doesn't use it. Keys set in the user's window aren't passed on either.
+- **Codex isn't used while the user has a personal `AGENTS.md`.** Codex adds that file to everything and has no option against it, so one client's notes could reach another client's team.
+- **A provider that is busy for a moment** is treated like a limit that ends in 5 minutes, so it doesn't use up the three failures.
+- **What each question used** is noted on the computer, in `ai-use.log`, as numbers only.
 - **A failed job is kept for another computer** as long as that one is busy, and for 2 minutes if it's idle. After that the first computer may try again.
 
 ## Open
 
-- A job's folder is empty, but it isn't a locked room: a program could look outside it. The practice AIs don't. Before a real AI runs, its own program must be set to read only that folder and use no command line, and that must be tested on Claude and on Codex.
+- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. The check with the real AIs comes first in the real run.
+- Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
 - For M2: the home leaves the maker's name and AI out of a checker's job, but the work's own text could still give them away, such as "I checked this on Claude". Decide whether code looks for that before the checker gets it.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The helper keeps its key in a file only the user's account can read. Use the system's own key storage when the installer comes (M5).
 - One AI and one job at a time per helper. More comes in M2.
 - A stopped helper keeps its job for up to 5 minutes. It could hand the job back when stopped on purpose.
 
-## To check in M1
+## Measured on Cloudflare
 
-- Computing time per request on Cloudflare, at the front door and in the storage.
-- Rows written and awake time for a real run, against the estimates.
+On December 24, 2026, on a temporary copy under its own name on the free plan. It was deleted the same day.
+
+Computing time, against a limit of 10 ms per request:
+
+| | Slowest | Usual |
+|---|---|---|
+| Front door | 3 ms | 0 to 1 ms |
+| Storage | 5 ms | 0 to 1 ms |
+
+The slowest were the two biggest requests: the work page with 100 results, and the lead collecting the same 100, each about 410,000 characters. They were sent about once a second, and the log held 67 of the 69 requests. In the faster runs before that, Cloudflare's live log left out many requests, so for the smaller ones the slowest is the slowest one seen.
+
+Rows, against 100,000 written and 5 million read a day:
+
+| Run | Written | Read |
+|---|---|---|
+| 10 results on one computer | 67 | 951 to 1,480 |
+| 10 results, the first laptop killed after 4 | 75 | 3,384 to 6,654 |
+| 5 jobs with 20 results of 4,000 characters each | 385 | 17,861 to 28,436 |
+
+So the limit on written rows allows about 1,300 runs of 10 results a day.
+
+## Still to check in M1
+
+- A real run with Claude on one computer and Codex on another, and first whether either can leave its folder.
+- How long the storage stays awake during a real run, against the free plan's limit. It wasn't measured.
 - Whether private build links work on the free plan.
 - Whether restoring to an earlier point works on the free plan.
-- Whether the AI can be kept out of Connect's data folder, on Claude and on Codex.
-
-These need the owner's Cloudflare account or real AIs, so they are still open. On Cloudflare's own simulator, a whole run of 10 results with a laptop switch wrote about 110 rows, against 100,000 a day on the free plan. Computing time can't be judged on the simulator.

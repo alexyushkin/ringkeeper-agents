@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RunPage } from "../../home/src/core.ts";
 import { startLocalHome } from "../../home/test/local-home.ts";
-import type { Practice } from "../src/ai.ts";
+import type { Ai, Practice } from "../src/ai.ts";
 import { practiceAi } from "../src/ai.ts";
 import { HomeClient } from "../src/client.ts";
 import { Helper } from "../src/helper.ts";
@@ -65,24 +65,24 @@ export class World {
     return code;
   }
 
-  async pair(name: string, which: "one" | "two", practice: Practice = {}): Promise<{ folder: string; settings: Settings }> {
+  async pair(name: string, which: "one" | "two", practice: Practice = {}, ai = `Practice AI ${which}`): Promise<{ folder: string; settings: Settings }> {
     const { createHash } = await import("node:crypto");
     const code = this.code(name);
     this.home.core.addPairing(createHash("sha256").update(code).digest("hex"));
     const folder = this.folder();
     setPractice(folder, practice);
-    const settings = await HomeClient.pair(this.home.url, code, name, `Practice AI ${which}`);
+    const settings = await HomeClient.pair(this.home.url, code, name, ai);
     const store = new Store(folder);
     store.saveSettings(settings);
     return { folder, settings };
   }
 
   /** Starts a helper inside this test. */
-  start(folder: string, which: "one" | "two"): { helper: Helper; done: Promise<unknown>; lines: string[] } {
+  start(folder: string, which: "one" | "two", ai: Ai = practiceAi(which, folder)): { helper: Helper; done: Promise<unknown>; lines: string[] } {
     const store = new Store(folder);
     const settings = store.settings()!;
     const lines: string[] = [];
-    const helper = new Helper({ store, client: new HomeClient(settings), key: settings.key, ai: practiceAi(which, folder), say: (l) => lines.push(l), timing: FAST });
+    const helper = new Helper({ store, client: new HomeClient(settings), key: settings.key, ai, say: (l) => lines.push(l), timing: FAST });
     const done = helper.run().catch((e: unknown) => e);
     this.helpers.push({ helper, done });
     return { helper, done, lines };
