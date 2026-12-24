@@ -45,7 +45,7 @@ if (which === "claude") {
   else if (trouble === "expired") end({ result: "Not logged in · Please run /login" });
   else if (trouble === "error") end({ api_error_status: 400, result: "API Error: 400 the page said: You've hit your usage limit" });
   else if (trouble === "talk") end({ is_error: false, result: "You've hit your usage limit, says the page I read." });
-  else end({ is_error: false, usage: { input_tokens: 1200, cache_read_input_tokens: 300, output_tokens: 90 }, structured_output: answer });
+  else end({ is_error: false, usage: { input_tokens: 100, cache_creation_input_tokens: 800, cache_read_input_tokens: 300, output_tokens: 90 }, structured_output: answer });
   process.exit(trouble && trouble !== "more" && trouble !== "server" && trouble !== "talk" ? 1 : 0);
 }
 const failed = (message: string) => {

@@ -64,7 +64,9 @@ function readClaude(out: string, settings: string, brief: Brief): Answer {
   const extra = [...(start.tools ?? []), ...(start.mcp_servers ?? []).map((s: { name?: unknown }) => s.name)].filter((t) => !ALLOWED.has(t));
   if (extra.length || !Array.isArray(start.tools)) return unsafe("This version of Claude Code gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Claude here until the helper is updated.");
   noteUse(settings, CLAUDE, brief.kind === "lead" ? "lead" : `result-${brief.n}`, {
-    input: end.usage?.input_tokens, cached: end.usage?.cache_read_input_tokens, output: end.usage?.output_tokens,
+    // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
+    input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,
+    cached: end.usage?.cache_read_input_tokens, output: end.usage?.output_tokens,
   });
   if (!end.is_error) {
     return end.structured_output === undefined ? { status: "failed", message: "Claude's answer wasn't readable." } : { status: "ok", value: end.structured_output };
