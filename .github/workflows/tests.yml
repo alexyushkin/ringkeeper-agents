@@ -38,3 +38,32 @@ jobs:
         run: npm run check
       - name: Tests
         run: npm test
+
+  helper:
+    name: Helper, and both together (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            home/package-lock.json
+            helper/package-lock.json
+      # The last test runs the home on Cloudflare's own simulator, which comes with the home's tools.
+      - run: npm ci
+        working-directory: home
+      - run: npm ci
+      - name: Type check
+        run: npm run check
+      - name: Tests
+        run: npm test

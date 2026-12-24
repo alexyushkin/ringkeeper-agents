@@ -1,0 +1,20 @@
+{
+  "name": "ringkeeper-agents-helper",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Ringkeeper Agents: the helper. It asks your home for work, runs the AI on this computer and sends back results.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "helper": "node src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test --test-concurrency=4 \"test/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
+  }
+}

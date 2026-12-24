@@ -1,0 +1,103 @@
+// One shape for every AI. The rest of the helper doesn't know which one it is using.
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Job } from "../../home/src/shared/types.ts";
+import { runProgram } from "./program.ts";
+
+/** What an AI is told for one step. No key, no address, no job number: nothing it could use to act by itself. */
+export interface Brief {
+  kind: "lead" | "member";
+  /** For a member: which result to do now. */
+  n: number;
+  goal: string;
+  member: Job["member"];
+  title: string;
+  instructions: string;
+  items: number;
+  done: { n: number; title: string; text: string }[];
+  decisions: string[];
+  questions: string[];
+  members: Job["members"];
+  jobsLeft: number;
+  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[] }[] }[];
+}
+
+export type Answer =
+  | { status: "ok"; value: unknown }
+  /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does. */
+  | { status: "limit"; until?: number; message: string }
+  | { status: "failed"; message: string };
+
+export interface Ai {
+  name: string;
+  /** `folder` is the job's own folder, the only place the AI works in. */
+  ask(brief: Brief, folder: string, signal: AbortSignal): Promise<Answer>;
+}
+
+export function briefFor(job: Job): Brief {
+  return {
+    kind: job.kind, n: job.left[0] ?? 0, goal: job.goal, member: job.member, title: job.title, instructions: job.instructions, items: job.items,
+    done: job.done.map(({ n, title, text }) => ({ n, title, text })), decisions: job.decisions, questions: job.questions,
+    members: job.members, jobsLeft: job.jobsLeft,
+    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: i.sources.map((s) => s.url) })) })),
+  };
+}
+
+/** How a practice AI should behave: how long it takes, and what goes wrong at which result. */
+export interface Practice {
+  slow?: number;
+  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "hang">;
+}
+
+const PROGRAM = fileURLToPath(new URL("./practice-ai.ts", import.meta.url));
+
+/** Two made-up AIs. They are separate programs that answer in different shapes, as real ones do. They cost nothing and
+ * reach nothing. How they behave is set in the helper's own folder. */
+export function practiceAi(which: "one" | "two", settings: string): Ai {
+  return {
+    name: `Practice AI ${which}`,
+    async ask(brief, folder, signal) {
+      let practice: Practice = {};
+      try {
+        practice = JSON.parse(readFileSync(join(settings, "practice.json"), "utf8")) as Practice;
+      } catch {
+        // None set: everything goes well.
+      }
+      const step = brief.kind === "lead" ? "lead" : String(brief.n);
+      appendFileSync(join(settings, "practice.log"), `${step}\n`);
+      const ran = await runProgram(process.execPath, [PROGRAM, which, String(practice.slow ?? 0), practice.at?.[step] ?? ""], JSON.stringify(brief), folder, signal);
+      if (ran.stopped === "time") return { status: "failed", message: "The AI took too long." };
+      if (ran.code !== 0) return { status: "failed", message: "The AI stopped unexpectedly." };
+      return which === "one" ? readOne(ran.out) : readTwo(ran.out);
+    },
+  };
+}
+
+const UNREADABLE: Answer = { status: "failed", message: "The AI's answer wasn't readable." };
+
+/** One JSON object. */
+function readOne(out: string): Answer {
+  try {
+    const v = JSON.parse(out) as { ended: string; again_at?: number; answer?: unknown };
+    if (v.ended === "ok") return { status: "ok", value: v.answer };
+    if (v.ended === "usage_limit") return { status: "limit", until: v.again_at, message: "The AI reached its usage limit." };
+    return { status: "failed", message: "The AI stopped with an error." };
+  } catch {
+    return UNREADABLE;
+  }
+}
+
+/** One event per line, with the answer as text inside the last one. */
+function readTwo(out: string): Answer {
+  try {
+    const events = out.trim().split("\n").map((l) => JSON.parse(l) as { event: string; text?: string; retry_after_seconds?: number });
+    const last = events.at(-1);
+    if (last?.event === "final") return { status: "ok", value: JSON.parse(last.text ?? "") };
+    if (last?.event === "rate_limited") return { status: "limit", until: Date.now() + (last.retry_after_seconds ?? 0) * 1000, message: "The AI reached its usage limit." };
+    if (last?.event === "error") return { status: "failed", message: "The AI stopped with an error." };
+  } catch {
+    // Answered below.
+  }
+  return UNREADABLE;
+}

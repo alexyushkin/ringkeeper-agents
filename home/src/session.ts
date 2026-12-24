@@ -8,7 +8,7 @@ export const COOKIE = "__Host-agents";
 const DAYS = 30;
 const enc = new TextEncoder();
 
-async function key(password: string): Promise<CryptoKey> {
+async function key(password: string): Promise<Awaited<ReturnType<typeof crypto.subtle.importKey>>> {
   const raw = await crypto.subtle.digest("SHA-256", enc.encode(`ringkeeper-agents-session:${password}`));
   return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
