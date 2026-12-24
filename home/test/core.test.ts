@@ -4,7 +4,7 @@ import { CODE_LASTS, HOLD, MAX_FAILURES, OTHERS_FIRST } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import type { Item, Job, LeadMove } from "../src/shared/types.ts";
 import type { Trouble } from "../src/shared/trouble.ts";
-import { testHome } from "./memory.ts";
+import { backToVersion4, testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 const MINUTE = 60_000;
@@ -603,6 +603,7 @@ test("a home from before these limits is updated, and its work goes on", () => {
   give(a, "ai-one", 3);
   save(a, take(a), "ai-one", 1);
   // Back to how version 1 kept it.
+  backToVersion4(home.sql);
   for (const t of ["skills", "rules"]) home.sql(`DROP TABLE ${t}`);
   home.sql("ALTER TABLE teams DROP COLUMN removed");
   for (const c of ["failed_on", "others_until", "given_back", "gets", "waits_for", "ai"]) home.sql(`ALTER TABLE tasks DROP COLUMN ${c}`);
@@ -615,7 +616,7 @@ test("a home from before these limits is updated, and its work goes on", () => {
   core = home.reopen();
   core.tick();
   const page = core.runPage(run)!;
-  assert.deepEqual([page.status, page.limits], ["working", { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7 }]);
+  assert.deepEqual([page.status, page.limits], ["working", { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7, sendBacks: 2 }]);
   assert.deepEqual(take(a).left, [2, 3]);
 });
 

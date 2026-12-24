@@ -3,12 +3,12 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
-import type { Job } from "../../home/src/shared/types.ts";
+import type { Job, ToCheck } from "../../home/src/shared/types.ts";
 import { NotStarted, runProgram } from "./program.ts";
 
 /** What an AI is told for one step. No key, no address, no job number: nothing it could use to act by itself. */
 export interface Brief {
-  kind: "lead" | "member";
+  kind: Job["kind"];
   /** For a member: which result to do now. */
   n: number;
   goal: string;
@@ -24,8 +24,16 @@ export interface Brief {
   questions: string[];
   members: Job["members"];
   jobsLeft: number;
-  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[] }[] }[];
+  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[] }[]; dropped: string[] }[];
+  /** This step was done before and came back: what it was, and why. */
+  fix: { title: string; text: string; links: string[]; why: string[] } | null;
+  /** For the reviewer. It says nothing about who made them, because the home doesn't send that. */
+  check: ToCheck[];
+  others: string[];
 }
+
+/** The name of a step in lists and files. */
+export const stepName = (b: Pick<Brief, "kind" | "n">) => (b.kind === "lead" ? "lead" : b.kind === "review" ? "check" : String(b.n));
 
 export type Answer =
   | { status: "ok"; value: unknown }
@@ -44,20 +52,24 @@ export interface Ai {
 }
 
 export function briefFor(job: Job): Brief {
+  const n = job.left[0] ?? 0;
+  const links = (i: { sources: { url: string }[] }) => i.sources.map((s) => s.url);
+  const fix = job.fix?.find((f) => job.kind === "lead" || f.n === n);
   return {
-    kind: job.kind, n: job.left[0] ?? 0, goal: job.goal, member: job.member,
+    kind: job.kind, n, goal: job.goal, member: job.member,
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text }) => ({ n, title, text })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
-    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: i.sources.map((s) => s.url) })) })),
+    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i) })), dropped: r.dropped ?? [] })),
+    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why } : null, check: job.check ?? [], others: job.others ?? [],
   };
 }
 
 /** How a practice AI should behave: how long it takes, and what goes wrong at which result. */
 export interface Practice {
   slow?: number;
-  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "hang" | Trouble>;
+  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "tells" | "hang" | Trouble>;
 }
 
 const PROGRAM = fileURLToPath(new URL("./practice-ai.ts", import.meta.url));
@@ -74,7 +86,7 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
       } catch {
         // None set: everything goes well.
       }
-      const step = brief.kind === "lead" ? "lead" : String(brief.n);
+      const step = stepName(brief);
       appendFileSync(join(settings, "practice.log"), `${step}\n`);
       const program = practice.at?.[step] === "missing" ? join(settings, "not-here") : process.execPath;
       const ran = await runProgram(program, [PROGRAM, which, String(practice.slow ?? 0), practice.at?.[step] ?? ""], JSON.stringify(brief), folder, signal);

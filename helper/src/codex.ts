@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
@@ -90,7 +91,7 @@ function readCodex(out: string, settings: string, brief: Brief): Answer {
   if (!events.some((e) => e.type === "turn.started")) return unsafe("Codex didn't start the way the helper needs. Update it with: codex update.");
   if (events.some((e) => e.item && !ALLOWED.has(e.item.type))) return unsafe("This version of Codex gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Codex here until the helper is updated.");
   const end = events.findLast((e) => e.type === "turn.completed" || e.type === "turn.failed");
-  noteUse(settings, CODEX, brief.kind === "lead" ? "lead" : `result-${brief.n}`, {
+  noteUse(settings, CODEX, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     input: end?.usage?.input_tokens, cached: end?.usage?.cached_input_tokens, output: end?.usage?.output_tokens,
   });
   if (end?.type === "turn.completed") {

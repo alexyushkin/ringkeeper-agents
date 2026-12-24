@@ -2,7 +2,7 @@
 // It can be at several jobs at the same time, all of one team, each in its own folder with its own AI program.
 // Everything is written to this computer first and kept until the home confirms it, so a crash or a lost connection
 // costs at most the one result being worked on.
-import { Problem, readItem, readMove } from "../../home/src/shared/check.ts";
+import { Problem, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import type { GiveBack, Job } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
@@ -139,7 +139,7 @@ export class Helper {
     this.state.jobs.push(job);
     this.keep();
     const saved = job.done.length;
-    this.parts.say(`Working on "${job.title}"${this.parts.ais.length > 1 ? ` with ${this.aiName(job)}` : ""}${saved ? `, carrying on after ${saved} finished` : ""}.`);
+    this.parts.say(`${job.kind === "review" ? "Checking" : "Working on"} "${job.title}"${this.parts.ais.length > 1 ? ` with ${this.aiName(job)}` : ""}${saved ? `, carrying on after ${saved} finished` : ""}.`);
     // Everything was already saved by the last helper: only the finish is missing.
     if (!job.left.length) this.queue({ to: "finish", body: this.stamp(job) });
   }
@@ -155,7 +155,7 @@ export class Helper {
     this.working.set(job, { stop, done });
   }
 
-  /** One result, or the lead's one turn. */
+  /** One result, the lead's one turn, or one check. */
   private async step(job: Job, stopped: AbortSignal): Promise<void> {
     const ai = this.parts.ais.find((a) => a.name === this.aiName(job));
     if (!ai) {
@@ -174,6 +174,11 @@ export class Helper {
           const move = readMove(value);
           job.left = [];
           return this.queue({ to: "finish", body: { ...this.stamp(job), move } });
+        }
+        if (job.kind === "review") {
+          const verdicts = readVerdicts((value as { verdicts?: unknown } | null)?.verdicts, (job.check ?? []).map((c) => c.n));
+          job.left = [];
+          return this.queue({ to: "finish", body: { ...this.stamp(job), verdicts } });
         }
         const n = job.left[0];
         const item = readItem(value);

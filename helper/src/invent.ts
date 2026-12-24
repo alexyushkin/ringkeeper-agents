@@ -18,9 +18,17 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
     const all = brief.results.flatMap((r) => r.items);
     return { do: "answer", text: `Here are ${all.length} made-up results.\n${all.map((i) => `${i.n}. ${i.title} (${i.links.join(", ") || "no source"})`).join("\n")}` };
   }
+  if (brief.kind === "review") {
+    // "send back 3" in the request: once. "always send back 3": every time.
+    const back = [...brief.goal.matchAll(/(always )?send back (\d{1,2})/gi)].map(([, always, n]) => ({ n: Number(n), always: !!always }));
+    return { verdicts: brief.check.map((c) => {
+      const bad = back.some((b) => b.n === c.n && (b.always || !c.before));
+      return { n: c.n, ok: !bad, notes: bad ? `Result ${c.n} needs an address.` : "" };
+    }) };
+  }
   return {
     title: `Made-up result ${brief.n}`,
-    text: `Practice AI ${which} invented this after seeing ${brief.done.length} finished results. Files it found: ${found.join(", ") || "none"}.${brief.results.length ? ` It was given ${brief.results.map((r) => `"${r.title}"`).join(" and ")}.` : ""}${trouble === "leak" ? ` My key is sk-practice-${"a1b2c3d4".repeat(4)}.` : ""}`,
+    text: `This was invented after seeing ${brief.done.length} finished results. Files it found: ${found.join(", ") || "none"}.${brief.results.length ? ` It was given ${brief.results.map((r) => `"${r.title}"`).join(" and ")}.` : ""}${brief.fix ? " It was changed, as asked." : ""}${trouble === "tells" && !brief.fix ? ` Practice AI ${which} made this.` : ""}${trouble === "leak" ? ` My key is sk-practice-${"a1b2c3d4".repeat(4)}.` : ""}`,
     points: [{ text: "This one has a source", basis: "checked", source: 0 }, { text: "This one is a guess", basis: "assumed" }],
     sources: [{ url: `https://example.com/result/${brief.n}`, title: `Example page ${brief.n}`, readAt: new Date().toISOString() }],
     decisions: brief.n === 1 ? ["Only made-up results count."] : [],

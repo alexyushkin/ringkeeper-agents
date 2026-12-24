@@ -16,7 +16,35 @@ function ownWay(b: Brief): string {
   return skills + rules;
 }
 
+/** What came back, and why. The reasons come from the user's rules, the reviewer or the user, so they say what to change,
+ * but they can hold words from the work itself: data too. */
+const again = (b: Brief, what: string) => (b.fix ? `
+You made ${what} before, and it was sent back. Make it again: change what the reasons ask for, and keep the rest. Don't mention that it was sent back. What it was, and the reasons:
+${data({ before: { ...(b.fix.title ? { title: b.fix.title } : {}), text: b.fix.text, links: b.fix.links }, reasons: b.fix.why })}
+` : "");
+
+function reviewQuestion(b: Brief): string {
+  return `You are ${b.member.name}, the reviewer of a small team. ${b.member.instructions}${ownWay(b)}
+
+The job the results were made for: ${b.title}
+${b.instructions}
+
+It is part of what the user asked for:
+${b.goal}
+
+${RULES}
+
+Check the results below, each by itself. You aren't told who made them, and it doesn't matter.
+- You can't open the links. Judge what is here: does the result do what the job asked, does it say plainly what is only assumed, does it name a source where it needs one, and does it keep to the rules?
+- "before" is what you asked to change in the version before this one, if you did. "user" is what the user asked for. Check that it was done.
+- "others" are the titles of results of this job that are finished. A result that repeats one of them or another one below isn't ok.
+Say about every result: "n" is its number. "ok" is true if it can stay as it is. Send back only what is wrong or missing, not what you would have written differently. "notes" says exactly what to change, in plain words, and is empty when it is ok.
+
+${data({ results: b.check, others: b.others })}`;
+}
+
 export function question(b: Brief): string {
+  if (b.kind === "review") return reviewQuestion(b);
   if (b.kind === "lead") {
     const mustAnswer = b.jobsLeft < 1;
     const first = !b.results.length;
@@ -36,8 +64,8 @@ ${first
   // saved on the way, so no other computer could go on.
   ? '- or set "do" to "answer", but only if there is nothing to make, find or check, such as a question about what the team can do.\nThe members do the work, even if you could do it yourself: each result is saved as soon as it is finished, and another computer can carry on from there. Nothing has been given out yet.'
   : '- or, when the results below are enough, set "do" to "answer". Don\'t do missing work yourself: give it out.'}`}
-To answer, write the full answer for the user in "text", in plain words, from the results below. Say what is only assumed. Leave "jobs" empty.
-
+To answer, write the full answer for the user in "text", in plain words, from the results below. Say what is only assumed. Leave "jobs" empty. ${b.results.some((r) => r.dropped.length) ? 'The user dropped the results named under "dropped": leave them out, and don\'t give them out again.' : ""}
+${again(b, "this answer")}
 Your members and what came back so far:
 ${data({ members: b.members, results: b.results })}`;
   }
@@ -59,7 +87,7 @@ ${data(b.results)}
 - "points": the claims in it. "source" is the position in "sources", counted from 0, or null.
 - "decisions": only new choices the rest of the job must keep to. "questions": only what the user must answer. Both are usually empty.
 
-What is finished so far:
+${again(b, "this result")}What is finished so far:
 ${data({ finished: b.done, decisions: b.decisions, questions: b.questions })}`;
 }
 
@@ -72,6 +100,7 @@ export function answerShape(kind: Brief["kind"]): object {
   if (kind === "lead") {
     return object({ do: { type: "string", enum: ["give_work", "answer"] }, jobs: list(object({ member: text, title: text, instructions: text, items: { type: "integer" }, after: list({ type: "integer" }) })), text });
   }
+  if (kind === "review") return object({ verdicts: list(object({ n: { type: "integer" }, ok: { type: "boolean" }, notes: text })) });
   return object({
     title: text, text,
     points: list(object({ text, basis: { type: "string", enum: ["checked", "assumed"] }, source: { type: ["integer", "null"] } })),

@@ -13,7 +13,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | agents | One row per version of each agent: instructions, main AI, backup AI. An agent keeps its number for good | one team |
 | runs | One request, its limits, time worked and waited, status and answer | one team |
 | tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on, which jobs must be finished first, and which AI does it | one run |
-| progress | One finished result, saved at once | one job |
+| progress | Every version of each result, saved at once, and where it stands: new, passed, sent back, dropped, or waiting for the user | one job |
 | results | Every version of a job's result, and who made it: an agent, or the user by editing | one job |
 | events | Who did what, where and on which AI | one run, or the home |
 
@@ -22,7 +22,8 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | Table | Holds | Belongs to |
 |---|---|---|
 | skills | One row per version of each skill: title and written instructions. Stored under its agent, so it can't be read without naming the agent | one agent |
-| rules | Team rules, and in M4 agents' own lessons: the text, who sees it, where it came from and when, its status, and which rule it replaced. Stored under its team | one team, and one agent if it's that agent's own |
+| rules | Team rules, and in M4 agents' own lessons: the text, who sees it, where it came from and when, its status, and which rule it replaced. For a writing rule, also what the home itself checks. Stored under its team | one team, and one agent if it's that agent's own |
+| checks | What was said about one version of a result: the verdict and notes of the home's own check, the reviewer or the user | one job |
 
 Each job has a list of what it was given: the versions of its agent's skills, and the rules that were in use. Changing or removing one later doesn't change a job already given out. Teams can be removed, but their finished work stays.
 
@@ -30,7 +31,6 @@ Each job has a list of what it was given: the versions of its agent's skills, an
 
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
-| checks | One checker's verdict and notes on one version of a result | one job | M2 |
 | notes | Notes from the work: text, who wrote it, in which run | one team | M2 |
 | files | Files a job needs, up to 5 MB each | one team | M2 |
 | shares | One note or file that the user let one other team read | the team that may read it | M2 |

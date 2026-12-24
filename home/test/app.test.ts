@@ -135,6 +135,23 @@ describe("helpers", () => {
   });
 });
 
+describe("deciding about a result", () => {
+  test("only the signed-in user can, from this page only, never a helper", async () => {
+    const me = await signIn();
+    const h = await addHelper(me);
+    const { id } = (await (await send("POST", "/api/runs", { headers: me, body: { team: 1, request: "Find one", once: "decide-once-1" } })).json()) as { id: number };
+    const at = `/api/runs/${id}/decide`;
+    const body = { job: 1, n: 1, version: 1, do: "accept" };
+    assert.equal((await send("POST", at, { from: null, headers: h.auth, body })).status, 401);
+    assert.equal((await send("GET", `/api/runs/${id}/results/1/1`, { headers: h.auth })).status, 401);
+    assert.equal((await send("POST", at, { headers: me, body, from: "cross-site" })).status, 403);
+    const r = await send("POST", at, { headers: me, body });
+    assert.deepEqual([r.status, /already decided/.test(((await r.json()) as { problem: string }).problem)], [400, true]);
+    assert.equal((await send("GET", `/api/runs/${id}/results/1/1`, { headers: me })).status, 404);
+    assert.equal((await send("GET", at, { headers: me })).status, 404);
+  });
+});
+
 describe("setting up teams", () => {
   test("the signed-in user can, from this page only, and a problem comes back in plain words", async () => {
     const me = await signIn();

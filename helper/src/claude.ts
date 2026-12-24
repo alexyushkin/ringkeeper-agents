@@ -1,5 +1,6 @@
 // Claude, through the official Claude Code program and the sign-in the user made in it. The helper never sees that sign-in.
 // Options checked on December 24, 2026 against https://code.claude.com/docs/en/cli-reference and version 2.1.325.
+import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
@@ -63,7 +64,7 @@ function readClaude(out: string, settings: string, brief: Brief): Answer {
   // Checked every time, not only trusted: a new version could add something.
   const extra = [...(start.tools ?? []), ...(start.mcp_servers ?? []).map((s: { name?: unknown }) => s.name)].filter((t) => !ALLOWED.has(t));
   if (extra.length || !Array.isArray(start.tools)) return unsafe("This version of Claude Code gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Claude here until the helper is updated.");
-  noteUse(settings, CLAUDE, brief.kind === "lead" ? "lead" : `result-${brief.n}`, {
+  noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
     input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,
     cached: end.usage?.cache_read_input_tokens, output: end.usage?.output_tokens,
