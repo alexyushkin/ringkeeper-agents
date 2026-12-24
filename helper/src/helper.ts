@@ -151,6 +151,7 @@ export class Helper {
     }
     if (a.status === "trouble") {
       const message = `${troubleText(a.what, this.parts.ai.name, "this computer")}, then start the helper again or press Try again in your home.`;
+      if (a.detail) this.parts.say(a.detail);
       this.parts.say(message);
       return this.giveBack(job, { why: "trouble", what: a.what, message });
     }

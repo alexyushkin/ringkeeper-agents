@@ -11,7 +11,9 @@ export interface Ran {
 }
 
 /** The only settings of this computer an AI's program gets. Anything else, such as a key, stays out. */
-const PASSED = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "USER", "USERNAME"];
+const PASSED = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "TZ", "USER", "USERNAME",
+  // Where the official programs keep their own data, if the user moved it.
+  "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 
 export function cleanEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && PASSED.includes(k.toUpperCase()))) as Record<string, string>;
@@ -34,13 +36,13 @@ export function stopTree(pid: number): void {
   }
 }
 
-export function runProgram(command: string, args: string[], input: string, folder: string, signal: AbortSignal, minutes = 20, most = 5_000_000): Promise<Ran> {
+export function runProgram(command: string, args: string[], input: string, folder: string, signal: AbortSignal, { more = {}, minutes = 20, most = 5_000_000 }: { more?: Record<string, string>; minutes?: number; most?: number } = {}): Promise<Ran> {
   return new Promise((done, failed) => {
     let out = "";
     let stopped: Ran["stopped"] = "";
     if (signal.aborted) return done({ code: null, out, stopped: "asked" });
     const child = spawn(process.execPath, [GUARD, command, ...args], {
-      cwd: folder, env: cleanEnvironment(process.env), windowsHide: true, stdio: ["pipe", "pipe", "ignore", "ipc"],
+      cwd: folder, env: { ...cleanEnvironment(process.env), ...more }, windowsHide: true, stdio: ["pipe", "pipe", "ignore", "ipc"],
       // Its own group, so everything it started can be stopped with it.
       detached: process.platform !== "win32",
     });

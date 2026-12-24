@@ -1,0 +1,106 @@
+// Codex, through OpenAI's official program and the sign-in the user made in it. The helper never sees that sign-in.
+// Options checked on December 24, 2026 against https://learn.chatgpt.com/docs/config-file/config-reference and version 0.174.0.
+import { readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { Ai, Answer, Brief } from "./ai.ts";
+import { findProgram } from "./find.ts";
+import { runProgram } from "./program.ts";
+import { answerShape, question } from "./question.ts";
+import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
+import type { RealAiParts } from "./real-ai.ts";
+
+export const CODEX = "Codex";
+
+/** Everything Codex could do besides changing files. The first four are the command line and the code runner.
+ * The real model changes files only through the code runner, so in practice Codex just answers. */
+const OFF = [
+  "shell_tool", "unified_exec", "shell_snapshot", "code_mode_host", "apps", "browser_use", "browser_use_external", "browser_use_full_cdp_access",
+  "computer_use", "in_app_browser", "goals", "hooks", "image_generation", "memories", "multi_agent", "plugins", "remote_plugin",
+  "skill_mcp_dependency_install", "sleep_tool", "tool_suggest", "view_image", "workspace_dependencies",
+];
+
+const SETTINGS: Record<string, string> = {
+  // Nothing on this computer can be read or written, except the job's folder and what the system needs to start a program.
+  default_permissions: '"job"',
+  "permissions.job.filesystem": '{ ":root" = "deny", ":minimal" = "read", ":workspace_roots" = { "." = "write" } }',
+  // On Windows only this kind can block reading without an administrator. Where it is missing, Codex refuses all files.
+  "windows.sandbox": '"mxc"',
+  approval_policy: '"never"',
+  web_search: '"disabled"',
+  // Not even instructions the AI left in the job's folder in an earlier step.
+  project_doc_max_bytes: "0",
+  "skills.include_instructions": "false",
+  "skills.bundled.enabled": "false",
+  "agents.enabled": "false",
+};
+
+export const codexArgs = (shapeFile: string, folder: string): string[] => [
+  "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--skip-git-repo-check", "--json",
+  "--output-schema", shapeFile, "-C", folder,
+  ...OFF.flatMap((f) => ["--disable", f]),
+  ...Object.entries(SETTINGS).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
+];
+
+export const findCodex = () => findProgram("codex", "@openai/codex/bin/codex.js");
+
+/** Codex adds these to everything it does, and has no option against it. */
+function personalInstructions(): string | null {
+  const folder = process.env.CODEX_HOME || join(homedir(), ".codex");
+  for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
+    try {
+      if (readFileSync(join(folder, name), "utf8").trim()) return join(folder, name);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return join(folder, name);
+    }
+  }
+  return null;
+}
+
+export function codexAi({ settings, program }: RealAiParts): Ai {
+  const ready = async () => {
+    const { ok, out, err } = await lookAtSignIn(program, ["login", "status"], {});
+    if (!ok) return SIGNED_OUT;
+    if (!/Logged in using ChatGPT/i.test(`${out}\n${err}`)) return unsafe("Codex isn't signed in with a ChatGPT plan here, so it could be charged per use. Run codex logout, then codex login, and choose Sign in with ChatGPT.");
+    const file = personalInstructions();
+    return file ? unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`) : null;
+  };
+  return {
+    name: CODEX, ready,
+    async ask(brief, folder, signal) {
+      const wrong = await ready();
+      if (wrong) return wrong;
+      const shapeFile = join(settings, "codex-answer.json");
+      writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind)));
+      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder), "-"], question(brief), folder, signal);
+      if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
+      return readCodex(ran.out, settings, brief);
+    },
+  };
+}
+
+/** What a step may hold. Anything else means Codex could do more than it should. */
+const ALLOWED = new Set(["agent_message", "reasoning", "file_change", "todo_list", "error"]);
+
+function readCodex(out: string, settings: string, brief: Brief): Answer {
+  const events = readLines(out);
+  if (!events.some((e) => e.type === "turn.started")) return unsafe("Codex didn't start the way the helper needs. Update it with: codex update.");
+  if (events.some((e) => e.item && !ALLOWED.has(e.item.type))) return unsafe("This version of Codex gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Codex here until the helper is updated.");
+  const end = events.findLast((e) => e.type === "turn.completed" || e.type === "turn.failed");
+  noteUse(settings, CODEX, brief.kind === "lead" ? "lead" : `result-${brief.n}`, {
+    input: end?.usage?.input_tokens, cached: end?.usage?.cached_input_tokens, output: end?.usage?.output_tokens,
+  });
+  if (end?.type === "turn.completed") {
+    try {
+      return { status: "ok", value: JSON.parse(events.findLast((e) => e.type === "item.completed" && e.item?.type === "agent_message")?.item.text) };
+    } catch {
+      return { status: "failed", message: "Codex's answer wasn't readable." };
+    }
+  }
+  // Only the program's own report counts, never words in what the AI wrote.
+  const said = String(end?.error?.message ?? "");
+  if (/^(You['’]ve hit your usage limit|Quota exceeded)/.test(said)) return atLimit(CODEX, resetTime(said));
+  if (/\b401 Unauthorized\b|^Your (access token|session)|log ?in again|sign in again/i.test(said)) return SIGNED_OUT;
+  if (/last status: (429|503)\b|high demand|at capacity/.test(said)) return busy(CODEX);
+  return { status: "failed", message: "Codex stopped with an error." };
+}
