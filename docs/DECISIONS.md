@@ -84,9 +84,21 @@ Rows, against 100,000 written and 5 million read a day:
 
 So the limit on written rows allows about 1,300 runs of 10 results a day.
 
+## The real run
+
+On December 24, 2026, with real Claude and real Codex on their own plans. Both helpers and the home ran on one Windows computer, and the work was made up.
+
+- Claude led the team and made results 1 to 4. Its helper was then killed while Claude worked on the 5th, and Claude stopped with it.
+- The home waited its 5 minutes. Codex then carried on from the 5th, made 5 to 10 and wrote the lead's answer. Its first result came 5 minutes and 21 seconds after the first helper was killed.
+- All 10 were saved once, each by the computer that made it. No supplier or product came twice, and Codex kept the price format Claude had chosen.
+- Claude answered 5 questions, with about 31,000 tokens in and 2,200 out. The question that was cut off isn't in that, because its use is unknown. Codex answered 7, with about 55,000 in and 1,000 out.
+
+This was the third try. The first two finished on Claude alone, before the lead was told to split the work. One good run doesn't show that the lead always will.
+
 ## Still to check in M1
 
-- A real run that moves from Claude on one computer to Codex on another. Two tries on December 24, 2026 finished on Claude alone, because the lead didn't split the work into 10 results. Its instructions have been changed since, but not tried again with a real AI.
+- The same run with the home on Cloudflare and the helpers on two separate computers.
+
 - How long the storage stays awake during a real run, against the free plan's limit. It wasn't measured.
 - Whether private build links work on the free plan.
 - Whether restoring to an earlier point works on the free plan.
