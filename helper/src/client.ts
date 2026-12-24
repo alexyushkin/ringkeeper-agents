@@ -67,7 +67,8 @@ export class HomeClient {
     this.cancel.abort();
   }
 
-  next = () => this.ask<NextAnswer>("next", {}, STATUSES.next);
+  /** `started`: the first time since this helper started, so the home forgets what was wrong with its AI. */
+  next = (started = false) => this.ask<NextAnswer>("next", { started }, STATUSES.next);
   save = (b: SaveItem) => this.ask<SaveAnswer>("save", b, STATUSES.save);
   finish = (b: FinishJob) => this.ask<SaveAnswer>("finish", b, STATUSES.save);
   giveBack = (b: GiveBack) => this.ask<SaveAnswer>("give-back", b, STATUSES.save);

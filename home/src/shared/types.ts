@@ -1,5 +1,7 @@
 // What the home and the helper say to each other. Nothing here belongs to one AI provider.
 
+import type { Trouble } from "./trouble.ts";
+
 /** Where something was read, and when. */
 export interface Source {
   url: string;
@@ -99,7 +101,10 @@ export interface GiveBack {
   job: number;
   handover: number;
   ai: string;
-  why: "limit" | "failed";
+  /** limit: out of capacity. trouble: the AI can't be used on this computer. failed: this job didn't work out. */
+  why: "limit" | "failed" | "trouble";
+  /** For trouble: what is wrong. */
+  what?: Trouble;
   /** When the AI can be tried again, if known. */
   until?: number;
   message: string;
@@ -107,5 +112,8 @@ export interface GiveBack {
 
 export interface Limits {
   jobs: number;
+  /** Minutes in which at least one computer works on the run. Waiting doesn't count. */
   minutes: number;
+  /** Days of waiting in total, for example for a computer that is off. */
+  waitingDays: number;
 }

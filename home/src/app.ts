@@ -7,7 +7,7 @@ import type { FinishJob, GiveBack, SaveItem } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
-  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "ask" | "stop"
+  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
   | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
@@ -126,7 +126,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     return json({ code: `${code.slice(0, 4)}-${code.slice(4)}`, until });
   }
   if (at === "POST /api/sign-out") return new Response("{}", { headers: { ...SAFE, "Content-Type": "application/json", "Set-Cookie": clearCookie() } });
-  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove))?$/.exec(pathname);
+  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove|try-again))?$/.exec(pathname);
   if (one) {
     const id = Number(one[2]);
     if (one[1] === "runs" && !one[3] && request.method === "GET") {
@@ -135,6 +135,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     }
     if (one[1] === "runs" && one[3] === "stop" && request.method === "POST") return json({ stopped: await call("stop", id) });
     if (one[1] === "helpers" && one[3] === "remove" && request.method === "POST") return json({ removed: await call("removeHelper", id) });
+    if (one[1] === "helpers" && one[3] === "try-again" && request.method === "POST") return json({ ready: await call("tryAgain", id) });
   }
   return problem("Not found.", 404);
 }
@@ -156,8 +157,8 @@ async function helperRoute(
   if (helper === null) return json({ problem: "This computer was removed from the home. Add it again to use it.", removed: true }, 401);
   if (at === "GET /helper/live") return home.live(request, `helper:${helper}`);
   // Shapes are checked by the logic itself, so an odd value is refused there in plain words.
-  if (at === "POST /helper/next") return json(await call("next", helper));
   const sent = request.method === "POST" ? await body(request) : {};
+  if (at === "POST /helper/next") return json(await call("next", helper, sent.started === true));
   if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));

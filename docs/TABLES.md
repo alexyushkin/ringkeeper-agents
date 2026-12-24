@@ -7,12 +7,12 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | Table | Holds | Belongs to |
 |---|---|---|
 | settings | Version, sign-in protection | the home |
-| helpers | Each computer, its hashed key or pairing code, its AIs | the home |
+| helpers | Each computer, its hashed key or pairing code, its AIs and what is wrong with them | the home |
 | clients | A client or project. The user's own work is one too | the home |
 | teams | Name and limits. A client can have several teams | one client |
 | agents | One row per version of each agent: instructions, main AI, backup AI. An agent keeps its number for good | one team |
-| runs | One request, its limits, status and answer | one team |
-| tasks | One job: which agent and version, which helper holds it, its hand-over number | one run |
+| runs | One request, its limits, time worked and waited, status and answer | one team |
+| tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on | one run |
 | progress | One finished result, saved at once | one job |
 | results | Every version of a job's result, and who made it: an agent, or the user by editing | one job |
 | events | Who did what, where and on which AI | one run, or the home |

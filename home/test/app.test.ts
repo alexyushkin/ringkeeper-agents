@@ -113,6 +113,14 @@ describe("helpers", () => {
     assert.equal(((await r.json()) as { removed: boolean }).removed, true);
   });
 
+  test("only the signed-in user can say a computer is fixed", async () => {
+    const me = await signIn();
+    const h = await addHelper(me);
+    const at = `/api/helpers/${h.id}/try-again`;
+    assert.equal((await send("POST", at, { from: null, headers: h.auth, body: {} })).status, 401);
+    assert.deepEqual(await (await send("POST", at, { headers: me, body: {} })).json(), { ready: true });
+  });
+
   test("broken or huge requests get a plain answer and change nothing", async () => {
     const h = await addHelper(await signIn());
     for (const body of ["not json", "[]", "null"]) assert.equal((await send("POST", "/helper/save", { from: null, headers: h.auth, body })).status, 400);
