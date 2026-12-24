@@ -1,0 +1,90 @@
+// Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
+// extra fields are dropped, so nothing an AI adds can be stored or acted on.
+import type { GivenJob, Item, LeadMove, Point, Source } from "./types.ts";
+
+export const MAX_ITEMS = 50;
+const MAX_TEXT = 20_000;
+const MAX_LIST = 50;
+
+export class Problem extends Error {}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+function text(v: unknown, what: string, max = MAX_TEXT, empty = false): string {
+  if (typeof v !== "string" || (!empty && !v.trim())) throw new Problem(`${what} is missing.`);
+  if (v.length > max) throw new Problem(`${what} is too long (${v.length} characters, at most ${max}).`);
+  return v.trim();
+}
+
+function list(v: unknown, what: string): unknown[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new Problem(`${what} should be a list.`);
+  if (v.length > MAX_LIST) throw new Problem(`${what} has too many entries (at most ${MAX_LIST}).`);
+  return v;
+}
+
+export function whole(v: unknown, what: string, min: number, max: number): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
+    throw new Problem(`${what} should be a whole number from ${min} to ${max}.`);
+  }
+  return v;
+}
+
+function readSource(v: unknown): Source {
+  if (!isObject(v)) throw new Problem("A source isn't readable.");
+  const url = text(v.url, "A source's link", 2_000);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Problem("A source's link isn't a web address.");
+  }
+  // Only web links: the page shows these as links.
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Problem("A source's link isn't a web address.");
+  const at = new Date(text(v.readAt, "When a source was read", 40));
+  if (Number.isNaN(at.getTime())) throw new Problem("When a source was read isn't a date.");
+  return { url: parsed.href, title: text(v.title, "A source's title", 500), readAt: at.toISOString() };
+}
+
+function readPoint(v: unknown, sources: number): Point {
+  if (!isObject(v)) throw new Problem("A point isn't readable.");
+  // Anything not clearly checked counts as assumed.
+  const out: Point = { text: text(v.text, "A point", 2_000), basis: v.basis === "checked" ? "checked" : "assumed" };
+  if (typeof v.source === "number" && Number.isInteger(v.source) && v.source >= 0 && v.source < sources) out.source = v.source;
+  if (out.basis === "checked" && out.source === undefined) out.basis = "assumed";
+  return out;
+}
+
+export function readItem(v: unknown): Item {
+  if (!isObject(v)) throw new Problem("The result isn't readable.");
+  const sources = list(v.sources, "Sources").map(readSource);
+  return {
+    title: text(v.title, "The result's title", 500),
+    text: text(v.text, "The result's text"),
+    points: list(v.points, "Points").map((p) => readPoint(p, sources.length)),
+    sources,
+    decisions: list(v.decisions, "Decisions").map((d) => text(d, "A decision", 2_000)),
+    questions: list(v.questions, "Questions").map((q) => text(q, "A question", 2_000)),
+  };
+}
+
+function readGiven(v: unknown): GivenJob {
+  if (!isObject(v)) throw new Problem("A job isn't readable.");
+  return {
+    member: text(v.member, "Who the job is for", 200),
+    title: text(v.title, "The job's title", 500),
+    instructions: text(v.instructions, "What to do in the job"),
+    items: whole(v.items, "How many results the job needs", 1, MAX_ITEMS),
+  };
+}
+
+export function readMove(v: unknown): LeadMove {
+  if (!isObject(v)) throw new Problem("The lead's answer isn't readable.");
+  if (v.do === "answer") return { do: "answer", text: text(v.text, "The lead's answer") };
+  if (v.do === "give_work") {
+    const jobs = list(v.jobs, "The lead's jobs").map(readGiven);
+    if (!jobs.length) throw new Problem("The lead gave out no jobs.");
+    return { do: "give_work", jobs };
+  }
+  throw new Problem("The lead neither gave out work nor answered.");
+}
