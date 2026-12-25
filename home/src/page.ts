@@ -1,6 +1,7 @@
 // The home's page. Everything shown comes in as text and is set as text, never as HTML, so nothing an AI or a web page
 // wrote can run here or draw a button.
 
+import { ON_PHONE, PHONE_FOR_AI } from "./shared/on-phone.ts";
 import { AI_GUIDE, textForAi } from "./shared/with-ai.ts";
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -79,6 +80,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
 .answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
+ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
 .item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
 `;
@@ -278,6 +280,20 @@ function withAiPage(o) {
     el("p", {}, el("strong", {}, "Never give it a password, a key, a code or a private link."), " It tells you where to copy each one and where to paste it."),
     el("p", { class: "soft" }, "If it can use your browser, it can also press buttons in your home. Whether a change is approved stays your decision."),
     el("p", {}, el("a", { href: "${AI_GUIDE}", target: "_blank", rel: "noreferrer" }, "Read the guide it gets"))));
+}
+
+/** The home on a phone, with alerts. The app and the guides say the same. */
+const ON_PHONE = ${JSON.stringify(ON_PHONE)}, PHONE_FOR_AI = ${JSON.stringify(textForAi(PHONE_FOR_AI))};
+function phonePage() {
+  main.className = "form";
+  const address = el("pre", {}, location.origin), text = el("pre", {}, PHONE_FOR_AI);
+  const steps = (title, all) => [el("h2", {}, title), el("ol", {}, all.map((s) => el("li", {}, s)))];
+  main.replaceChildren(el("section", {}, el("h1", {}, "Your home on your phone"),
+    el("p", {}, "Give out work, answer your teams and get alerts on your phone. A computer still does the work."),
+    el("p", { class: "soft" }, "Your home's address"), address, copyButton("Copy the address", location.origin, address),
+    steps("On an iPhone", ON_PHONE.iphone), steps("On an Android phone", ON_PHONE.android), steps("Then turn on alerts", ON_PHONE.alerts)),
+  el("section", {}, el("h2", {}, "Or let your AI app lead you"), el("p", {}, "Copy this text and paste it into Claude, ChatGPT, Grok or another AI app. Never give it a password, a key or a code."),
+    text, el("div", { class: "buttons" }, copyButton("Copy the text", PHONE_FOR_AI, text, "main"), button("#/", "Back"))));
 }
 
 /** The home's own work: only with a key the user added, and only while no computer could do it. */
@@ -647,7 +663,7 @@ async function alertsOff(id) {
 }
 function alertsBox(o) {
   const mine = o.phones.find((p) => p.id === kept()), works = alertsHere === "on" && mine && !mine.problem;
-  const how = { screen: "On an iPhone or iPad, put this page on your Home Screen first: tap Share, then Add to Home Screen. Open it from there and turn alerts on.",
+  const how = { screen: "On an iPhone or iPad, put this page on your Home Screen first. Open it from there and turn alerts on.",
     no: "This browser can't show alerts. Open this page on your phone in Chrome, Edge, Firefox or Safari.", blocked: "This browser blocks alerts from this page. Allow notifications for it in the browser's settings, then reload the page." }[alertsHere];
   return el("section", {}, el("h2", {}, "Alerts"),
     el("p", { class: "soft" }, "A device with alerts tells you when a team needs you, and when work has waited 15 minutes for a computer. An alert shows only the team's name and what it needs."),
@@ -656,7 +672,8 @@ function alertsBox(o) {
       p.problem ? el("p", {}, p.problem) : null,
       el("div", { class: "buttons" }, p.problem ? null : el("button", { onclick: act(() => api("alerts/" + p.id + "/test", {})) }, "Send a test"),
         el("button", { class: "quiet", onclick: act(() => alertsOff(p.id)) }, p.problem ? "Remove" : "Turn off"))))) : null,
-    works ? null : how ? el("p", {}, how) : alertsHere ? el("button", { onclick: act(alertsOn) }, "Turn on alerts on this device") : null);
+    works ? null : how ? el("p", {}, how) : alertsHere ? el("button", { onclick: act(alertsOn) }, "Turn on alerts on this device") : null,
+    el("p", {}, el("a", { href: "#/phone" }, "Set up your phone, step by step")));
 }
 
 function form(title, back, saveText, fields, save, more) {
@@ -1145,6 +1162,7 @@ function pageFor(hash) {
   } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
+  if (hash === "#/phone") return { form: true, load: async () => null, draw: phonePage };
   if (hash === "#/with-ai") return { form: true, load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: withAiPage };
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
   return { load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: homeView };

@@ -2,7 +2,7 @@
 
 About 15 minutes. You need no terminal and nothing you have to pay for, except an AI: your own Claude or ChatGPT plan, an OpenRouter key, or a model on your computer.
 
-> **New.** Steps 1 to 3 worked on a real Cloudflare account, with a Windows computer and Claude. The rest hasn't been tried there yet.
+> **New.** Steps 1 to 3 worked on a real Cloudflare account, with a Windows computer and Claude. Alerts worked on an iPhone. The rest hasn't been tried there yet.
 
 **Rather be led?** Your AI app, such as Claude, ChatGPT or Grok, can take you through it, and press the buttons if it can use your browser. [Copy the text for it](SETUP-WITH-AI.md).
 
@@ -14,7 +14,7 @@ Your home is a web page of your own that is always online. It runs in your free 
 2. Press this button: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/alexyushkin/ringkeeper-agents/tree/main/starter)
 3. Choose your GitHub account, or connect it when Cloudflare asks. It puts a small copy into your GitHub account. The copy holds nothing private, but you can tick **Create private Git repository**.
 4. Choose a password of at least 10 characters where it says HOME_PASSWORD. The **Project name** becomes part of your home's address, and the name of the copy on GitHub. If you already have a repo with that name, choose another one. Leave everything else as it is, and press **Deploy**.
-5. After a few minutes Cloudflare shows the address of your home. It ends in workers.dev. Open it, sign in with your password, and bookmark it. On a phone, add it to your Home Screen.
+5. After a few minutes Cloudflare shows the address of your home. It ends in workers.dev. Open it, sign in with your password, and bookmark it. For your phone, see [On your phone](#on-your-phone).
 
 ## 2. A computer that does the work
 
@@ -46,8 +46,31 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 ## 4. If you like
 
 - **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app and say which client is which. Then choose on the team's page what each agent may use. Every change waits for your yes.
-- **Alerts on your phone.** Open your home on the phone and turn them on under **Alerts**. On an iPhone, open it from the Home Screen.
+- **Your home and its alerts on your phone.** The steps are [below](#on-your-phone). Your home and the app show them too.
 - **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
+
+## On your phone
+
+Give out work, answer your teams and get alerts on your phone. A computer still does the work.
+
+**On an iPhone:**
+
+1. Open your home's address in Safari itself. A link tapped in another app often opens inside that app, and there it doesn't work.
+2. In the bar with the address, tap the menu button: a small page or three dots. Then tap Share. On some iPhones Share is right in that bar, a square with an arrow.
+3. Scroll down and tap Add to Home Screen. If it isn't there, tap Edit Actions at the very bottom and add it.
+4. If you see Open as Web App, turn it on. Then tap Add.
+5. Open Ringkeeper Agents from the Home Screen, because alerts only work from there. Sign in with your home's password. It may ask again.
+
+**On an Android phone:**
+
+1. Open your home's address in Chrome and sign in with your home's password.
+2. If you like, tap Add to Home screen in Chrome's menu. Alerts also work without it.
+
+**Then, on either phone:**
+
+1. In your home, scroll down to Alerts and tap Turn on alerts on this device.
+2. When the phone asks, tap Allow.
+3. Tap Send a test next to this phone. The alert says: Alerts work on this device.
 
 ## Updates
 

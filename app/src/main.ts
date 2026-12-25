@@ -7,6 +7,7 @@ import { BrowserWindow, Menu, Notification, Tray, app, clipboard, ipcMain, nativ
 import type { MenuItemConstructorOptions } from "electron";
 import electronUpdater from "electron-updater";
 import type { Ask } from "../../helper/src/desk.ts";
+import { PHONE_FOR_AI } from "../../home/src/shared/on-phone.ts";
 import { AI_GUIDE, textForAi } from "../../home/src/shared/with-ai.ts";
 import { Keeper } from "./keeper.ts";
 import { Keys } from "./keys.ts";
@@ -202,7 +203,11 @@ function answerWindow(): void {
     refresh();
   });
   handle("update", (what) => (what === "install" ? updates?.install(true) : updates?.check()));
-  handle("copy-for-ai", () => clipboard.writeText(textForAi(aiStage(keeper.now, process.platform))));
+  handle("copy", (what) => {
+    const text = what === "address" ? keeper.now?.home?.address : what === "phone-for-ai" ? textForAi(PHONE_FOR_AI) : what === "for-ai" ? textForAi(aiStage(keeper.now, process.platform)) : undefined;
+    if (!text) throw new Error("There is nothing to copy.");
+    clipboard.writeText(text);
+  });
   handle("go", (where) => {
     const url = where === "home" ? keeper.now?.home?.address : Object.hasOwn(PLACES, String(where)) ? PLACES[String(where)] : undefined;
     if (url) return shell.openExternal(url);
