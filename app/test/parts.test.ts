@@ -175,7 +175,7 @@ describe("new versions of the app", () => {
     assert.deepEqual(said(""), ["Version 0.1.0.", "check"]);
     assert.deepEqual(said("looking"), ["Version 0.1.0. Looking for a newer one…", ""]);
     assert.deepEqual(said("newest"), ["Version 0.1.0. It is the newest.", "check"]);
-    assert.deepEqual(said("coming", "0.2.0"), ["Version 0.1.0. Version 0.2.0 is being fetched. It can take a few minutes.", ""]);
+    assert.deepEqual(said("coming", "0.2.0"), ["Version 0.1.0. Version 0.2.0 is being fetched. In a few minutes the button to update shows up right here.", ""]);
     assert.deepEqual(said("ready", "0.2.0"), ["Version 0.1.0. Version 0.2.0 is ready.", "install"]);
     assert.deepEqual(said("by-hand", "0.2.0"), ["Version 0.1.0. There is a version 0.2.0. This one can't update itself.", "get"]);
     assert.deepEqual(said("failed"), ["Version 0.1.0. Couldn't look for a newer one. Check your internet.", "check"]);

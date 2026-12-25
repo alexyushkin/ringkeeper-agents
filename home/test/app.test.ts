@@ -262,6 +262,40 @@ describe("alerts", () => {
 });
 
 describe("the page", () => {
+  test("what is new, answers and results show bold words, headings, lists and tables, and everything else as plain text", () => {
+    // Just enough of a page for these functions.
+    class Part {
+      tagName: string;
+      kids: (Part | string)[] = [];
+      extra = "";
+      constructor(tag: string) { this.tagName = tag; }
+      setAttribute(k: string, v: string) { this.extra += ` ${k}=${v}`; }
+      set className(v: string) { if (v === "deep") this.extra += " deep"; }
+      get lastChild() { return this.kids.at(-1); }
+      append(...k: (Part | string)[]) { this.kids.push(...k); }
+      toString(): string { return `<${this.tagName}${this.extra}>${this.kids.join("")}</${this.tagName}>`; }
+    }
+    const take = (name: string) => page.APP_JS.slice(page.APP_JS.indexOf(`function ${name}(`)).split("\n}\n")[0] + "\n}";
+    const line = page.APP_JS.split("\n").filter((l) => /^const (bold|slanted) =/.test(l)).join("\n");
+    const all = new Function("document", `${take("el")}\n${line}\n${take("formatted")}\nreturn (t) => formatted(t).kids.join("");`)({ createElement: (t: string) => new Part(t) }) as (t: string) => string;
+    for (const [text, shown] of [
+      ["- **Singing.** Teams can sing.\r\n- Press **Go** or **Stop**.\n\nUpdate both.", "<ul><li><b>Singing.</b> Teams can sing.</li><li>Press <b>Go</b> or <b>Stop</b>.</li></ul><p>Update both.</p>"],
+      ["2 ** 3 is 8. 2**3. <b>x</b> **open", "<p>2 ** 3 is 8. 2**3. <b>x</b> **open</p>"],
+      ["Hi Ann,\nthanks.\n\nBye,\nBen", "<p>Hi Ann,\nthanks.</p><p>Bye,\nBen</p>"],
+      ["## **Subject** lines\n1. One\n   - more\n2) Two\n   goes on\n\n3. Three", "<h4>Subject lines</h4><ol><li value=1>One</li><li deep>more</li><li value=2>Two\ngoes on</li><li value=3>Three</li></ol>"],
+      ["* a\n* b\n---\nend", "<ul><li>a</li><li>b</li></ul><hr></hr><p>end</p>"],
+      ["| Name | Price |\n|---|:-:|\n| **Oven** | 5 |\nafter", "<div><table><tr><th>Name</th><th>Price</th></tr><tr><td><b>Oven</b></td><td>5</td></tr></table></div><p>after</p>"],
+      ["```\n**a**\n- b\n```", "<pre>**a**\n- b</pre>"],
+      ["```\nnever closed", "<p>```\nnever closed</p>"],
+      ["*Warm* rolls, 5*3*2, 2 * 3 * 4", "<p><i>Warm</i> rolls, 5*3*2, 2 * 3 * 4</p>"],
+      ["a | b", "<p>a | b</p>"], ["-5 degrees\n#tag", "<p>-5 degrees\n#tag</p>"], ["", ""],
+    ]) assert.equal(all(text), shown);
+    const long = "**".repeat(10_000) + "a ".repeat(10_000) + "|-".repeat(5_000);
+    const from = Date.now();
+    all(`${long}\n${long}`);
+    assert.ok(Date.now() - from < 2_000, "a long odd text doesn't hold up the page");
+  });
+
   test("its script is valid and shows text only as text", () => {
     assert.doesNotThrow(() => new Function(page.APP_JS));
     assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(page.APP_JS));

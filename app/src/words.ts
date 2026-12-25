@@ -37,7 +37,7 @@ export function versionWords(version: string, u: UpdateShown): { text: string; p
   const here = `Version ${version}.`;
   if (u.is === "ready") return { text: `${here} Version ${u.version} is ready.`, press: "install" };
   if (u.is === "by-hand") return { text: `${here} There is a version ${u.version}. This one can't update itself.`, press: "get" };
-  if (u.is === "coming") return { text: `${here} Version ${u.version} is being fetched. It can take a few minutes.`, press: "" };
+  if (u.is === "coming") return { text: `${here} Version ${u.version} is being fetched. In a few minutes the button to update shows up right here.`, press: "" };
   if (u.is === "looking") return { text: `${here} Looking for a newer one…`, press: "" };
   return { text: `${here}${u.is === "newest" ? " It is the newest." : u.is === "failed" ? " Couldn't look for a newer one. Check your internet." : ""}`, press: "check" };
 }
