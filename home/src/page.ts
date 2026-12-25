@@ -310,11 +310,24 @@ function updateBox(u) {
     u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
     el("div", { class: "buttons" }, u.linked ? el("button", { class: "main", onclick: act(() => api("updates/update", {})) }, "Update") : button("#/updates", "How to update")));
 }
+/** What the user was told after asking for a newer version. It stays while the page refreshes. */
+let heard = "";
+async function lookNow(e) {
+  e.target.disabled = true;
+  e.target.textContent = "Looking…";
+  heard = "";
+  await act(async () => {
+    const u = await api("updates/look-now", {});
+    if (u.newest) window.scrollTo(0, 0);
+    else heard = "It is the newest.";
+  })();
+}
 const homeBox = (u) => el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
-  el("p", { class: "soft" }, "Version " + u.version + (u.newest ? "" : ". A newer one shows up here by itself.")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
+  el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready, at the top of this page." : heard || "A newer one shows up here by itself.")),
+  u.newest ? null : el("div", { class: "buttons" }, el("button", { onclick: lookNow }, "Look for a newer version")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
-  { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, create it and copy the link." },
+  { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, press Save and copy the link." },
   { name: "link", label: "The build link", type: "password", max: 400, hint: "It can only build your home again, nothing else. Your home keeps it locked and never shows it again." },
   { note: "Without a link: in Cloudflare open your home, then Deployments, open the newest build and press Retry build. Every build brings the newest version." },
 ], (v) => api("updates/link", v).then(() => "#/"));

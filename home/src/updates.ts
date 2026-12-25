@@ -1,4 +1,5 @@
-// New versions of the home. The home looks if there is one, at most twice a day and only while somebody has the page open.
+// New versions of the home. The home looks if there is one, at most twice a day and only while somebody has the page open,
+// or when the user asks it to.
 // It says nothing about itself when it looks. When the user presses Update, it calls the private link the user made in
 // Cloudflare. That link can only do one thing: build the home again, from the newest version. Nothing in the storage changes.
 import type { Core } from "./core.ts";
@@ -38,7 +39,7 @@ export interface ShownUpdates {
   doing: "" | "updating" | "late";
 }
 
-export type UpdatesAsk = { do: "look" } | { do: "link"; link: string } | { do: "unlink" } | { do: "update" };
+export type UpdatesAsk = { do: "look" } | { do: "look-now" } | { do: "link"; link: string } | { do: "unlink" } | { do: "update" };
 
 export interface UpdatesParts {
   core: Core;
@@ -56,7 +57,7 @@ export class Updates {
   private readonly parts: UpdatesParts;
   private readonly send: Send;
   private readonly version: string;
-  private looking = false;
+  private looking: Promise<boolean> | null = null;
 
   constructor(parts: UpdatesParts) {
     this.parts = parts;
@@ -81,14 +82,29 @@ export class Updates {
     if (ask.do === "link") await this.link(ask.link);
     if (ask.do === "unlink") await this.replace(undefined);
     if (ask.do === "update") await this.update();
+    if (ask.do === "look-now" && !(await this.lookNow())) throw new Problem("Couldn't look for a newer version. Your home goes on as it is. Try again in a few minutes.");
     return this.shown();
   }
 
   /** Looks if there is a newer version, when it is time. It never throws: the home works without it. */
   async look(): Promise<void> {
+    if (this.parts.now() >= (this.parts.core.updatesKept().lookAt ?? 0)) await this.lookOnce();
+  }
+
+  /** The user asks. What was heard less than a minute ago still counts, so pressing often doesn't ask GitHub often. */
+  private async lookNow(): Promise<boolean> {
+    const heard = (this.parts.core.updatesKept().lookAt ?? 0) - LOOK_EVERY;
+    return this.parts.now() - heard < MINUTE || this.lookOnce();
+  }
+
+  /** Whoever comes while it is looking waits for the same answer. */
+  private lookOnce(): Promise<boolean> {
+    return (this.looking ??= this.lookAtGitHub().finally(() => { this.looking = null; }));
+  }
+
+  /** Says if there was an answer. */
+  private async lookAtGitHub(): Promise<boolean> {
     const { core, now, news } = this.parts;
-    if (this.looking || now() < (core.updatesKept().lookAt ?? 0)) return;
-    this.looking = true;
     let newest: UpdatesKept["newest"];
     try {
       const r = await this.send(`${this.place() ?? RELEASES}/home.json`, { method: "GET", headers: { Accept: "application/json" } }, AbortSignal.timeout(MINUTE / 4));
@@ -97,10 +113,10 @@ export class Updates {
     } catch {
       // Not there, or not readable: it looks again later.
     }
-    this.looking = false;
     const before = core.updatesKept();
     core.keepUpdates({ ...before, newest: newest ?? before.newest, lookAt: now() + (newest ? LOOK_EVERY : LOOK_AGAIN) });
     if (newest && newest.version !== before.newest?.version) news();
+    return !!newest;
   }
 
   private place(): string | null {

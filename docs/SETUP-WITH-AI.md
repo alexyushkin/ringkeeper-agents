@@ -99,7 +99,7 @@ The home has a team to start with. Under **Ask a team** the person writes what i
 
 ## Step 4: only if they want it
 
-- **Updates with one button.** In Cloudflare open Workers & Pages, the home, **Settings**, **Builds**, **Deploy Hooks**. The person presses **Add**, gives it any name, chooses the branch **main**, creates it, copies the link and pastes it in the home under **Updates**.
+- **Updates with one button.** In Cloudflare open Workers & Pages, the home, **Settings**, **Builds**, **Deploy Hooks**. The person presses **Add**, gives it any name, chooses the branch **main**, presses **Save**, copies the link and pastes it in the home under **Updates**.
 - **Alerts on a phone.** Open the home on the phone and turn them on under **Alerts**. On an iPhone, open it from the Home Screen.
 - **Work while no computer is on.** The home, **When no computer is on**, **Add a key**.
 - **Their clients' tools.** With Ringkeeper Connect on the same computer: **Choose clients** in the app, then choose on the team's page what each agent may use.

@@ -51,7 +51,7 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
 ## Updates
 
-**Your home** says when a new version is ready. To update with one button, make a private build link once: in Cloudflare open **Workers & Pages**, choose your home, then **Settings**, **Builds**, **Deploy Hooks**. Press **Add**, give it any name, choose the branch **main**, create it and copy the link. In your home open **Updates** and paste it. It can only build your home again.
+**Your home** says when a new version is ready. It looks twice a day while its page is open. Press **Look for a newer version** to look at once. To update with one button, make a private build link once: in Cloudflare open **Workers & Pages**, choose your home, then **Settings**, **Builds**, **Deploy Hooks**. Press **Add**, give it any name, choose the branch **main**, press **Save** and copy the link. In your home open **Updates** and paste it. It can only build your home again.
 
 Without a link: in Cloudflare open your home, then **Deployments**, open the newest build and press **Retry build**.
 
