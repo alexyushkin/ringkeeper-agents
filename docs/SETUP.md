@@ -2,7 +2,7 @@
 
 About 15 minutes. You need no terminal and nothing you have to pay for, except an AI: your own Claude or ChatGPT plan, an OpenRouter key, or a model on your computer.
 
-> **New.** The steps haven't been tried on a real Cloudflare account yet.
+> **New.** Step 1 and adding a Windows computer worked on a real Cloudflare account. The rest hasn't been tried there yet.
 
 **Rather be led?** Your AI app, such as Claude, ChatGPT or Grok, can take you through it, and press the buttons if it can use your browser. [Copy the text for it](SETUP-WITH-AI.md).
 
@@ -12,8 +12,8 @@ Your home is a web page of your own that is always online. It runs in your free 
 
 1. Make a free account at [Cloudflare](https://dash.cloudflare.com/sign-up) and one at [GitHub](https://github.com/signup), if you don't have them.
 2. Press this button: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/alexyushkin/ringkeeper-agents/tree/main/starter)
-3. Connect GitHub when Cloudflare asks. It puts a small copy into your GitHub account. The copy holds nothing private.
-4. Choose a password of at least 10 characters where it says HOME_PASSWORD. If your GitHub already has a repo with the suggested name, choose another one for the copy. Leave everything else as it is, and press the button to create it.
+3. Choose your GitHub account, or connect it when Cloudflare asks. It puts a small copy into your GitHub account. The copy holds nothing private, but you can tick **Create private Git repository**.
+4. Choose a password of at least 10 characters where it says HOME_PASSWORD. The **Project name** becomes part of your home's address, and the name of the copy on GitHub. If you already have a repo with that name, choose another one. Leave everything else as it is, and press **Deploy**.
 5. After a few minutes Cloudflare shows the address of your home. It ends in workers.dev. Open it, sign in with your password, and bookmark it. On a phone, add it to your Home Screen.
 
 ## 2. A computer that does the work
@@ -26,7 +26,7 @@ Your home is a web page of your own that is always online. It runs in your free 
 1. On the computer, get the app from the [newest version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest): **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
 2. Open it. Until it is signed, Windows and a Mac warn first. On Windows press **More info**, then **Run anyway**. On a Mac open **System Settings**, **Privacy & Security**, and press **Open Anyway**.
 3. In your home, press **Add a computer**. It shows an address and a code.
-4. Type both into the app, tick the AIs that may work there, and press **Add this computer**.
+4. Copy both into the app, tick the AIs that may work there, and press **Add this computer**.
 
 The app stays in the tray, or in the menu bar on a Mac, and starts when you sign in to the computer. A dot on its icon says that something needs you. You can add more computers the same way: when one is off, another one goes on with the work.
 

@@ -13,7 +13,7 @@ Lead me one step at a time. If you can use my browser, do the clicking and let m
 
 If you'd rather do it alone, use the [setup guide](SETUP.md).
 
-> The steps haven't been tried on a real Cloudflare account yet, nor with every AI app.
+> Step 1 and adding a Windows computer worked on a real Cloudflare account. The rest hasn't been tried there yet, nor has every AI app.
 
 ---
 
@@ -64,13 +64,14 @@ The home's address isn't secret, but don't send it to anyone.
 
 1. They need a free account at Cloudflare (https://dash.cloudflare.com/sign-up) and at GitHub (https://github.com/signup).
 2. Open https://deploy.workers.cloudflare.com/?url=https://github.com/alexyushkin/ringkeeper-agents/tree/main/starter
-3. Cloudflare asks to connect GitHub. The person allows it. Cloudflare then puts a small copy with nothing private in it into their GitHub account.
+3. They sign in to Cloudflare. Under **Git account** choose their GitHub account. If it isn't in the list, the person connects it and allows access. Cloudflare later puts a small copy with nothing private in it into their GitHub account.
 4. On the setup page:
    - The person types the password where it says `HOME_PASSWORD`.
-   - If GitHub already has a repo with the suggested name, choose another name for the repo, such as `my-ringkeeper-agents`.
+   - **Project name** becomes part of the home's address and also the name of the copy on GitHub. If GitHub already has a repo with that name, choose another one, such as `my-ringkeeper-agents`.
+   - Tick **Create private Git repository** if they want the copy to be private.
    - Everything else stays as it is, also the store called `KEYS` and the build and deploy commands.
-5. Create it. The first build takes a few minutes.
-6. Open the address that ends in `workers.dev`.
+5. The person presses **Deploy**. The first build takes a minute or a few.
+6. Open the address that ends in `workers.dev`. It is at the end of the build's text.
 
 **Done when** the person sees their home after signing in with the password. They should bookmark it, and on a phone add it to the Home Screen.
 
@@ -81,7 +82,7 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
 1. On that computer, open https://github.com/alexyushkin/ringkeeper-agents/releases/latest and get the right file: **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
 2. The person opens it. The system warns, see above. On Windows it is **More info**, then **Run anyway**. On a Mac it is **System Settings**, **Privacy & Security**, then **Open Anyway**.
 3. In the home, press **Add a computer**. It shows the home's address and a code.
-4. In the app, the person types both, gives the computer a name and ticks the AIs that may work there:
+4. The person copies both into the app, gives the computer a name and ticks the AIs that may work there:
    - **Claude** or **Codex**: their own Claude or ChatGPT plan, through the official program on that computer. The app says if it is missing or signed out, and helps with both. The person signs in inside the program's own window.
    - **OpenRouter**: a key they pay for by use.
    - **A model on this computer**: free, through Ollama, for a strong computer.
