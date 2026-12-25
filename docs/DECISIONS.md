@@ -381,6 +381,19 @@ With setting up the team, it took about 200 requests to the home, 260 rows writt
 
 It showed one mistake: while the office computer was off, the page said that a key for Google was missing. Now it names the computer.
 
+## The whole of M4, with made-up AIs and a made-up phone
+
+`helper/test/scenario-days.test.ts` runs it on Cloudflare's simulator, on this computer, with the calls the page makes.
+
+- A team is described for a new client. A computer proposes it, the user changes its name and saves it.
+- The user says something "from now on", and it is a rule at once. The reviewer sends a result back, and the lead suggests a rule from it. Nobody uses that one until the user says yes, also after the home is restarted.
+- The home starts the team by itself at the full minute it was set to. The rule goes to everyone, the lesson only to the member it is for, never to the reviewer.
+- That work needs the user, and the phone hears so. The alert says nothing about the work. The user decides on the page, and the team finishes.
+- The team is saved as a file and made again for another client. Its name, rules and lesson are not in the file, and no job of the new team shows any of them.
+- Undo takes the rule back for the next work.
+
+Not in it: a real phone, a real AI, and clocks that change for summer time, which the home's own tests cover.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.
