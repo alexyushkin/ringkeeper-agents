@@ -368,6 +368,41 @@ describe("which AIs a team may use", () => {
     assert.equal(take(b).ai, "Codex");
   });
 
+  test("another team for the same client gets what was allowed for that client, not what was connected since", () => {
+    pair("Laptop A", "Claude");
+    const first = core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery" }).id;
+    pair("Laptop B", "Codex", "OpenRouter");
+    const { client } = team(first);
+    const ticked = (n: number) => team(n).ais.filter((x) => x.on).map((x) => x.ai);
+    const second = core.edit("add-team", { name: "Prices", client: client.id }).id;
+    assert.deepEqual([ticked(first), ticked(second)], [["Claude"], ["Claude"]]);
+    allow(["Claude", "OpenRouter"], first);
+    assert.deepEqual(ticked(second), ["Claude"], "a tick counts for its own team");
+    assert.deepEqual(ticked(core.edit("add-team", { name: "News", client: client.id }).id), ["Claude", "OpenRouter"]);
+    assert.deepEqual(ticked(core.edit("add-team", { name: "Orders", newClient: "Mill Street" }).id), ["Claude", "Codex"], "a new client starts with the plans there are, never with one that costs money");
+  });
+
+  test("thinking up a team for a client is work for that client too", () => {
+    const a = pair("Laptop A", "Claude");
+    const { client } = team(core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery" }).id);
+    const b = pair("Laptop B", "Codex");
+    core.removeHelper(a);
+    run = core.design({ request: "A team that watches prices", client: client.id, once: "request-think-1" }).id;
+    nothing(b);
+    assert.match(waits(b), /Codex isn't allowed for this client\. Allow it on the page of one of its teams/);
+  });
+
+  test("the page says where each AI sends the team's data, and never guesses", () => {
+    pair("Laptop A", "Claude", "Codex", "OpenRouter", "Ollama", "Practice AI one", "Something new");
+    const says = (ai: string) => team().ais.find((x) => x.ai === ai)!.data;
+    assert.match(says("Claude"), /Anthropic.*training unless/);
+    assert.match(says("Codex"), /OpenAI.*training until.*isn't stated/);
+    assert.match(says("OpenRouter"), /don't collect it or train on it/);
+    assert.match(says("Ollama"), /^Stays on the computer/);
+    assert.match(says("Practice AI one"), /^Made up/);
+    assert.match(says("Something new"), /doesn't know/);
+  });
+
   test("a client's team made before any computer was there keeps to the first computer's AIs", () => {
     const client = core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery" }).id;
     pair("Laptop A", "Claude", "OpenRouter");
@@ -383,7 +418,8 @@ describe("which AIs a team may use", () => {
     assert.match(waits(a), /^Waiting for an AI\. OpenRouter isn't allowed for this team/);
     allow(["OpenRouter"]);
     assert.equal(take(a).ai, "OpenRouter");
-    assert.deepEqual(team().ais.find((x) => x.ai === "OpenRouter"), { ai: "OpenRouter", connected: true, paid: true, on: true, by: [] });
+    const { data: _, ...how } = team().ais.find((x) => x.ai === "OpenRouter")!;
+    assert.deepEqual(how, { ai: "OpenRouter", connected: true, paid: true, on: true, by: [] });
   });
 
   for (const [what, how] of [["at its limit", { why: "limit", until: 0 }], ["signed out", { why: "trouble", what: "signed_out" }]] as const) for (const mine of [true, false]) {

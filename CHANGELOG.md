@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.7
+
+- **Where your data goes.** A team's page says for each AI who gets what the team works with, whether it is used for training and how long it is kept. ChatGPT Plus and Pro use it for training until you switch that off, and the page says where.
+- **A new AI stays off for your clients.** Another team for a client now starts with the AIs you allowed for that client, not with everything you connected since.
+
+Update both your home and the app on your computers.
+
 ## 0.1.6
 
 - **Backups that take over sooner.** An agent can have up to three backup AIs. One goes on when the main AI is at its limit, down, signed out, has a refused key or can't start its model. You are still told what to fix.

@@ -2463,7 +2463,9 @@ export class Core {
     const { outs, all: chosen, held } = this.waysFor(t, online);
     const main = String(this.agentOf(t).main_ai), ai = main;
     const off = main === "any" ? this.teams.connected().filter((x) => !chosen.some((w) => w.ai === x)) : [];
-    const more = off.length ? ` ${and(off)} ${off.length > 1 ? "aren't" : "isn't"} allowed for this team. You can allow ${off.length > 1 ? "them" : "it"} on the team's page, under Change name, limits and AIs.` : "";
+    // Whoever thinks up a new team stands on no page, so there it is another team's page that helps.
+    const thinks = this.sql("SELECT 1 FROM proposals WHERE run_id = ?", t.run_id).length > 0, them = off.length > 1 ? "them" : "it";
+    const more = !off.length ? "" : ` ${and(off)} ${off.length > 1 ? "aren't" : "isn't"} allowed for this ${thinks ? `client. Allow ${them} on the page of one of its teams, under Change name, limits and AIs, then describe the new team again` : `team. You can allow ${them} on the team's page, under Change name, limits and AIs`}.`;
     if (held) return `${this.outWords(outs, helpers)} Before another AI goes on, it has to be clear whether a change of this work was made. Look there and say so, under "Needs you".${only}`;
     if (outs.some((o) => !o.pick.at) && chosen.some((w) => w.at)) return this.waitingForBackup(t, outs, chosen, helpers, online, only);
     const trying = helpers.flatMap((h) => (online.includes(Number(h.id)) ? chosen.filter((w) => w.ai === main).flatMap((w) => { const x = wrongsOf(h)[w.ai] ?? wrongsOf(h)[modelKey(w.ai, w.model)]; return x && x.what !== "unsafe" && this.now() - x.since < PATIENCE ? [h] : []; }) : []));
