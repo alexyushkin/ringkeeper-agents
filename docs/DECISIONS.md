@@ -58,7 +58,7 @@ With these choices:
 - **An approval that isn't used within 24 hours** no longer counts, and the user is asked again.
 - **Google's tools stay blocked until part 6**, and then only read.
 - **Connect isn't changed for M3**, unlike the plan from step 0. So deletes for a client with Connect's default setting are also asked on that computer's screen, and Google's sends and shares stay off.
-- **The logo and icons come from `brand/`** and are never redrawn or recolored. `home/public` has exact copies of what a browser needs, and a test compares them. The ring always stays, also in small icons, as the owner asked: the name is Ringkeeper. So the files without it (`favicon.*`, and the sizes up to 48 px in `app.ico`) aren't used. `app.ico` and `app.icns` wait for the installer in M5, which takes the small sizes from the files with the ring.
+- **The logo and icons come from `brand/`** and are never redrawn or recolored. `home/public` has exact copies of what a browser needs, and a test compares them. The ring always stays, also in small icons, as the owner asked: the name is Ringkeeper. So the files without it (`favicon.*`, and the sizes up to 48 px in `app.ico`) aren't used. `app.icns` is the Mac app's icon. The Windows app's is made from the 1024 px file (`app/icons/make.py`), which takes the small sizes from the files with the ring.
 
 **M4, approved the same day**, with made-up AIs only. Six parts, each its own pull request:
 
@@ -449,6 +449,12 @@ Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the
 As read on December 25, 2026: Electron's pages on [its key storage](https://www.electronjs.org/docs/latest/api/safe-storage), [starting with the computer](https://www.electronjs.org/docs/latest/api/app) and [security](https://www.electronjs.org/docs/latest/tutorial/security), and where [Claude Code](https://code.claude.com/docs/en/setup), Codex ([Windows](https://raw.githubusercontent.com/openai/codex/main/scripts/install/install.ps1), [Mac](https://raw.githubusercontent.com/openai/codex/main/scripts/install/install.sh)) and [npm](https://docs.npmjs.com/cli/v11/configuring-npm/folders) put their programs.
 
 - **The helper stays a program of its own**, started by the app (`helper/src/desk.ts`). The app has the window, the tray and the keys. If the helper crashes, the app starts it again. If the app is gone without a word, the helper stops its work and starts the app again.
+- **A small app of its own, with Electron**, like Ringkeeper Connect's. It brings its own Node, and runs the helper exactly as it is in this repo. The window has no access to files, programs or the web: it can only ask the app for a short list of things.
+- **"Starts with the computer" means when you sign in to it.** Claude's and Codex's sign-ins belong to your account there, so nothing could work before. You can turn it off.
+- **A sign-in button opens the official program's own sign-in, in its own window.** The helper only starts it and sees nothing of it.
+- **Before files are replaced or removed, the app is asked to close.** The helper finishes what it is writing and stops its AIs.
+- **The tray's icon is the logo with its ring.** A dot in the corner says that something needs you, or that the helper is off.
+- **Not signed yet.** A certificate costs money, so that is the owner's to decide. Until then Windows and a Mac warn, and the app on a Mac can't update itself.
 - **With the app, no key is in the helper's folder.** The app keeps them in the system's own store and hands them over when the helper starts. A key is safe there before anything else is written. Keys from the command line move over by themselves, and after that the command line says to open the app.
 - **Windows protects such keys from other people on the computer, not from other programs of the same person.** A Mac does both. That is how the systems work.
 - **Programs are also looked for where their installers put them.** An app often doesn't get the list of folders that a terminal has. A program somewhere else, such as with a version manager on a Mac, may not be found.

@@ -1,0 +1,84 @@
+# The app: its tests, and its installers. On Windows it is really installed, updated and removed. Nothing is published.
+name: App
+
+on:
+  pull_request:
+    paths: ["app/**", "helper/**", "home/src/shared/**", "brand/**", ".github/workflows/app.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", "helper/**", "home/src/shared/**", "brand/**", ".github/workflows/app.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            helper/package-lock.json
+      - run: npm ci
+      # Its types are used by the app's.
+      - run: npm ci
+        working-directory: helper
+      - run: npm run check
+      - name: Tests of its parts
+        run: node --test test/parts.test.ts
+      - run: npm run build
+      # There is no app for Linux: a server uses the command line.
+      - name: The Node that comes with it
+        if: runner.os != 'Linux'
+        run: npm run node
+      - name: Installers, an older and a newer one (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npx electron-builder --config electron-builder.config.cjs --win --publish never -c.extraMetadata.version=0.0.1
+          npx electron-builder --config electron-builder.config.cjs --win --publish never
+          ls -la release
+      - name: The app as it is packaged (Mac)
+        if: runner.os == 'macOS'
+        env:
+          # No certificate is used here: the app is only marked as whole, which Apple's chips insist on.
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          npx electron-builder --config electron-builder.config.cjs --mac --arm64 --publish never
+          ls -la release
+          codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Ringkeeper Agents.app"
+      - name: The packaged app on a made-up home
+        if: runner.os != 'Linux'
+        shell: bash
+        env:
+          PICTURES: ${{ runner.temp }}/pictures
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RINGKEEPER_AGENTS_APP="$(cygpath -w "$PWD/release/win-unpacked/Ringkeeper Agents.exe")"; else export RINGKEEPER_AGENTS_APP="$PWD/release/mac-arm64/Ringkeeper Agents.app/Contents/MacOS/Ringkeeper Agents"; fi
+          node --test test/app.test.ts
+      - name: Install, update, remove (Windows)
+        if: runner.os == 'Windows'
+        run: node test/installer.ts release/Ringkeeper-Agents-Setup-0.0.1.exe release/Ringkeeper-Agents-Setup-0.1.0.exe
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os != 'Linux'
+        with:
+          name: pictures-${{ matrix.os }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 7

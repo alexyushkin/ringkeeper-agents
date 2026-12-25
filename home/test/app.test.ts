@@ -286,7 +286,8 @@ describe("the page", () => {
     const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "")
       // Names inside the part that reads PDFs. Nobody sees them.
       .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
-    assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all));
+    // GitHub's own address for the download isn't a text anybody reads.
+    assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all.replaceAll("ringkeeper-agents/releases/latest", "")));
   });
 
   test("the part that reads PDFs is exactly Mozilla's: pdfjs-dist 6.5.438, legacy/build", () => {

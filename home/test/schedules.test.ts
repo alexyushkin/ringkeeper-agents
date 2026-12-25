@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Core } from "../src/core.ts";
-import { nextAfter } from "../src/schedules.ts";
-import type { Picked } from "../src/schedules.ts";
+import { nextAfter } from "../src/shared/picked.ts";
+import type { Picked } from "../src/shared/picked.ts";
 import { Problem } from "../src/shared/check.ts";
 import type { Job } from "../src/shared/types.ts";
 import { testHome } from "./memory.ts";

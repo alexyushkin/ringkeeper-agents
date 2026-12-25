@@ -1,0 +1,29 @@
+{
+  "name": "ringkeeper-agents",
+  "productName": "Ringkeeper Agents",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Alexey Yushkin",
+  "description": "Ringkeeper Agents: the helper as an app, with a window and an icon in the tray.",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "check": "tsc --noEmit && tsc --noEmit -p test",
+    "test": "node --test \"test/*.test.ts\"",
+    "node": "node scripts/node.mjs",
+    "installer": "npm run build && node scripts/node.mjs && electron-builder --config electron-builder.config.cjs --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

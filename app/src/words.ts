@@ -1,0 +1,25 @@
+// What the tray and the window say about the helper, in one place, so they never say different things.
+import type { Now } from "../../helper/src/desk.ts";
+
+export interface Status {
+  /** on: all is well. look: the user has to look at something. off: nothing is done here now. */
+  is: "on" | "look" | "off";
+  title: string;
+  more: string;
+}
+
+/** `failed`: how often in a row the helper stopped before it said anything. */
+export function statusOf(now: Now | null, failed = 0): Status {
+  if (!now && failed >= 3) return { is: "look", title: "The helper can't start", more: "It keeps trying. If this doesn't go away, install Ringkeeper Agents again. Nothing is lost by that." };
+  if (!now) return { is: "off", title: "Starting", more: "" };
+  if (!now.home) return now.problem ? { is: "look", title: "Not added to a home", more: now.problem } : { is: "off", title: "Not added to a home yet", more: "Add this computer to your home, and your teams can work here." };
+  if (!now.on) return { is: "off", title: "Off", more: "Work for this computer waits in your home until you start the helper." };
+  if (!now.working) return { is: "look", title: "Waiting", more: now.problem };
+  if (now.reached === false) return { is: "look", title: "Can't reach your home", more: "It keeps trying. Finished work is kept on this computer and sent later." };
+  const wrong = now.ais.filter((a) => a.wrong);
+  if (wrong.length) return { is: "look", title: wrong.length === now.ais.length ? "Can't work now" : now.jobs.length ? "Working, but one AI needs you" : "One AI needs you", more: wrong[0].wrong };
+  if (now.change) return { is: "on", title: "Making a change you approved", more: "" };
+  if (now.jobs.length) return { is: "on", title: now.jobs.length === 1 ? "Working on 1 job" : `Working on ${now.jobs.length} jobs`, more: "" };
+  if (now.reached === null) return { is: "on", title: "Starting", more: "" };
+  return { is: "on", title: "Ready", more: "It starts by itself when there is work." };
+}
