@@ -155,7 +155,7 @@ function runRow(r) {
   return el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
-    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · by an event" : "")),
+    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
     r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
     r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
@@ -473,26 +473,37 @@ const showLink = (t, r) => { madeLink = { team: t.id, id: r.id, link: location.o
 
 function startsBox(t, at) {
   const send = (what, s, more) => () => api("edit/" + what, { team: t.id, id: s.id, ...more });
-  return el("section", {}, el("h2", {}, "Start on an event"), el("p", { class: "soft" }, "A service calls a private link, such as your website's form or Zapier, and the team starts. What it sends is information for the team, never an instruction. A change still waits for your approval each time."),
+  return el("section", {}, el("h2", {}, "Start on an event"), el("p", { class: "soft" }, "A service calls a private link, such as your website's form or Zapier, and the team starts. Or it starts when another team of the same client is done. What comes in is information for the team, never an instruction. A change still waits for your approval each time."),
     t.starts.length ? el("ul", {}, t.starts.map((s) => el("li", {},
-      s.paused || !s.hasLink ? tag("waiting", s.paused ? "Paused" : "Needs a new link") : null,
+      el("div", { class: "row" }, el("h3", {}, s.after ? "After " + s.after.name : "By a private link"), s.paused || !(s.hasLink || s.after) ? tag("waiting", s.paused ? "Paused" : "Needs a new link") : null),
       el("p", { class: "answer" }, s.request.length > 300 ? s.request.slice(0, 300) + "…" : s.request),
-      el("p", { class: "soft" }, "At most " + plural(s.perDay, "start") + " in 24 hours", s.last ? [" · ", el("a", { href: "#/work/" + s.last.run }, "Last: " + day(s.last.at)), " (" + words[s.last.status].toLowerCase() + ")"] : null),
+      el("p", { class: "soft" }, s.after ? (s.handOver ? "Its answer goes along" : "Its answer doesn't go along") + " · " : "", "At most " + plural(s.perDay, "start") + " in 24 hours", s.last ? [" · ", el("a", { href: "#/work/" + s.last.run }, "Last: " + day(s.last.at)), " (" + words[s.last.status].toLowerCase() + ")"] : null),
       s.waiting ? el("p", {}, plural(s.waiting, "event") + (s.waiting === 1 ? " waits" : " wait") + " in line." + (s.paused ? "" : s.fullUntil ? " It has used up its starts. The next one is on " + day(s.fullUntil) + "." : " One is done at a time.")) : null,
       el("div", { class: "buttons" }, button(at + "/start/" + s.id, "Change"), el("button", { onclick: act(send("pause-start", s, { paused: !s.paused })) }, s.paused ? "Turn on" : "Pause"),
-        el("button", { onclick: () => { if (confirm((s.hasLink ? "Make a new link? The old one stops working at once." : "Make a new link?") + (s.waiting ? " What waits in line is deleted." : ""))) act(async () => { location.hash = showLink(t, await api("edit/new-link", { team: t.id, id: s.id })); })(); } }, "New link"),
-        el("button", { class: "quiet", onclick: ask("Remove this link? It stops working at once. Work it already started goes on.", send("remove-start", s)) }, "Remove"))))) : el("p", {}, "None yet."),
-    el("div", { class: "buttons" }, button(at + "/start/new", "Add a private link")));
+        s.after ? null : el("button", { onclick: () => { if (confirm((s.hasLink ? "Make a new link? The old one stops working at once." : "Make a new link?") + (s.waiting ? " What waits in line is deleted." : ""))) act(async () => { location.hash = showLink(t, await api("edit/new-link", { team: t.id, id: s.id })); })(); } }, "New link"),
+        el("button", { class: "quiet", onclick: ask((s.after ? "Remove this? The team won't start after " + s.after.name + " any more." : "Remove this link? It stops working at once.") + " Work it already started goes on.", send("remove-start", s)) }, "Remove"))))) : el("p", {}, "None yet."),
+    t.following.length ? el("p", {}, "When " + t.name + " is done, this starts: ", t.following.flatMap((f, i) => [i ? ", " : "", el("a", { href: "#/team/" + f.id }, f.name), f.paused ? " (paused)" : f.handOver ? " (gets the answer)" : ""]), ".") : null,
+    el("div", { class: "buttons" }, button(at + "/start/new", "Add a private link"), t.sisters.length ? button(at + "/start/after", "Start after another team") : null));
 }
 
 function startForm(t, id) {
   const s = t.starts.find((x) => x.id === id);
-  if (id !== null && !s) throw new Error("That link isn't here any more.");
+  if (id !== null && !s) throw new Error("That isn't here any more.");
+  if (s && s.after) { afterForm(t, s); return; }
   form(s ? "Change what the event starts" : "Start " + t.name + " on an event", "#/team/" + t.id, s ? "Save" : "Make the link", [
     { name: "request", label: "What should the team do each time?", long: true, max: 10000, value: s && s.request, hint: "For example: this is a new inquiry from our website. Look up what they need and draft an answer for me." },
     { name: "perDay", label: "Most starts in 24 hours", type: "number", min: 1, most: 100, value: s ? s.perDay : 10, hint: "Each start uses up your AI plan. More events wait in line for the next day." },
     { note: "One event is done at a time. The others wait in line, at most 20." },
   ], async (v) => { const r = await api("edit/save-start", { team: t.id, ...(s ? { id } : {}), request: v.request, perDay: v.perDay }); if (r.key) return showLink(t, r); });
+}
+
+function afterForm(t, s) {
+  form(s ? "Change what starts " + t.name : "Start " + t.name + " after another team", "#/team/" + t.id, "Save", [
+    { name: "after", label: "Start when this team is done", value: s ? String(s.after.id) : "", options: t.sisters.map((x) => ({ value: String(x.id), text: x.name })), hint: "Only teams of " + t.client.name + ". It counts when that team gives its answer, not when it is stopped or reaches a limit." },
+    { name: "handOver", type: "checkbox", label: "Its answer goes along", value: s ? s.handOver : false, hint: "Then this team reads what that one was asked and its final answer, and nothing else of its work. If that work read from Google, its answer has to stay there, and this team doesn't start." },
+    { name: "request", label: "What should " + t.name + " do each time?", long: true, max: 10000, value: s && s.request, hint: "For example: write a post from what the research found." },
+    { name: "perDay", label: "Most starts in 24 hours", type: "number", min: 1, most: 100, value: s ? s.perDay : 10, hint: "Each start uses up your AI plan. More wait in line for the next day." },
+  ], (v) => api("edit/save-start", { team: t.id, ...(s ? { id: s.id } : {}), request: v.request, perDay: v.perDay, after: Number(v.after), handOver: v.handOver }).then(() => {}));
 }
 
 function linkForStart(t, id) {
@@ -1041,7 +1052,7 @@ function workPage(r) {
   main.replaceChildren(
     el("div", { class: "col" },
       el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
-        r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
+        r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, r.event.after ? "It came from the team " + r.event.after + "." : "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
@@ -1154,6 +1165,7 @@ function restoredPage(r) {
       el("li", {}, "Here: add your computers again. On each one, choose again which client in Ringkeeper Connect belongs to which client here."),
       r.tied ? el("li", {}, "Some agents or connections were kept to certain computers. Choose the computers again on the team's page. Until then their work waits.") : null,
       r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
+      r.after ? el("li", {}, "Teams that start after another one are paused. Turn on the ones you want, on the team's page.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
       el("li", {}, "Turn on alerts again on each phone.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
@@ -1208,6 +1220,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/name$/))) return { form: true, load: () => team(m[1]), draw: teamNameForm };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
   if ((m = of(/^#\/team\/(\d+)\/start\/(\d+)\/link$/))) return { form: true, load: () => team(m[1]), draw: (t) => linkForStart(t, n(m[2])) };
+  if ((m = of(/^#\/team\/(\d+)\/start\/after$/))) return { form: true, load: () => team(m[1]), draw: (t) => afterForm(t, null) };
   if ((m = of(/^#\/team\/(\d+)\/start\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => startForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/schedule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => scheduleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };

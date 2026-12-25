@@ -39,7 +39,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "schedules", key: ["id"], rest: ["team_id", "request", "picked", "last_run", "skipped", "made_at"] },
   { table: "arrivals", key: ["start_id", "n"], rest: ["mark", "details", "at", "run_id", "began_at"], few: 20 },
   // Without the link's key: the old home's link must not start work here too.
-  { table: "starts", key: ["id"], rest: ["team_id", "request", "per_day", "removed", "made_at"] },
+  { table: "starts", key: ["id"], rest: ["team_id", "request", "per_day", "removed", "from_team", "hand_over", "made_at"] },
   { table: "skills", key: ["agent_id", "id", "version"], rest: ["current", "title", "text", "made_at"] },
   { table: "agent_tools", key: ["agent_id"], rest: ["tools"] },
   { table: "agent_asks", key: ["agent_id"], rest: ["tools"] },

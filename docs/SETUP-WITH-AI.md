@@ -102,7 +102,7 @@ Under **Clients and their teams**, **Add a team** makes another one for that cli
 
 - **Updates with one button.** In Cloudflare open Workers & Pages, the home, **Settings**, **Builds**, **Deploy Hooks**. The person presses **Add**, gives it any name, chooses the branch **main**, presses **Save**, copies the link and pastes it in the home under **Updates**.
 - **The home and its alerts on a phone.** The steps are under "On a phone" below.
-- **Teams that start by themselves.** On the team's page: **Add a schedule** for set times, or **Add a private link** for a service such as a website's form, Zapier or n8n. The person writes what the team should do each time, presses **Make the link**, copies the link and pastes it into the service where it asks for a webhook address. It sends with POST, best as JSON. Each start uses their AI plan, so let them choose how many there may be in 24 hours.
+- **Teams that start by themselves.** On the team's page: **Add a schedule** for set times, or **Add a private link** for a service such as a website's form, Zapier or n8n. The person writes what the team should do each time, presses **Make the link**, copies the link and pastes it into the service where it asks for a webhook address. It sends with POST, best as JSON. Each start uses their AI plan, so let them choose how many there may be in 24 hours. **Start after another team** starts it when another team of the same client is done.
 - **Work while no computer is on.** The home, **When no computer is on**, **Add a key**.
 - **Their clients' tools.** With Ringkeeper Connect on the same computer: **Choose clients** in the app, then choose on the team's page what each agent may use.
 
