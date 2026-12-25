@@ -744,7 +744,7 @@ function agentForm(t, a, o) {
   form(a ? "Change " + a.name : "Add a member", back, "Save", [
     { name: "name", label: "Name", max: 60, value: a && a.name },
     { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with." },
-    { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "With one AI chosen, jobs wait for a computer that has it." },
+    { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. With one AI chosen, jobs wait for a computer that has it." },
     { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Goes on with a job only while the main AI is out of capacity. Never when the main AI is signed out, refused or failed: then you are told." },
   ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, ...(a ? { id: a.id, version: a.version } : {}) }),
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),

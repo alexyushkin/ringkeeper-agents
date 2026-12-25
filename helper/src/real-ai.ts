@@ -30,9 +30,9 @@ export function lookAtSignIn(program: Program | null, args: string[], more: Reco
 }
 
 /** One line per question, numbers only, so the user can see what a run took from the plan. */
-export function noteUse(settings: string, ai: string, step: string, used: { input?: unknown; cached?: unknown; output?: unknown }): void {
+export function noteUse(settings: string, ai: string, step: string, used: { input?: unknown; cached?: unknown; output?: unknown; cost?: unknown }): void {
   const n = (v: unknown) => (typeof v === "number" ? String(v) : "unknown");
-  appendFileSync(join(settings, "ai-use.log"), `${new Date().toISOString()} ${ai} ${step} input=${n(used.input)} cached=${n(used.cached)} output=${n(used.output)}\n`);
+  appendFileSync(join(settings, "ai-use.log"), `${new Date().toISOString()} ${ai} ${step} input=${n(used.input)} cached=${n(used.cached)} output=${n(used.output)}${"cost" in used ? ` dollars=${n(used.cost)}` : ""}\n`);
 }
 
 /** The provider is busy for a moment: not the plan's limit, and not the job's fault either. */

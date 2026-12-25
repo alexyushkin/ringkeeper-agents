@@ -409,6 +409,25 @@ Not in it: a real phone, a real AI, and clocks that change for summer time, whic
 
 Tested with made-up homes, also from one home to another on Cloudflare's simulator, updated halfway. Not tested: a home with years of work, and what the real free plan answers once a day's rows are used up.
 
+## M5: a key of your own, and a local model
+
+As read on December 25, 2026: OpenRouter's pages on [chat](https://openrouter.ai/docs/api-reference/chat-completion), [tools](https://openrouter.ai/docs/features/tool-calling), [fixed shapes](https://openrouter.ai/docs/features/structured-outputs), [providers](https://openrouter.ai/docs/guides/routing/provider-selection), [errors](https://openrouter.ai/docs/api-reference/errors) and [limits](https://openrouter.ai/docs/api-reference/limits), and Ollama's on [chat](https://docs.ollama.com/api/chat), [context](https://docs.ollama.com/context-length) and [cloud models](https://docs.ollama.com/cloud).
+
+- **One piece of code asks both** (`home/src/shared/chat.ts`). It needs no program and no command line. The home can use it too, for work without a computer.
+- **A key without a spending limit is never used.** Teams work while nobody watches, and schedules start by themselves. Only the key's own limit surely stops the spending. OpenRouter lets you set one for each key.
+- **A used-up limit or empty credit counts as out of capacity**, so a backup can take over. A refused key doesn't.
+- **An agent that may use any AI** gets a plan first, then the paid key, then the local model. If a plan is signed out, the paid key can be used too. To rule that out, choose one AI for the agent.
+- **You choose the model.** A name that picks another model each time is refused, because nobody could tell what it costs. So is one that can't use tools.
+- **Only providers that don't keep or train on what is sent.** For work that read from Google, only those that keep nothing at all.
+- **What each question took is noted on the computer**, with its cost in dollars. What isn't said is noted as unknown.
+- **The key stays on the computer**, in the same file as the helper's own key, and goes only to OpenRouter. You paste it into the window, where it isn't shown. The installer will move both into the system's own key store.
+- **A local model must run on this computer.** Ollama also offers models that run on its own computers. Those are refused, because clients' data would leave.
+- **A step that is too long for the local model isn't asked.** Ollama would leave out the beginning, where the rules are, without saying so. How long that is, is an estimate.
+- **Neither can search the web.** They can open pages. OpenRouter sells a search, which would cost extra.
+- **The AIs of a computer can be changed later.** The home hears it when the helper starts. What was finished with an AI that is gone since still counts.
+
+Tested with made-up versions of both services, built from their documentation. No real OpenRouter or Ollama was asked. So it isn't known how well any model does the work, or whether a real one accepts every question.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

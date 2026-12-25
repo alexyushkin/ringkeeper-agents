@@ -54,6 +54,8 @@ export interface HelperParts {
   atOnce?: number;
   /** The helper's own key, so it can be hidden wherever it turns up. */
   key: string;
+  /** The user's own keys for AIs, for the same reason. */
+  keys?: string[];
   say: (line: string) => void;
   live?: (onLook: () => void) => Live;
   timing?: Timing;
@@ -283,7 +285,7 @@ export class Helper {
     let tools: Tool[] = [];
     /** What the AI asks the user to change. It goes along with the result, and nothing happens here. */
     const wanted: Proposal[] = [];
-    const hide = () => [this.parts.key, ...(this.parts.connect?.hide() ?? [])];
+    const hide = () => [this.parts.key, ...(this.parts.keys ?? []), ...(this.parts.connect?.hide() ?? [])];
     /** The tools that gave an answer, now or for an earlier result of this job. Only those can be a source. */
     const used = new Set([...job.done, ...(job.fix ?? [])].flatMap((d) => d.sources.filter((s) => !s.url).map((s) => s.title)));
     try {

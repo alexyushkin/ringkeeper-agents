@@ -201,3 +201,70 @@ describe("what the user is told while the main AI is out of capacity", () => {
     assert.match(waits(a, b), /The backup can't be used either: Codex is signed out on Laptop B\. Sign in to it there, then press Try again\.$/);
   });
 });
+
+describe("an agent that may use any AI", () => {
+  test("gets a plan first, then what costs money for each question, then the local model", () => {
+    const a = pair("Laptop A", "Ollama", "OpenRouter", "Codex", "Claude");
+    core.ask(1, "Open a bakery", "request-12345");
+    const used: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const j = take(a);
+      used.push(j.ai!);
+      limit(a, j);
+    }
+    assert.deepEqual(used, ["Codex", "Claude", "OpenRouter", "Ollama"]);
+    assert.equal(next(a).status, "resting");
+  });
+
+  test("two jobs at once share the plans before anything is paid for", () => {
+    const a = pair("Laptop A", "OpenRouter", "Claude");
+    core.ask(1, "Open a bakery", "request-12345");
+    core.ask(1, "Open a café", "request-23456");
+    const one = take(a);
+    assert.deepEqual([one.ai, take(a, undefined, one).ai], ["Claude", "Claude"]);
+  });
+});
+
+describe("AIs that are added to a computer or taken away later", () => {
+  const says = (helper: number, ...ais: string[]) => core.next(helper, true, [], undefined, { ais });
+  const has = () => core.overview().helpers[0].ais;
+
+  test("the home hears it when the helper starts, and only then", () => {
+    const a = pair("Laptop A", "Claude");
+    says(a, "Claude", "OpenRouter");
+    assert.deepEqual(has(), ["Claude", "OpenRouter"]);
+    core.next(a, false, [], undefined, { ais: ["Codex"] });
+    assert.deepEqual(has(), ["Claude", "OpenRouter"]);
+    says(a);
+    assert.deepEqual(has(), ["Claude", "OpenRouter"], "a computer without any AI says nothing");
+    says(a, "Claude", "Claude", `x${"y".repeat(99)}`);
+    assert.deepEqual(has(), ["Claude", `x${"y".repeat(39)}`]);
+  });
+
+  test("a job that waited for that AI starts, and the rest of one that is gone doesn't hold anything up", () => {
+    const a = pair("Laptop A", "Claude");
+    pair("Laptop B", "OpenRouter");
+    start(a, "OpenRouter", null);
+    nothing(a);
+    const got = says(a, "Claude", "OpenRouter");
+    assert.ok(got.status === "job" && got.job.ai === "OpenRouter");
+    limit(a, got.job);
+    says(a, "Claude");
+    assert.deepEqual(home.sql("SELECT rests, resting_until FROM helpers").map((h) => [h.rests, h.resting_until]), [["{}", null], ["{}", null]]);
+    // Added again: the rest is forgotten, and the first question shows whether the limit is still there.
+    assert.equal(says(a, "Claude", "OpenRouter").status, "job");
+  });
+
+  test("what was finished with an AI that is gone since is kept, and the job goes on elsewhere", () => {
+    const a = pair("Laptop A", "Claude", "OpenRouter");
+    start(a, "OpenRouter", null);
+    const j = take(a);
+    says(a, "Claude");
+    assert.equal(save(a, j), "saved");
+    assert.equal(core.save(a, { job: j.id, handover: j.handover, ai: "Codex", n: 2, item: { title: "R", text: "T", points: [], sources: [], decisions: [], questions: [] } }).status, "rejected", "one it never had");
+    giveBack(a, j, { why: "trouble", what: "missing" });
+    assert.equal(core.overview().helpers[0].problem, "");
+    const b = pair("Laptop B", "OpenRouter");
+    assert.deepEqual(take(b).left, [2, 3]);
+  });
+});

@@ -212,7 +212,7 @@ async function helperRoute(
   const sent = request.method === "POST" ? await body(request) : {};
   if (at === "POST /helper/next") {
     const holding = Array.isArray(sent.holding) ? sent.holding.filter((n): n is number => Number.isInteger(n)).slice(0, 50) : [];
-    return json(await call("next", helper, sent.started === true, holding, undefined, { changes: sent.changes === true, full: sent.full === true }));
+    return json(await call("next", helper, sent.started === true, holding, undefined, { changes: sent.changes === true, full: sent.full === true, ...(sent.started === true && Array.isArray(sent.ais) ? { ais: sent.ais.filter((a): a is string => typeof a === "string") } : {}) }));
   }
   if (at === "POST /helper/clients") return json(await call("clientNames"));
   if (at === "POST /helper/tools") return json(await call("linksFrom", helper, sent as unknown as ToolReport));

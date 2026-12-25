@@ -1,0 +1,93 @@
+// OpenRouter with the user's key, and Ollama on this computer. The key is kept here and goes to OpenRouter only.
+import { readFileSync } from "node:fs";
+import { request as plain } from "node:http";
+import { request as locked } from "node:https";
+import { join } from "node:path";
+import { OLLAMA, OPENROUTER, OPENROUTER_URL, chat, look } from "../../home/src/shared/chat.ts";
+import type { ChatTool, Send, Service } from "../../home/src/shared/chat.ts";
+import { stepName } from "./ai.ts";
+import type { Ai } from "./ai.ts";
+import { question, shapeFor } from "./question.ts";
+import { noteUse } from "./real-ai.ts";
+import type { Offer } from "./tools.ts";
+
+/** What the user chose for one of them on this computer. */
+export interface Chosen {
+  model: string;
+  key?: string;
+  context?: number;
+}
+
+const MOST = 20_000_000;
+const MINUTES = 20;
+
+/** A local model can think for longer than fetch waits. This one waits until the signal says stop, and follows no
+ * other address, so a key never goes anywhere else. */
+export const send: Send = (url, { method, headers, body }, signal) => new Promise((done, no) => {
+  const req = (url.startsWith("https:") ? locked : plain)(url, { method, headers: { ...headers, ...(body === undefined ? {} : { "Content-Length": String(Buffer.byteLength(body)) }) }, signal }, (res) => {
+    let text = "";
+    res.setEncoding("utf8").on("data", (d: string) => {
+      if ((text += d).length > MOST) req.destroy(new Error("Too much."));
+    });
+    res.on("error", no).on("end", () => {
+      const header = (n: string) => String(res.headers[n] ?? "") || null;
+      done({ status: res.statusCode ?? 0, header, text });
+    });
+    // Cut off in the middle.
+    res.on("close", () => no(new Error("No whole answer.")));
+  });
+  req.on("error", no).end(body);
+});
+
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+/** Ollama's own setting for another port. Another computer isn't a local model, so that is never used. */
+function ollamaUrl(set = process.env.OLLAMA_HOST ?? ""): string {
+  const port = /^(?:https?:\/\/)?[^/]*?:(\d{1,5})\/?$/.exec(set)?.[1] ?? "11434";
+  return `http://127.0.0.1:${port}`;
+}
+/** Tests use a made-up OpenRouter on this computer. Nowhere else can be set, because the key would go there. */
+function routerUrl(set = process.env.RINGKEEPER_AGENTS_TEST_OPENROUTER ?? ""): string {
+  return LOCAL.test(set) ? set : OPENROUTER_URL;
+}
+
+export const serviceOf = (name: string, c: Chosen): Service => (name === OPENROUTER
+  ? { name: OPENROUTER, url: routerUrl(), model: c.model, key: c.key ?? "" }
+  : { name: OLLAMA, url: ollamaUrl(), model: c.model, ...(c.context ? { context: c.context } : {}) });
+
+/** The step's tools, reached the same way as by the other AIs' programs, so the same limits hold. */
+async function reach(offer: Offer, signal: AbortSignal): Promise<{ tools: ChatTool[]; use(name: string, input: unknown): Promise<string> }> {
+  const call = async (method: string, params: object) => {
+    const r = await send(offer.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${offer.key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, signal);
+    return (JSON.parse(r.text) as { result: any }).result;
+  };
+  const { tools } = await call("tools/list", {});
+  return {
+    tools: tools.map((t: { name: string; description: string; inputSchema: object }) => ({ name: t.name, about: t.description, input: t.inputSchema })),
+    use: async (name, input) => {
+      try {
+        return String((await call("tools/call", { name, arguments: input })).content[0].text);
+      } catch {
+        return "It didn't work this time.";
+      }
+    },
+  };
+}
+
+export function chatAi(s: Service, settings: string): Ai {
+  return {
+    name: s.name,
+    async ready() {
+      const wrong = await look(s, send, AbortSignal.timeout(30_000));
+      return wrong?.status === "trouble" ? wrong : null;
+    },
+    async ask(brief, folder, asked, offer) {
+      const signal = AbortSignal.any([asked, AbortSignal.timeout(MINUTES * 60_000)]);
+      const wrong = await look(s, send, signal);
+      if (wrong) return wrong;
+      const { name, shape } = shapeFor(brief);
+      const { tools, use } = offer ? await reach(offer, signal) : { tools: [], use: async () => "" };
+      const pictures = brief.reads.flatMap((r) => (r.file ? [{ name: r.file, data: readFileSync(join(folder, r.file)).toString("base64") }] : []));
+      return chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools, use }, send, signal, (u) => noteUse(settings, `${s.name} ${s.model}`, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), u));
+    },
+  };
+}

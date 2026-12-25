@@ -23,6 +23,8 @@ export interface Brief {
   feedback: Feedback[];
   /** For the lead: think up a team for what the user describes, and do none of it. */
   design?: boolean;
+  /** It holds something from Google. */
+  google?: boolean;
   title: string;
   instructions: string;
   items: number;
@@ -86,7 +88,7 @@ export function briefFor(job: Job): Brief {
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], feedback: job.feedback ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
-    ...(job.design ? { design: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
+    ...(job.design ? { design: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...wanted(i.changes) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: (job.reads ?? []).map(({ n, ...r }) => (n ? { ...r, file: pictureFile(n) } : r)), shelf: job.shelf ?? [],
     fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes) } : null, check: job.check ?? [], others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },

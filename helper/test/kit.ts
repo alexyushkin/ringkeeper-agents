@@ -125,8 +125,9 @@ export class World {
 
 /** Runs the helper as its own program, as a user does. */
 /** The helper as its own program. It never sees the Ringkeeper Connect of whoever runs the tests: only a folder a test gives. */
-export function runHelper(args: string[], connect = join(tmpdir(), "no-connect-here")): { child: ChildProcess; out: () => string; ended: Promise<number | null> } {
-  const child = spawn(process.execPath, [MAIN, ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, RINGKEEPER_DATA_DIR: connect } });
+export function runHelper(args: string[], connect = join(tmpdir(), "no-connect-here"), env: Record<string, string> = {}, typed?: string): { child: ChildProcess; out: () => string; ended: Promise<number | null> } {
+  const child = spawn(process.execPath, [MAIN, ...args], { stdio: [typed === undefined ? "ignore" : "pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, ...env, RINGKEEPER_DATA_DIR: connect } });
+  child.stdin?.on("error", () => {}).end(typed);
   let out = "";
   child.stdout!.setEncoding("utf8").on("data", (d: string) => (out += d));
   child.stderr!.setEncoding("utf8").on("data", (d: string) => (out += d));

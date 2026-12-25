@@ -1,0 +1,290 @@
+// An AI that is asked directly, without a program of its own: OpenRouter with the user's key, or Ollama on the same
+// computer. The helper and the home both use this, so it needs nothing from either: whoever uses it says how to send.
+// Checked on December 25, 2026 against https://openrouter.ai/docs (chat completions, tool calling, structured outputs,
+// provider routing, errors, limits) and https://docs.ollama.com (api/chat, api/tags, context-length, cloud).
+import type { Trouble } from "./trouble.ts";
+
+export const OPENROUTER = "OpenRouter";
+export const OLLAMA = "Ollama";
+export const OPENROUTER_URL = "https://openrouter.ai/api/v1";
+/** What Ollama advises for work with tools. OpenRouter shortens long questions by itself for models with very little. */
+export const CONTEXT = 64_000;
+/** The longest answer, thinking included. It is also what one question can cost at most, apart from what goes in. */
+const MOST_OUT = 16_000;
+/** How often the AI may use its tools before it has to finish. */
+const ROUNDS = 30;
+const BUSY = 5 * 60_000;
+
+export interface Got {
+  status: number;
+  /** In small letters. */
+  header(name: string): string | null;
+  text: string;
+}
+/** Sends one request and doesn't follow it anywhere else. No clear answer: it throws. */
+export type Send = (url: string, how: { method: "GET" | "POST"; headers: Record<string, string>; body?: string }, signal: AbortSignal) => Promise<Got>;
+
+export interface Service {
+  name: typeof OPENROUTER | typeof OLLAMA;
+  url: string;
+  model: string;
+  /** Only OpenRouter needs one. */
+  key?: string;
+  /** Only for Ollama: how much it keeps in mind at once. */
+  context?: number;
+}
+
+export interface ChatTool {
+  name: string;
+  about: string;
+  input: object;
+}
+
+export interface ChatQuestion {
+  text: string;
+  /** Pictures as base64 JPEG, with the names the text uses. */
+  pictures: { name: string; data: string }[];
+  answer: { name: string; shape: object };
+  tools: ChatTool[];
+  /** It holds something from Google, so nobody on the way may keep it. */
+  google?: boolean;
+  /** Does what a tool does, and gives back what the AI may see. It never throws for something the AI did wrong. */
+  use(name: string, input: unknown): Promise<string>;
+}
+
+/** What the questions took. undefined: the service didn't say, so it isn't known. */
+export interface Used {
+  input?: number;
+  cached?: number;
+  output?: number;
+  /** In US dollars. */
+  cost?: number;
+}
+
+export type ChatEnd =
+  | { status: "ok"; value: unknown }
+  | { status: "limit"; until?: number; message: string }
+  | { status: "trouble"; what: Trouble; detail?: string }
+  | { status: "failed"; message: string };
+
+type Json = Record<string, any>;
+type Call = { id?: string; name: string; input: unknown };
+type Turn = { message: Json; text: string; calls: Call[]; cut: boolean; used: Used };
+class Ended extends Error {
+  readonly end: ChatEnd;
+  constructor(end: ChatEnd) {
+    super(end.status);
+    this.end = end;
+  }
+}
+const failed = (message: string) => new Ended({ status: "failed", message });
+const unsafe = (detail: string): ChatEnd => ({ status: "trouble", what: "unsafe", detail });
+const object = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null);
+const known = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const isRouter = (s: Service) => s.name === OPENROUTER;
+const headers = (s: Service): Record<string, string> => ({ "Content-Type": "application/json", ...(s.key ? { Authorization: `Bearer ${s.key}` } : {}) });
+
+async function ask(s: Service, path: string, body: Json | null, send: Send, signal: AbortSignal): Promise<Json> {
+  let got: Got;
+  try {
+    got = await send(s.url + path, { method: body ? "POST" : "GET", headers: headers(s), ...(body ? { body: JSON.stringify(body) } : {}) }, signal);
+  } catch {
+    if (signal.aborted) throw failed(`${s.name} took too long.`);
+    // Nothing listens there: Ollama isn't running. OpenRouter can be back in a moment.
+    if (!isRouter(s)) throw new Ended({ status: "trouble", what: "missing", detail: "Ollama isn't running on this computer. Open it, or install it from ollama.com." });
+    throw new Ended(busy(s));
+  }
+  const said = object(parsed(got.text));
+  // OpenRouter can answer "all good" and still report an error inside.
+  if (got.status >= 200 && got.status < 300 && said && !said.error) return said;
+  throw new Ended(wrong(s, got, said));
+}
+
+const busy = (s: Service, wait = BUSY): ChatEnd => ({ status: "limit", until: Date.now() + wait, message: `${s.name} is too busy right now.` });
+
+/** Goes by the numbers the service documents, never by its words: those can hold parts of the question or the key. */
+function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
+  const error = object(said?.error);
+  const inside = typeof error?.code === "number" ? error.code : undefined;
+  const code = got.status >= 200 && got.status < 300 ? (inside ?? 502) : got.status;
+  const seconds = Number(got.header("retry-after") ?? NaN);
+  const wait = seconds > 0 ? Math.min(seconds * 1000, 24 * 3_600_000) : BUSY;
+  if (!isRouter(s)) {
+    if (code === 404) return { status: "trouble", what: "missing", detail: `Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}` };
+    if (code === 401 || code === 402 || code === 403) return unsafe("Ollama wants a sign-in for this model, so it doesn't run on this computer. Choose one that does.");
+    if (code === 429 || code === 503) return busy(s, wait);
+    return { status: "failed", message: "Ollama stopped with an error." };
+  }
+  if (code === 401) return { status: "trouble", what: "key_refused" };
+  // Out of money, or the key's own limit is used up. With a time to wait it is only money held for other questions.
+  if (code === 402 || (code === 403 && object(error?.metadata)?.limit_source)) {
+    return seconds > 0 ? busy(s, wait) : { status: "limit", message: "The OpenRouter key has used up its spending limit or its credit." };
+  }
+  if ([408, 429, 500, 502, 503, 504, 524, 529].includes(code)) return busy(s, wait);
+  if (code === 404) return unsafe(`OpenRouter has nobody for the model ${s.model} who keeps your data out of training, or none who keeps nothing at all, which work from Google needs. Choose another model.`);
+  return { status: "failed", message: "OpenRouter didn't take the question." };
+}
+
+function callsIn(message: Json): Call[] {
+  return (Array.isArray(message.tool_calls) ? message.tool_calls : []).map((c: Json) => {
+    const f = object(c?.function) ?? {};
+    return { ...(typeof c?.id === "string" ? { id: c.id } : {}), name: String(f.name ?? ""), input: typeof f.arguments === "string" ? parsed(f.arguments || "{}") : f.arguments };
+  });
+}
+
+const toolList = (tools: ChatTool[]) => tools.map((t) => ({ type: "function", function: { name: t.name, description: t.about, parameters: t.input } }));
+
+/** One question to the service. `finish`: no tools any more, only the answer in its shape. */
+async function turn(s: Service, q: ChatQuestion, messages: Json[], finish: boolean, send: Send, signal: AbortSignal): Promise<Turn> {
+  if (isRouter(s)) {
+    const got = await ask(s, "/chat/completions", {
+      model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT,
+      // Every question of a talk with tools has to list them.
+      ...(q.tools.length ? { tools: toolList(q.tools), tool_choice: finish ? "none" : "auto" } : {}),
+      ...(finish ? { response_format: { type: "json_schema", json_schema: { name: q.answer.name, strict: true, schema: q.answer.shape } } } : {}),
+      // Nobody who keeps the questions or learns from them, and nobody who would leave a part of this out.
+      provider: { data_collection: "deny", require_parameters: true, ...(q.google ? { zdr: true } : {}) },
+    }, send, signal);
+    const choice = object(Array.isArray(got.choices) ? got.choices[0] : null);
+    const message = object(choice?.message);
+    if (choice?.error || !message) throw new Ended(wrong(s, { status: 200, header: () => null, text: "" }, { error: choice?.error ?? {} }));
+    const u = object(got.usage) ?? {};
+    const { content = null, tool_calls, reasoning_details } = message;
+    return {
+      // Some models want their own thinking back with the next question.
+      message: { role: "assistant", content, ...(tool_calls?.length ? { tool_calls } : {}), ...(reasoning_details ? { reasoning_details } : {}) },
+      text: typeof content === "string" ? content : "", calls: finish ? [] : callsIn(message), cut: choice!.finish_reason === "length",
+      used: { input: known(u.prompt_tokens), cached: known(object(u.prompt_tokens_details)?.cached_tokens), output: known(u.completion_tokens), cost: known(u.cost) },
+    };
+  }
+  const context = s.context ?? CONTEXT;
+  // Ollama leaves out the beginning of what doesn't fit, without a word. That is where the rules are.
+  // In bytes, because a letter of most other alphabets takes more room than an English one.
+  const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+  const long = messages.reduce((n, m) => n + size({ ...m, images: undefined }), size(q.tools));
+  if (long / 2.5 > context - Math.min(MOST_OUT, context / 4)) throw failed("This step is too long for the local model on this computer.");
+  const got = await ask(s, "/api/chat", {
+    model: s.model, messages, stream: false, options: { num_ctx: context, num_predict: Math.min(MOST_OUT, Math.floor(context / 4)) },
+    // Asked for both at once, a model would have to answer instead of using a tool.
+    ...(finish ? { format: q.answer.shape } : q.tools.length ? { tools: toolList(q.tools) } : {}),
+  }, send, signal);
+  const message = object(got.message);
+  if (!message || got.done !== true) throw failed("Ollama's answer wasn't complete.");
+  return {
+    message, text: typeof message.content === "string" ? message.content : "", calls: finish ? [] : callsIn(message), cut: got.done_reason === "length",
+    used: { input: known(got.prompt_eval_count), cached: known(got.prompt_eval_cached_count), output: known(got.eval_count), cost: 0 },
+  };
+}
+
+/** The answer in a text, if it is one: JSON with everything the shape asks for. */
+function answerIn(text: string, shape: object): unknown {
+  const plain = /^\s*```(?:json)?\s*\n([\s\S]*?)\n\s*```\s*$/.exec(text)?.[1] ?? text;
+  const v = object(parsed(plain));
+  const needs = (shape as { required?: string[] }).required ?? [];
+  return v && needs.every((k) => Object.hasOwn(v, k)) ? v : undefined;
+}
+
+const toolAnswer = (s: Service, c: Call, content: string): Json => (isRouter(s) ? { role: "tool", tool_call_id: c.id ?? "", content } : { role: "tool", tool_name: c.name, content });
+
+/** Asks, lets the AI use its tools, and gives back its answer in the shape. `noted` hears what every question took. */
+export async function chat(s: Service, q: ChatQuestion, send: Send, signal: AbortSignal, noted: (u: Used) => void = () => {}): Promise<ChatEnd> {
+  const total: Used = { input: 0, cached: 0, output: 0, cost: 0 };
+  let asked = 0;
+  const one = async (messages: Json[], finish: boolean): Promise<Turn> => {
+    // A question that got no answer may still have been charged.
+    let used: Used = {};
+    asked++;
+    try {
+      const t = await turn(s, q, messages, finish, send, signal);
+      used = t.used;
+      if (t.cut) throw failed(`${s.name}'s answer was too long and got cut off.`);
+      return t;
+    } finally {
+      for (const k of ["input", "cached", "output", "cost"] as const) total[k] = total[k] === undefined || used[k] === undefined ? undefined : total[k]! + used[k]!;
+    }
+  };
+  try {
+    const text = `${q.text}${q.pictures.length ? `\n\nThe pictures are attached, in this order: ${q.pictures.map((p) => p.name).join(", ")}.` : ""}\n\nYour answer is one JSON object of this shape, and nothing else:\n${JSON.stringify(q.answer.shape)}`;
+    const messages: Json[] = [isRouter(s)
+      ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${p.data}` } }))] : text }
+      : { role: "user", content: text, ...(q.pictures.length ? { images: q.pictures.map((p) => p.data) } : {}) }];
+    for (let round = 0; q.tools.length && round < ROUNDS; round++) {
+      const t = await one(messages, false);
+      messages.push(t.message);
+      if (!t.calls.length) {
+        const value = answerIn(t.text, q.answer.shape);
+        if (value !== undefined) return { status: "ok", value };
+        break;
+      }
+      for (const c of t.calls) {
+        const said = c.input === undefined ? "What you asked isn't readable." : await q.use(c.name, c.input);
+        if (signal.aborted) throw failed(`${s.name} took too long.`);
+        messages.push(toolAnswer(s, c, said));
+      }
+    }
+    if (q.tools.length) messages.push({ role: "user", content: "Now give your answer, in the shape you were told. You have no tools any more. Say what is missing." });
+    const value = answerIn((await one(messages, true)).text, q.answer.shape);
+    return value === undefined ? { status: "failed", message: `${s.name}'s answer wasn't readable.` } : { status: "ok", value };
+  } catch (e) {
+    if (e instanceof Ended) return e.end;
+    throw e;
+  } finally {
+    if (asked) noted(total);
+  }
+}
+
+/** Whether it can be used, without asking the AI anything. null: all good. */
+export async function look(s: Service, send: Send, signal: AbortSignal): Promise<ChatEnd | null> {
+  try {
+    if (isRouter(s)) {
+      const key = object((await ask(s, "/key", null, send, signal)).data);
+      if (!key) return busy(s);
+      // The team works while nobody watches, and schedules start by themselves. Only the key can stop the spending.
+      if (typeof key.limit !== "number") return unsafe("This OpenRouter key has no spending limit. Set one for it at openrouter.ai, under Keys.");
+      if (typeof key.limit_remaining === "number" && key.limit_remaining <= 0) return { status: "limit", message: "The OpenRouter key has used up its spending limit." };
+      return null;
+    }
+    const { models } = await ask(s, "/api/tags", null, send, signal);
+    const full = s.model.includes(":") ? s.model : `${s.model}:latest`;
+    const mine = (Array.isArray(models) ? models : []).map(object).find((m) => m?.name === full || m?.model === full);
+    if (!mine) return { status: "trouble", what: "missing", detail: `Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}` };
+    // Such a model looks like a local one, but sends everything to other computers.
+    if (mine.remote_host || mine.remote_model || /[:-]cloud$/.test(full)) return unsafe(`The model ${s.model} runs on Ollama's computers, not on this one. Choose one that runs here.`);
+    return null;
+  } catch (e) {
+    if (e instanceof Ended) return e.end;
+    throw e;
+  }
+}
+
+/** Whether the model is right for a team, when the user chooses it. "" when it is. This costs nothing. */
+export async function fits(s: Service, send: Send, signal: AbortSignal): Promise<string> {
+  try {
+    if (isRouter(s)) {
+      if (s.model.startsWith("openrouter/")) return `${s.model} picks another model each time, so nobody can tell what it costs. Choose one model.`;
+      const { data } = await ask(s, "/models", null, send, signal);
+      const id = s.model.replace(/:(nitro|floor|exacto)$/, "");
+      const m = (Array.isArray(data) ? data : []).map(object).find((x) => x?.id === id);
+      if (!m) return `OpenRouter has no model called ${s.model}. Copy its name from openrouter.ai/models, such as maker/model.`;
+      const can = Array.isArray(m.supported_parameters) ? m.supported_parameters : [];
+      if (!can.includes("tools") || !can.includes("structured_outputs")) return `${s.model} can't use tools or can't answer in a fixed shape, and a team needs both. Choose another one.`;
+      return typeof m.context_length === "number" && m.context_length < CONTEXT ? `${s.model} can't keep enough in mind for a team's work. Choose one with a context of at least ${CONTEXT.toLocaleString("en-US")}.` : "";
+    }
+    const { capabilities } = await ask(s, "/api/show", { model: s.model }, send, signal);
+    return Array.isArray(capabilities) && !capabilities.includes("tools") ? `${s.model} can't use tools, and a team needs that. Choose another one.` : "";
+  } catch (e) {
+    if (!(e instanceof Ended)) throw e;
+    const { end } = e;
+    if (end.status === "trouble") return end.detail ?? "OpenRouter doesn't accept this key.";
+    return end.status === "ok" ? "" : end.message;
+  }
+}
