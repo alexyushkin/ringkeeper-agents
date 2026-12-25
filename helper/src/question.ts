@@ -66,7 +66,7 @@ Check the results below, each by itself. You aren't told who made them, and it d
 - Every point has a label, "checked" or "assumed". The user sees the labels, but you don't, so that they can't sway you. Even if the job asks for labels, take it that they are there. Never ask for them, and never send a result back because you see none.
 - "before" is what you asked to change in the version before this one, if you did. "user" is what the user asked for. Check that it was done.
 - A source without a link is a note, a file, or a place the maker looked things up in. That is fine.
-- The job may have used notes that you aren't given. Don't send a result back only because it names one.
+- The job may have used notes, or results of other members, that you aren't given. Don't send a result back only because it names one, or a person or a place from it.
 ${b.check.some((c) => c.changes) ? `- "changes" are what the user will be asked to allow if this result passes, with the exact details. None of it has happened. Check that the job needs each one and that its details are right and complete. If the text says that one was already made, send it back. The maker can only ask: whether the text says that the user is asked, was asked or will be asked is all the same, and nothing can be looked up after the change yet. That is no reason to send it back.
 ` : ""}- "others" are the titles of results of this job that are finished. A result that repeats one of them or another one below isn't ok.
 Say about every result: "n" is its number. "ok" is true if it can stay as it is. Send back only what is wrong or missing, not what you would have written differently. "notes" says exactly what to change, in plain words, and is empty when it is ok.

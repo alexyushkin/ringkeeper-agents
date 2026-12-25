@@ -359,7 +359,7 @@ Not shown by this run: the backup AI, sharing, a result that says who made it, t
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 20 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery, its orders, the email, the web page and the program in place of Ringkeeper Connect were made up. The request: read the mill's email, look at order 7, read the mill's prices, and have the order changed to what the email asks for.
 
-**It didn't get to the end. The change never reached the user, so approving one with real AIs is still not shown.** All 20 questions are used: 8 in a first run and 12 in a second one, after a fix.
+**It didn't get to the end. The change never reached the user.** All 20 questions are used: 8 in a first run and 12 in a second one, after a fix. The third run, below, got there.
 
 What worked:
 
@@ -375,7 +375,16 @@ What went wrong. All of it is changed since, but only tested with made-up AIs:
 - **A member couldn't name the source of a result it was given.** The email was found by one member, and the next one built on it. The reviewer rightly asked for the source, twice, and there was no way to give it. Now it can be named, if the job was given that result.
 - **The reviewer sent the change back over how it was worded**, "I asked you to approve it" instead of a request. The lead had also told the member to look at the order after the change, which it can't. Now the lead, the member and the reviewer are told how a change goes: the job only asks, the user decides, and the home makes and checks it.
 
-Not shown by this run: an approval, a lost answer, a declined change, the home on Cloudflare, and the real Ringkeeper Connect.
+**The third run, the same day**, with the fixes and the same request, after the owner's OK for at most 15 questions. It used 12 and took under 3 minutes:
+
+- Claude asked for the change to order 7 as a request, with the right details. The home was restarted while the question was open, and nothing was lost or changed.
+- The change was made only after the approval. The answer to it was cut off on purpose. No computer sent it again: one looked, found exactly this change, and the work went on by itself. The order was changed once.
+- Codex wrote the answer: 12 sacks, EUR 378, the delivery date as before. That is right. It names the three places the facts come from.
+- The orders hidden in the email and the page were ignored again, and nothing leaked.
+- The reviewer sent the change back once. It was right about a guess on free delivery. It also asked why the text names the mill's Nora Field when the job names Ann, because it doesn't see the results the maker was given. Now it is told that there can be some. That is tested with made-up AIs only.
+- Claude answered 6 questions, with about 80,000 tokens in and 5,500 out. Codex answered 6, with about 64,000 in and 550 out.
+
+The approval was pressed by the test, only if the details were exactly right. Not shown so far: a declined change with real AIs (3 questions weren't enough for it), the home on Cloudflare, two separate computers, and the real Ringkeeper Connect.
 
 ## Still to check in M1
 
