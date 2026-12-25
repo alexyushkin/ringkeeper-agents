@@ -8,6 +8,10 @@ const has = (...names) => names.every((n) => !!env[n]);
 const azure = has("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_SIGNING_ENDPOINT", "AZURE_SIGNING_ACCOUNT", "AZURE_SIGNING_PROFILE");
 const mac = has("CSC_LINK");
 
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
+const { Arch } = require("electron-builder");
+
 /** @type {import("electron-builder").Configuration} */
 module.exports = {
   appId: "com.ringkeeper.agents",
@@ -26,6 +30,11 @@ module.exports = {
     { from: "../home/package.json", to: "home/package.json" },
     { from: "../LICENSE", to: "LICENSE.txt" },
   ],
+  // A missing folder would only be a warning, and the app would come without its Node.
+  beforePack: ({ electronPlatformName, arch }) => {
+    const node = join(__dirname, "node", `${electronPlatformName}-${Arch[arch]}`);
+    if (!existsSync(node)) throw new Error(`${node} isn't there. Run: npm run node -- ${electronPlatformName}-${Arch[arch]}`);
+  },
   asar: true,
   electronLanguages: ["en-US"],
   // What the app doesn't need is off, so another program can't use the app as its own.
@@ -52,7 +61,8 @@ module.exports = {
   },
 
   mac: {
-    target: [{ target: "dmg", arch: ["arm64", "x64"] }, { target: "zip", arch: ["arm64", "x64"] }],
+    // Both kinds of Mac: --arm64 --x64.
+    target: ["dmg", "zip"],
     category: "public.app-category.productivity",
     icon: "../brand/ico/app.icns",
     // Only in the menu bar, like the tray on Windows.
