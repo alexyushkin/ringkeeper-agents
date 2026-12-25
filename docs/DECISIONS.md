@@ -263,6 +263,15 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - **"No long dashes" and "no curly quotes" become writing rules**, which your home checks itself.
 - It understands English only. In another language, use "Say what to do next time".
 
+**What the agents work out themselves**
+
+- **Only the lead suggests, while it writes the final answer**, so it costs no extra question to an AI. For that step it gets what you and the reviewer did with the results: sent back, edited, dropped, accepted as it was, and changes you declined. If there was none of that, it isn't asked.
+- **A suggestion does nothing until you say yes.** It then is a rule like any other, for the whole team or one member, with Undo. If you say no, it isn't suggested again.
+- **At most 3 for each piece of work, and 10 waiting in a team.** One that is about the same as a rule you have, or that holds a link or a key, is left out.
+- **Work that read from Google suggests nothing.** Google's rules allow what is learned from its content to be kept for 30 days at most, and a rule has no end.
+- **A rule is only words.** Approvals, tools, limits and what the reviewer sees are kept by your home and the helper, so no rule changes them, whoever worded it.
+- Changing the final answer teaches nothing by itself, because the work is over by then. Use "Say what to do next time".
+
 ## Open
 
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.

@@ -21,7 +21,9 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
       return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}${told}`, items, reads }] };
     }
     const all = brief.results.flatMap((r) => r.items);
-    return { do: "answer", text: `Here are ${all.length} made-up results.\n${all.map((i) => `${i.n}. ${i.title} (${i.links.join(", ") || "no source"})`).join("\n")}` };
+    return { do: "answer", text: `Here are ${all.length} made-up results.\n${all.map((i) => `${i.n}. ${i.title} (${i.links.join(", ") || "no source"})`).join("\n")}`,
+      // "learn from it" in the request: one for each thing that was sent back.
+      ...(/learn from it/i.test(brief.goal) ? { lessons: brief.feedback.filter((f) => f.did === "sent back").map((f) => ({ for: f.member, text: `Name the address in each result (${f.title}).` })) } : {}) };
   }
   if (brief.kind === "review") {
     // "send back 3" in the request: once. "always send back 3": every time.

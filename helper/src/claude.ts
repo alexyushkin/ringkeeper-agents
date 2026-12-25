@@ -75,7 +75,7 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
     async ask(brief, folder, signal, offer) {
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief)), offer, brief.web.search)], question(brief), folder, signal, { more: claudeSettings(offer) });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief), brief.feedback.length > 0), offer, brief.web.search)], question(brief), folder, signal, { more: claudeSettings(offer) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
       return readClaude(ran.out, settings, brief, offer);
     },

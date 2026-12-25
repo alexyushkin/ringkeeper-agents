@@ -92,9 +92,9 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const wrong = await ready();
       if (wrong) return wrong;
       // Written once: another job's Codex may be reading it.
-      const ask = mayAsk(brief);
-      const shapeFile = join(settings, `codex-answer-${brief.kind}${ask ? "-ask" : ""}.json`);
-      if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind, ask)));
+      const ask = mayAsk(brief), learn = brief.feedback.length > 0;
+      const shapeFile = join(settings, `codex-answer-${brief.kind}${ask ? "-ask" : ""}${learn ? "-learn" : ""}.json`);
+      if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind, ask, learn)));
       written.add(shapeFile);
       const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? [])), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };

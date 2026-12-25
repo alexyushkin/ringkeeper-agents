@@ -1,5 +1,5 @@
 // What a real AI is asked, and the shape its answer must have. The same for every provider.
-import { MAX_CHANGES, MAX_JOB_PICTURES, MAX_JOB_TEXT, WEB } from "../../home/src/shared/types.ts";
+import { MAX_CHANGES, MAX_JOB_PICTURES, MAX_JOB_TEXT, MAX_LESSONS, WEB } from "../../home/src/shared/types.ts";
 import type { Brief } from "./ai.ts";
 
 const online = (b: Pick<Brief, "web">) => (b.web.open !== "any" ? "" : `
@@ -101,9 +101,10 @@ ${first
   : '- or, when the results below are enough, set "do" to "answer". Don\'t do missing work yourself: give it out.'}${mayAsk(b) ? `
 - or set "do" to "ask" and write to the user in "text", but only if the work would go wrong without the answer and nothing here tells you. Everything waits until the user answers, so ask all you need to know in this one message, in plain words. For anything small, choose yourself and say so in the end. You can ask ${b.asksLeft === 1 ? "once more" : `${b.asksLeft} more times`}. Leave "jobs" empty.` : ""}`}
 To answer, write the full answer for the user in "text", in plain words, from the results below. Say what is only assumed. Say in plain words where something was looked up, not a tool's technical name. Leave "jobs" empty. ${b.shelf.some((s) => s.byAgent) ? 'Notes in the library with "byAgent" were written by agents during their work. Use them, but never name one as a source: name what the results name. ' : ""}${b.results.some((r) => r.dropped.length) ? 'The user dropped the results named under "dropped": leave them out, and don\'t give them out again.' : ""}
-${b.results.some((r) => r.items.some((i) => i.changes)) ? '"changes" are what a member asked the user to change, and "outcome" is what became of it, from the home\'s own log. Say that something was changed or sent only if its outcome says so, whatever a text says, and say what was declined or didn\'t work.\n' : ""}${answers(b)}${again(b, "this answer")}
+${b.results.some((r) => r.items.some((i) => i.changes)) ? '"changes" are what a member asked the user to change, and "outcome" is what became of it, from the home\'s own log. Say that something was changed or sent only if its outcome says so, whatever a text says, and say what was declined or didn\'t work.\n' : ""}${answers(b)}${b.feedback.length ? `"feedback" is what the user and the reviewer did with the results. If it shows something to do differently, or to keep doing, in all later work, suggest it in "lessons" when you answer: at most ${MAX_LESSONS}, each one short sentence that makes sense by itself, such as "Give prices with tax". "for" is the name of the member who should keep to it, or empty for the whole team. Mostly one or none: nothing that only fits this work, nothing that is a rule already, no links, and nothing about approvals, tools, limits or what the reviewer sees. The user decides about each, so don't mention them in "text".
+` : ""}${again(b, "this answer")}
 Your members and what came back so far.${b.results.some((r) => r.questions.length) ? ' "questions" are what a member couldn\'t settle: settle them if you can.' : ""}
-${data({ members: b.members, results: b.results, ...(b.shelf.length ? { library: b.shelf } : {}) })}`;
+${data({ members: b.members, results: b.results, ...(b.feedback.length ? { feedback: b.feedback } : {}), ...(b.shelf.length ? { library: b.shelf } : {}) })}`;
   }
   return `You are ${b.member.name}, a member of a small team. ${b.member.instructions}${ownWay(b)}
 
@@ -134,9 +135,9 @@ const list = (items: unknown) => ({ type: "array", items });
 const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 
 /** Every field is always asked for: some providers accept nothing else. The home's own check reads the answer. */
-export function answerShape(kind: Brief["kind"], ask = false): object {
+export function answerShape(kind: Brief["kind"], ask = false, learn = false): object {
   if (kind === "lead") {
-    return object({ do: { type: "string", enum: ["give_work", ...(ask ? ["ask"] : []), "answer"] }, jobs: list(object({ member: text, title: text, instructions: text, items: { type: "integer" }, after: list({ type: "integer" }), reads: list({ type: "integer" }) })), text });
+    return object({ do: { type: "string", enum: ["give_work", ...(ask ? ["ask"] : []), "answer"] }, jobs: list(object({ member: text, title: text, instructions: text, items: { type: "integer" }, after: list({ type: "integer" }), reads: list({ type: "integer" }) })), text, ...(learn ? { lessons: list(object({ for: text, text })) } : {}) });
   }
   if (kind === "review") return object({ verdicts: list(object({ n: { type: "integer" }, ok: { type: "boolean" }, notes: text })) });
   return object({

@@ -11,7 +11,7 @@ import { Problem, text, whole } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import { linkText } from "./shared/trouble.ts";
 import { MAX_TOOLS_SHOWN, WEB } from "./shared/types.ts";
-import type { Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
+import type { Lesson, Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
 import type { Writing } from "./shared/writing.ts";
 
 export const DEFAULT_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7, sendBacks: 2 };
@@ -32,6 +32,8 @@ const MAX_SKILL_TEXT = 40_000;
 const MAX_RULES = 30;
 /** The same for what only one agent keeps to. */
 const MAX_OWN = 20;
+/** Suggestions that wait for the user, in one team. */
+const MAX_SUGGESTED = 10;
 /** What each tool does goes along with every question to the AI, so an agent gets a few, not all. */
 const MAX_AGENT_TOOLS = 20;
 
@@ -41,6 +43,8 @@ export const TEAM_TABLES = [
     title TEXT NOT NULL, text TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (agent_id, id, version)) WITHOUT ROWID`,
   // code: what the home itself checks, for the rules it can. The text says the same to the agents.
   // status: used, replaced or removed, or asked: something the user said that may be a rule, and the user hasn't said yet.
+  // declined: an agent suggested it and the user said no, so it isn't suggested again. source: who worded it, the user or
+  // an agent. A rule is always the user's: an agent's words are used only after the user's yes.
   // agent_id is empty for a rule of the whole team. run_id, about: the work it was said in, and about what.
   `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
     source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT,
@@ -83,6 +87,8 @@ export interface Learned {
   against: { id: number; text: string } | null;
   /** The home checks it itself. */
   code: boolean;
+  /** An agent suggested it. */
+  suggested: boolean;
   /** The work read from Google, so the text can hold something that must go again. */
   google: boolean;
 }
@@ -643,7 +649,7 @@ export class Teams {
 
   /** A clear rule is used at once. Nothing is kept twice, and one that says the opposite takes the place of the older one.
    * Returns nothing if the team had it already. */
-  learn(team: number, text: string, run: number, about: string, agent: number | null = null): { id: number; text: string } | null {
+  learn(team: number, text: string, run: number, about: string, agent: number | null = null, source = "user"): { id: number; text: string } | null {
     const said = rule(text);
     const check = agent === null ? checkable(said) : null;
     if (check) {
@@ -654,7 +660,7 @@ export class Teams {
     if (all.some((r) => sameRule(String(r.text), said))) return null;
     const old = all.find((r) => !r.code && opposite(String(r.text), said));
     if (!old) this.room(team, agent);
-    return { id: this.addRule(team, said, null, old ? Number(old.id) : null, agent, { run, about }), text: said };
+    return { id: this.addRule(team, said, null, old ? Number(old.id) : null, agent, { run, about }, source), text: said };
   }
 
   /** Whether another rule still fits. */
@@ -666,6 +672,21 @@ export class Teams {
   askRule(team: number, text: string, stored: string, run: number, about: string, agent: number | null): void {
     if ([...this.kept(team, null), ...(agent === null ? [] : this.kept(team, agent)), ...this.sql("SELECT text FROM rules WHERE team_id = ? AND status = 'asked'", team)].some((r) => sameRule(String(r.text), text))) return;
     this.insertRule(team, stored, "asked", null, null, agent, { run, about });
+  }
+
+  /** What the lead suggests after a piece of work. Nothing uses it until the user says yes. One the user said no to isn't
+   * suggested again. Returns how many are new. */
+  suggest(team: number, run: number, lessons: Lesson[]): number {
+    let added = 0;
+    for (const l of lessons) {
+      const agent = this.agents(team).find((a) => same(a.name, l.for) && a.role !== "reviewer");
+      const known = this.sql("SELECT text FROM rules WHERE team_id = ? AND (status IN ('asked', 'declined') OR (status = 'used' AND (agent_id IS NULL OR agent_id IS ?)))", team, agent?.id ?? null);
+      const open = Number(this.sql("SELECT COUNT(*) AS n FROM rules WHERE team_id = ? AND status = 'asked' AND source = 'agent'", team)[0].n);
+      if (open >= MAX_SUGGESTED || known.some((r) => sameRule(String(r.text), l.text))) continue;
+      this.insertRule(team, l.text, "asked", null, null, agent ? Number(agent.id) : null, { run, about: "lesson" }, "agent");
+      added++;
+    }
+    return added;
   }
 
   /** What was learned in one piece of work, or lately in all of them, with what is still open. */
@@ -683,7 +704,7 @@ export class Teams {
         id: Number(r.id), team: { id: team, name: String(this.sql("SELECT name FROM teams WHERE id = ?", team)[0].name) }, run: Number(r.run_id), text: String(r.text), state: r.status as Learned["state"],
         agent: agent ? { id: Number(agent.id), name: String(agent.name) } : null, about: String(r.about), at: Number(r.made_at),
         against: old ? { id: Number(old.id), text: String(old.text) } : null, code: r.code !== null,
-        google: this.sql("SELECT 1 FROM google WHERE run_id = ?", r.run_id).length > 0,
+        suggested: r.source === "agent", google: this.sql("SELECT 1 FROM google WHERE run_id = ?", r.run_id).length > 0,
       };
     });
   }
@@ -702,9 +723,10 @@ export class Teams {
     const team = Number(this.team(sent.team).id);
     const r = this.sql("SELECT * FROM rules WHERE team_id = ? AND id = ? AND status = 'asked'", team, Number(sent.id))[0];
     if (!r) throw new Problem(ANSWERED);
-    this.close(team, Number(r.id));
+    if (sent.keep !== true && r.source === "agent") this.sql("UPDATE rules SET status = 'declined' WHERE team_id = ? AND id = ?", team, r.id);
+    else this.close(team, Number(r.id));
     if (sent.keep !== true) return { id: Number(r.id) };
-    return { id: this.learn(team, String(r.text), Number(r.run_id), String(r.about), this.keeper(team, sent.agent ?? null))?.id ?? Number(r.id) };
+    return { id: this.learn(team, String(r.text), Number(r.run_id), String(r.about), this.keeper(team, sent.agent ?? null), String(r.source))?.id ?? Number(r.id) };
   }
 
   /** Takes a learned rule back, and brings back the one it took the place of. */
@@ -776,16 +798,16 @@ export class Teams {
     return { id: team };
   }
 
-  private addRule(team: number, said: string, code: string | null, replaces: number | null, agent: number | null = null, from: { run: number; about: string } | null = null): number {
+  private addRule(team: number, said: string, code: string | null, replaces: number | null, agent: number | null = null, from: { run: number; about: string } | null = null, source = "user"): number {
     if (replaces !== null) this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, replaces);
-    return this.insertRule(team, said, "used", code, replaces, agent, from);
+    return this.insertRule(team, said, "used", code, replaces, agent, from, source);
   }
 
-  private insertRule(team: number, said: string, status: string, code: string | null, replaces: number | null, agent: number | null, from: { run: number; about: string } | null): number {
+  private insertRule(team: number, said: string, status: string, code: string | null, replaces: number | null, agent: number | null, from: { run: number; about: string } | null, source = "user"): number {
     // Jobs name the rules they were given, so a number is never used again: only questions are ever deleted, and no job names those.
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM rules WHERE team_id = ?", team)[0].id);
-    this.sql("INSERT INTO rules (team_id, id, agent_id, text, source, status, replaces, made_at, code, run_id, about) VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?, ?, ?)",
-      team, id, agent, said, status, replaces, this.now(), code, from?.run ?? null, from?.about ?? "");
+    this.sql("INSERT INTO rules (team_id, id, agent_id, text, source, status, replaces, made_at, code, run_id, about) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      team, id, agent, said, source, status, replaces, this.now(), code, from?.run ?? null, from?.about ?? "");
     return id;
   }
 

@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
-import type { Change, Job, Proposal, Reading, Shelf, ToCheck } from "../../home/src/shared/types.ts";
+import type { Change, Feedback, Job, Proposal, Reading, Shelf, ToCheck } from "../../home/src/shared/types.ts";
 import { NotStarted, runProgram } from "./program.ts";
 import { offerTools } from "./tools.ts";
 import type { Offer, Tool } from "./tools.ts";
@@ -19,6 +19,8 @@ export interface Brief {
   skills: Job["skills"];
   rules: string[];
   lessons: string[];
+  /** For the lead: what was done with the results, to learn from. Empty: it suggests nothing. */
+  feedback: Feedback[];
   title: string;
   instructions: string;
   items: number;
@@ -80,7 +82,7 @@ export function briefFor(job: Job): Brief {
   return {
     kind: job.kind, n, goal: job.goal, member: job.member,
     // A home or a kept job from before M2 has neither.
-    skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], title: job.title, instructions: job.instructions, items: job.items,
+    skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], feedback: job.feedback ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...wanted(i.changes) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),

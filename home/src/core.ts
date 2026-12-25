@@ -19,7 +19,7 @@ import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, connectionOf, limitsO
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, SEEN, WEB } from "./shared/types.ts";
-import type { DoneItem, Ending, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
+import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -1354,7 +1354,7 @@ export class Core {
     if (move.do === "answer") {
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) move.text = straighten(move.text);
-      const version = this.addResult(t, helperId, ai, JSON.stringify(move));
+      const version = this.addResult(t, helperId, ai, JSON.stringify({ do: move.do, text: move.text }));
       // The length is a limit for one result, not for an answer about all of them.
       const why = broken([move.text], move.text, { ...rules, length: undefined }).join("\n");
       if (why && this.timesBack(t, 0) < limitsOf(run).sendBacks) {
@@ -1368,6 +1368,9 @@ export class Core {
       this.jobTo(t, "done", {});
       this.sql("UPDATE runs SET answer = ? WHERE id = ?", this.google.lock(run.id, move.text), run.id);
       this.event(Number(run.id), "The lead gave the final answer.", { task: Number(t.id), helper: helperId, ai });
+      // Google's rules set an end for what is learned from its content, and a rule has none.
+      const lessons = move.lessons && this.feedback(run.id).length ? this.teams.suggest(Number(run.team_id), Number(run.id), move.lessons) : 0;
+      if (lessons) this.event(Number(run.id), `The lead suggests ${lessons === 1 ? "a rule" : `${lessons} rules`} for later work. Nothing changes until you say yes.`, { task: Number(t.id) });
       this.endRun(run, "done", why ? `The answer still breaks your rules. ${oneLine(why, 300)}` : "");
       return { status: "saved", message: "The answer is saved." };
     }
@@ -2089,7 +2092,7 @@ export class Core {
     const { done, left } = this.itemsOf(t);
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
-      ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
+      ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }), ...google,
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
@@ -2108,6 +2111,27 @@ export class Core {
       }),
       fix: this.toFix(t),
     };
+  }
+
+  /** What the user and the reviewer did with the results of this work. Empty once it may have read from Google. */
+  private feedback(runId: Value): Feedback[] {
+    if (this.google.ever(runId)) return [];
+    const cut = (v: unknown) => { const s = String(v ?? ""); return s.length > 600 ? `${s.slice(0, 600)}…` : s; };
+    const did = { back: "sent back", edited: "edited", dropped: "dropped", ok: "accepted as it was" } as const;
+    const of = (task: Value, n: Value, version: number) => {
+      const p = this.sql("SELECT item FROM progress WHERE task_id = ? AND n = ? AND version = ?", task, n, version)[0];
+      return p ? (JSON.parse(String(p.item)) as Item) : undefined;
+    };
+    const said = this.sql(`SELECT c.*, t.agent_id AS maker, t.agent_version FROM checks c JOIN tasks t ON t.id = c.task_id WHERE t.run_id = ? AND t.kind = 'member'
+      AND (c.by_whom = 'user' OR (c.by_whom = 'reviewer' AND c.verdict = 'back')) ORDER BY c.made_at DESC, c.task_id DESC, c.n DESC, c.version DESC, c.k DESC LIMIT 20`, runId).reverse().map((c): Feedback => {
+      const item = of(c.task_id, c.n, Number(c.version));
+      return {
+        member: this.memberName({ agent_id: c.maker, agent_version: c.agent_version }), title: item?.title ?? "", by: c.by_whom as Feedback["by"], did: did[c.verdict as keyof typeof did], said: cut(c.notes),
+        ...(c.verdict === "edited" ? { before: cut(item?.text), after: cut(of(c.task_id, c.n, Number(c.version) + 1)?.text) } : {}),
+      };
+    });
+    const declined = this.sql("SELECT a.*, t.agent_id AS maker, t.agent_version FROM actions a JOIN tasks t ON t.id = a.task_id WHERE a.run_id = ? AND a.status = 'declined' ORDER BY a.id LIMIT 10", runId);
+    return [...said, ...declined.map((a): Feedback => ({ member: this.memberName({ agent_id: a.maker, agent_version: a.agent_version }), title: changeName(a), by: "user", did: "declined a change", said: "" }))];
   }
 
   private helperName(id: number | null): string {

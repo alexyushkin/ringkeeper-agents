@@ -11,7 +11,7 @@ Build a team of AI agents and use it from any device. It runs in your own free C
 
 ## Two parts
 
-- **The home** (`home/`) is always online. It holds teams, jobs, progress and results, and can start a team on a schedule. It alerts your phone when a team needs you, and turns what you tell a team "from now on" into a rule. You open it in a browser.
+- **The home** (`home/`) is always online. It holds teams, jobs, progress and results, and can start a team on a schedule. It alerts your phone when a team needs you, and turns what you tell a team "from now on" into a rule. A team can suggest rules too, and you decide. You open it in a browser.
 - **The helper** (`helper/`) runs on your computer. It asks the home for work, runs the AI and sends back each result as soon as it's finished.
 
 ## Try it on one computer
