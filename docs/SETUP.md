@@ -47,6 +47,13 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
 - **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app and say which client is which. Then choose on the team's page what each agent may use. Every change waits for your yes.
 - **Your home and its alerts on your phone.** The steps are [below](#on-your-phone). Your home and the app show them too.
+- **Teams that start by themselves.** On the team's page, **Add a schedule** starts it at set times. **Add a private link** starts it when something happens: your website's form, Zapier, n8n or another service sends it to the link.
+  1. Write what the team should do each time, and how often it may start in 24 hours. Press **Make the link**.
+  2. Copy the link. It is shown only once.
+  3. In the service, find where it can call an address, often called a webhook, and paste the link there. If it asks how to send, choose POST, and JSON if you can.
+  4. Send a test from there. The work shows on your home's first page.
+
+  Whoever has the link can start that team, but can't see or approve anything. What comes through it is information for the team, never an instruction. If the link got into the wrong hands, press **New link**: the old one stops at once.
 - **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
 
 ## On your phone

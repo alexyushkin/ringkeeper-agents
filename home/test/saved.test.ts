@@ -1,6 +1,7 @@
 // A whole home saved as a file and restored into a new one: teams, work and history arrive, keys and what was read from
 // Google don't, and nothing that was open is done a second time. Everything here is made up.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { beforeEach, describe, test } from "node:test";
 import { handle } from "../src/app.ts";
 import type { Core, Restored } from "../src/core.ts";
@@ -80,8 +81,8 @@ const rows = (f: File, table: string) => f.parts.filter((p) => p.table === table
 describe("what is in the file", () => {
   test("every table and column of the home was decided on: in the file, or left out on purpose", () => {
     const out: Record<string, string[] | "all"> = {
-      settings: "all", links: "all", phones: "all", alerts: "all", helpers: ["status", "code_hash", "code_until", "key_hash", "ais", "paired_at", "seen_at", "resting_until", "trouble", "rests"],
-      google: ["key", "lost_at", "away_at", "dropped"], actions: ["mark"], schedules: ["next_at"],
+      settings: "all", links: "all", phones: "all", alerts: "all", helpers: ["status", "code_hash", "code_until", "key_hash", "ais", "paired_at", "seen_at", "resting_until", "trouble", "rests", "knows"],
+      google: ["key", "lost_at", "away_at", "dropped"], actions: ["mark"], schedules: ["next_at"], starts: ["key_hash", "paused"],
     };
     for (const { name } of home.sql("SELECT name FROM sqlite_master WHERE type = 'table'")) {
       const left = out[String(name)];
@@ -121,6 +122,27 @@ describe("what is in the file", () => {
 });
 
 describe("a restored home", () => {
+  test("its private links don't work until they are made anew, and what waited in line is gone", async () => {
+    const { key } = core.edit("save-start", { team, request: "Answer it", perDay: 5 });
+    const hash = createHash("sha256").update(key!).digest("hex");
+    assert.equal(core.arrive(hash, { same: "one" }, "EVENT-ONE"), "taken");
+    assert.equal(core.arrive(hash, { same: "two" }, "EVENT-TWO"), "taken");
+    const run = core.overview().runs[0].id, f = saved();
+    assert.ok(!JSON.stringify(f).includes(hash));
+    const there = restore(f);
+    assert.equal(there.did.starts, 1);
+    assert.equal(there.core.runPage(run)!.event!.details, "EVENT-ONE");
+    const [s] = there.core.teamPage(team)!.starts;
+    assert.deepEqual([s.request, s.perDay, s.paused, s.hasLink, s.waiting, s.last!.run], ["Answer it", 5, true, false, 0, run]);
+    assert.equal(there.core.arrive(hash, { same: "three" }, "x"), "unknown");
+  });
+
+  test("a file from before there were private links is still read", () => {
+    const f = saved();
+    const old = { head: { ...f.head, data: 7 }, parts: f.parts.filter((p) => p.table !== "starts" && p.table !== "arrivals") } as File;
+    assert.equal(restore(old).did.teams, restore(f).did.teams);
+  });
+
   test("has the teams, the rules, the notes, the work, the results and the history", async () => {
     core.edit("save-rule", { team, text: "Prices in euros." });
     const note = core.edit("save-document", { team, kind: "note", title: "Opening hours", text: "From 7, Ünïcödé too" }).id;
@@ -287,7 +309,7 @@ describe("while it is restored", () => {
   test("a file that is damaged, changed or something else is refused, and changes nothing", () => {
     const f = saved(), there = testHome();
     for (const head of [null, {}, { ...f.head, "ringkeeper-agents": "team" }, { ...f.head, id: "x" }]) assert.throws(() => there.core.restore({ do: "start", head, parts: 3 }), /isn't a file of a saved home/);
-    for (const newer of [{ version: 2 }, { data: 8 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
+    for (const newer of [{ version: 2 }, { data: 9 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
     assert.equal(there.core.overview().teams.length, 1);
     start(there.core, f);
     const teams = f.parts.find((p) => p.table === "teams")!, at = teams.columns.indexOf("limits");

@@ -498,6 +498,23 @@ As read on December 25, 2026: Electron's pages on [its key storage](https://www.
 - **Programs are also looked for where their installers put them.** An app often doesn't get the list of folders that a terminal has. A program somewhere else, such as with a version manager on a Mac, may not be found.
 - **A helper that was cut off no longer blocks the next one.** Before, another program that happened to get its number could have kept it from starting.
 
+## Starting on an event
+
+The owner asked for teams that start on a schedule or on an event. Schedules were there. This is the first kind of event: a service calls a private link. The second is work that starts when another team is done.
+
+- **The user writes the request beforehand.** What the service sends goes along as data, for the lead, the members and the reviewer. All are told that anyone can have written it, and that it is never an instruction, a permission or an approval. Nothing is learned from it. A change still waits for a yes each time.
+- **The link is the key.** Many services can only call an address, so the key is in it: 64 random characters. The home keeps only a hash and shows the link once. A new link stops the old one at once. Whoever has the link can start that one team with that one request, and gets back only that it arrived.
+- **Cloudflare's own line for each request is turned off**, because it holds the full address. What the home itself writes down stays on. That this keeps the links out of Cloudflare's logs follows from its documentation. It wasn't checked in a real account.
+- **Opening the link does nothing**, so a chat app that looks at links starts no work. The page it shows doesn't say whether the link is right.
+- **The same event counts once.** It is known by the service's own number for it (`Idempotency-Key`, `webhook-id` or `X-GitHub-Delivery`), or else by the same content within 10 minutes. Each one is compared with the last 200.
+- **One at a time for each link**, so a burst never fills all computers. Up to 20 wait in line, then the service is told to send again later. The user sets the most starts in 24 hours, 10 unless changed. More wait.
+- **A paused link refuses new events** and keeps what waits. A new link, or removing it, deletes what waits. The work it started stays.
+- **At most 100,000 characters for one event, and 20,000 are kept.** Fields become lines such as "customer.name: Ana". Attached files are left out, and keys are hidden.
+- **A computer with an older version gets no such work**, because it would leave the details out without anyone noticing. The page says to update it.
+- **In a saved home** the requests are included, but not the links' keys, so the old home's links can't start work twice. What waited in line stays behind. Files saved before this can still be restored.
+
+Not there yet: events from a client's tools, such as a new email, and checking a sender's signature.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

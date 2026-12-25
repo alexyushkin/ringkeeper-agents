@@ -214,7 +214,7 @@ export class Web {
     const review = job.kind === "review";
     const links = (job.check ?? []).flatMap((c) => c.sources.map((s) => sameWay(s.url)).filter(Boolean));
     this.before = new Set([...job.done, ...job.results.flatMap((r) => r.items), ...(job.fix ?? [])].flatMap((i) => i.sources.map((s) => sameWay(s.url)).filter(Boolean)));
-    this.known = review ? new Set(links) : new Set([...this.before, ...inText([job.goal, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
+    this.known = review ? new Set(links) : new Set([...this.before, ...inText([job.goal, job.event, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
     this.tool = {
       name: OPEN, web: review ? "links" : "any",
       about: `Opens a public web page or PDF and returns its text with the links on it.${review ? " Only the links of the results you check can be opened." : ""} It only reads: it can't sign in, fill in a form or press a button. A long page comes in parts.`,

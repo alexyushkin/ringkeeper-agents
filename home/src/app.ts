@@ -2,18 +2,19 @@
 import { NEWER_DATA } from "./core.ts";
 import type { Core } from "./core.ts";
 import { knownService, newAlertKey } from "./push.ts";
-import { ALERTS_JS, APP_CSS, APP_JS, homePage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
+import { ALERTS_JS, APP_CSS, APP_JS, homePage, linkPage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import type { OwnAsk } from "./own.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 import { Problem } from "./shared/check.ts";
+import { START_KEY, readEvent } from "./starts.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle"
-  | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
+  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -36,6 +37,8 @@ export interface Settings {
 export const KEY_PREFIX = "rah_";
 export const MIN_PASSWORD = 10;
 const MAX_BODY = 1_000_000;
+/** The most a service may send through a private link. */
+const MAX_EVENT = 100_000;
 /** One part of a saved home: usually less than half of the other limit, but one result alone can be as big as that. */
 const MAX_PART = 8_000_000;
 // No 0, O, 1, I or L: they look alike when typed from a phone.
@@ -122,6 +125,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     await call("passwordWrong");
     return page(signInPage("That password isn't right. Try again."), 403);
   }
+
+  if (pathname.startsWith("/start/")) return startRoute(request, pathname, call);
 
   const signedIn = await validSession(cookieValue(request), settings.password, settings.now());
   if (at === "GET /") return page(signedIn ? homePage() : signInPage());
@@ -210,6 +215,25 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   return problem("Not found.", 404);
 }
 
+/** A private link: whoever has it may start its one team with its one request, and gets nothing back but that it arrived. */
+async function startRoute(request: Request, path: string, call: <K extends CallName>(name: K, ...args: Parameters<Core[K]>) => Promise<ReturnType<Core[K]>>): Promise<Response> {
+  // Opened in a browser, or looked at by a chat app: nothing starts, and it doesn't say whether the link is right.
+  if (request.method === "GET") return page(linkPage());
+  if (request.method !== "POST") return problem("Send it with POST.", 405);
+  const wrong = () => problem("This link doesn't start anything. It may have been replaced: look on the team's page in the home.", 404);
+  const key = path.slice("/start/".length);
+  if (!new RegExp(`^${START_KEY}[0-9a-f]{64}$`).test(key)) return wrong();
+  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_EVENT) return problem("That's too much for one event.", 413);
+  const body = new Uint8Array(await request.arrayBuffer());
+  if (body.length > MAX_EVENT) return problem("That's too much for one event.", 413);
+  const { mark, details } = await readEvent(request.headers, body);
+  const came = await call("arrive", await sha256(key), mark, details);
+  if (came === "unknown") return wrong();
+  if (came === "paused") return problem("This link is paused in the home.", 409);
+  if (came === "full") return problem("Too many events wait in line already. Send it again later.", 429);
+  return json({ received: true }, came === "taken" ? 202 : 200);
+}
+
 async function helperRoute(
   request: Request, at: string, home: Home,
   call: <K extends CallName>(name: K, ...args: Parameters<Core[K]>) => Promise<ReturnType<Core[K]>>,
@@ -230,7 +254,7 @@ async function helperRoute(
   const sent = request.method === "POST" ? await body(request) : {};
   if (at === "POST /helper/next") {
     const holding = Array.isArray(sent.holding) ? sent.holding.filter((n): n is number => Number.isInteger(n)).slice(0, 50) : [];
-    return json(await call("next", helper, sent.started === true, holding, undefined, { changes: sent.changes === true, full: sent.full === true, ...(sent.started === true && Array.isArray(sent.ais) ? { ais: sent.ais.filter((a): a is string => typeof a === "string") } : {}) }));
+    return json(await call("next", helper, sent.started === true, holding, undefined, { changes: sent.changes === true, full: sent.full === true, ...(Array.isArray(sent.knows) ? { knows: sent.knows.filter((k): k is string => typeof k === "string") } : {}), ...(sent.started === true && Array.isArray(sent.ais) ? { ais: sent.ais.filter((a): a is string => typeof a === "string") } : {}) }));
   }
   if (at === "POST /helper/clients") return json(await call("clientNames"));
   if (at === "POST /helper/tools") return json(await call("linksFrom", helper, sent as unknown as ToolReport));

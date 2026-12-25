@@ -214,7 +214,7 @@ describe("a release and a user's copy", () => {
     const read = (f: string) => JSON.parse(readFileSync(join(REPO, f), "utf8").replace(/^\s*\/\/.*$/gm, "")) as Record<string, any>;
     const copy = read("starter/wrangler.jsonc"), real = read("home/wrangler.jsonc");
     for (const k of ["name", "compatibility_date", "durable_objects", "exports", "kv_namespaces"]) assert.deepEqual(copy[k], real[k], k);
-    assert.deepEqual(real.observability, { enabled: true, traces: { enabled: false } }, "traces would keep private addresses, such as the build link");
+    assert.deepEqual(real.observability, { enabled: true, logs: { enabled: true, invocation_logs: false }, traces: { enabled: false } }, "both would keep private addresses: the links that start a team, and the build link");
     assert.equal(real.preview_urls, false, "one address is enough: no public one for every version");
     assert.equal(readFileSync(join(REPO, "starter/.dev.vars.example"), "utf8"), readFileSync(join(REPO, "home/.dev.vars.example"), "utf8"));
   });
