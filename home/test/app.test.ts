@@ -7,6 +7,7 @@ import { handle, pairingCode } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import * as page from "../src/page.ts";
 import { PASSWORD, plainHome } from "./local-home.ts";
+import { Phone } from "./phone.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
@@ -45,7 +46,7 @@ const addHelper = async (me: Record<string, string>, name = "Laptop A") => {
 
 describe("signing in", () => {
   test("nothing is shown or changed without the password", async () => {
-    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["GET", "/api/teams/1/documents/1/picture"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"]]) {
+    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["GET", "/api/teams/1/documents/1/picture"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"], ["POST", "/api/alerts/key"], ["POST", "/api/alerts/on"], ["POST", "/api/alerts/1/off"], ["POST", "/api/alerts/1/test"]]) {
       assert.equal((await send(m, p, m === "POST" ? { body: {} } : {})).status, 401, p);
     }
     assert.match(await (await send("GET", "/")).text(), /Your home's password/);
@@ -201,6 +202,62 @@ describe("setting up teams", () => {
   });
 });
 
+describe("alerts", () => {
+  test("the page turns them on and off, for a browser maker's address only", async () => {
+    const me = await signIn();
+    const phone = new Phone("https://fcm.googleapis.com/fcm/send/made-up");
+    const { key } = (await (await send("POST", "/api/alerts/key", { headers: me, body: {} })).json()) as { key: string };
+    assert.equal(Buffer.from(key, "base64url").length, 65);
+    assert.deepEqual(await (await send("POST", "/api/alerts/key", { headers: me, body: {} })).json(), { key }, "it stays the same");
+    const on = (more: object = {}) => send("POST", "/api/alerts/on", { headers: me, body: { ...phone.subscription(), name: "Android phone, Chrome", before: 0, ...more } });
+    for (const endpoint of ["https://example.com/x", "http://fcm.googleapis.com/x", "http://169.254.169.254/x", undefined]) {
+      const r = await on({ endpoint });
+      assert.equal(r.status, 400);
+      assert.match(await r.text(), /Use Chrome, Edge, Firefox or Safari/);
+    }
+    assert.equal((await on({ keys: undefined })).status, 400);
+    assert.equal((await send("POST", "/api/alerts/on", { headers: me, from: "cross-site", body: phone.subscription() })).status, 403);
+    const { id } = (await (await on()).json()) as { id: number };
+    const shown = await (await send("GET", "/api/overview", { headers: me })).text();
+    assert.match(shown, /Android phone, Chrome/);
+    assert.ok(!shown.includes("made-up"));
+    assert.equal((await send("POST", `/api/alerts/${id}/test`, { headers: me, body: {} })).status, 200);
+    const { auth } = await addHelper(me);
+    assert.equal((await send("POST", `/api/alerts/${id}/off`, { headers: auth, body: {} })).status, 401);
+    assert.equal((await send("POST", `/api/alerts/${id}/off`, { headers: me, body: {} })).status, 200);
+    assert.deepEqual(t.core.overview().phones, []);
+  });
+
+  test("the part that runs while the page is closed only shows text, and opens only this home", async () => {
+    const on: Record<string, (e: unknown) => void> = {};
+    const shown: { title: string; how: { body: string; tag?: string; data: { to: string } } }[] = [], opened: string[] = [];
+    let wait: Promise<unknown> = Promise.resolve();
+    const waitUntil = (p: Promise<unknown>) => void (wait = p);
+    const self = {
+      location: { origin: URL_ }, addEventListener: (what: string, fn: (e: unknown) => void) => (on[what] = fn), skipWaiting() {},
+      registration: { showNotification: async (title: string, how: (typeof shown)[number]["how"]) => void shown.push({ title, how }) },
+      clients: { claim: async () => {}, matchAll: async () => [], openWindow: async (to: string) => void opened.push(to) },
+    };
+    new Function("self", page.ALERTS_JS)(self);
+    const push = async (data: unknown) => {
+      on.push({ data: data === undefined ? null : { json: () => JSON.parse(String(data)) }, waitUntil });
+      await wait;
+      return shown.at(-1)!;
+    };
+    const click = async (to: string) => {
+      on.notificationclick({ notification: { close() {}, data: { to } }, waitUntil });
+      await wait;
+      return opened.at(-1);
+    };
+    assert.deepEqual((({ title, how }) => [title, how.body, how.tag])(await push(JSON.stringify({ title: "Orders", body: "Asks you a question.", to: "/#/work/5", tag: "x" }))), ["Orders", "Asks you a question.", "x"]);
+    for (const odd of ["not json", undefined, "{}"]) assert.equal((await push(odd)).how.body, "Something needs you.", "a browser takes alerts away from a page that shows nothing");
+    assert.equal(await click("/#/work/5"), `${URL_}/#/work/5`);
+    for (const odd of ["https://example.com/", "//example.com", "/#/work/5/../x", "javascript:alert(1)"]) assert.equal(await click(odd), `${URL_}/`);
+    const r = await send("GET", "/alerts.js");
+    assert.match(r.headers.get("Content-Type")!, /javascript/);
+  });
+});
+
 describe("the page", () => {
   test("its script is valid and shows text only as text", () => {
     assert.doesNotThrow(() => new Function(page.APP_JS));
@@ -208,7 +265,7 @@ describe("the page", () => {
   });
 
   test("uses plain words", () => {
-    const all = [page.APP_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "")
+    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "")
       // Names inside the part that reads PDFs. Nobody sees them.
       .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
     assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all));

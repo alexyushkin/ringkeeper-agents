@@ -240,6 +240,16 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - **At most 10 schedules for a team, and at most one start an hour for each.** The limits of the team count for every start.
 - **Removing a team removes its schedules.** Removing a schedule leaves the work it started alone.
 
+**Alerts on the phone**
+
+- **The home sends them itself**, by the open standard for web push. It needs no account and no other program. Apple, Google, Mozilla or Microsoft pass the message on, depending on the browser. It is sealed, so they can't read it. They do learn the home's web address, that an alert was sent, and when. The home sends to no other address.
+- **An alert comes when a team asks for a change, has a question or needs a decision, when a change may or may not have been made, and when work stopped because of a problem or a limit.** Work you stop yourself, or that finishes well, sends none.
+- **One alert for each kind of thing in each piece of work.** Five changes to decide are one alert. Something new in the same work is told at most every 10 minutes and takes the place of the older alert. Nothing is repeated.
+- **Work that waited 15 minutes for a computer** is one alert for that computer, however many jobs and teams it holds up. If the computer comes back and goes off again later, that is a new problem. A busy computer, or an AI that is out of capacity for now, sends none: the work goes on by itself.
+- **A computer that looks connected but hasn't asked for work in 15 minutes** counts as off.
+- **An alert that can't be delivered** is tried again for about 4 hours. If the browser takes none any more, the page says so.
+- **Signing out turns alerts off on that device.** At most 10 devices can have them.
+
 ## Open
 
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.
@@ -263,7 +273,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - Looking for a change after a lost answer was tested with a stand-in service. With Connect's own code only the looking itself ran, because its made-up tools don't keep changes. How often real services answer in a way that can be compared isn't known yet. Where they don't, you are asked.
 - A look sees what the tool shows. If a record with the very same details was there before but wasn't in that answer, and is in the later one, the change counts as made although it may not have been. An answer that says it has more to show is never used as proof that something wasn't there.
 - A tool can answer that all is well when it isn't. The log can't tell.
-- The Needs you list doesn't alert your phone yet. That comes in M4.
+- Alerts were tested with a made-up phone, on Cloudflare's simulator too. No real phone has shown one yet. That needs the home on Cloudflare. The page's button was tried in a browser with made-up parts, because the one here blocks notifications.
 
 - The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.

@@ -2,6 +2,8 @@
 // The pattern (an injected sql function, a clock and a transaction) follows alexyushkin/ringkeeper-board,
 // cloud/src/core.ts at 042d0f8c53c02d6650a9813e4e2033ec42a38d63. The logic here is new.
 import { randomBytes } from "node:crypto";
+import { ALERT_TABLES, Alerts, WAITS_FOR_COMPUTER } from "./alerts.ts";
+import type { AlertDue, AlertKey, Cause, Open, Outcome, ShownPhone } from "./alerts.ts";
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
@@ -75,6 +77,8 @@ const TABLES = [
     waits_for TEXT NOT NULL DEFAULT '[]', ai TEXT, checks INTEGER)`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
   `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
+  // The user is asked about these all the time, so they are found without reading every job there ever was.
+  `CREATE INDEX IF NOT EXISTS tasks_asking ON tasks (id) WHERE status IN ('asking', 'changing')`,
   `CREATE TABLE IF NOT EXISTS progress ${PROGRESS}`,
   // What was said about one version of a result: by code, the reviewer (agent_id) or the user. n is 0 for the lead's answer.
   `CREATE TABLE IF NOT EXISTS checks (task_id INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, k INTEGER NOT NULL,
@@ -91,6 +95,7 @@ const TABLES = [
   ...TEAM_TABLES,
   ...CHANGE_TABLES,
   ...GOOGLE_TABLES,
+  ...ALERT_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -200,6 +205,8 @@ export interface Overview {
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
     /** Its clients in Ringkeeper Connect. */
     links: { client: string; as: string; tools: number; problem: string }[] }[];
+  /** The phones and browsers that get alerts. */
+  phones: ShownPhone[];
 }
 
 /** The newest version of a result, and what was last said about it. */
@@ -264,22 +271,26 @@ export class Core {
   private readonly now: () => number;
   private readonly tx: <T>(fn: () => T) => T;
   private readonly hold: number;
+  private readonly toldAfter: number;
   private readonly teams: Teams;
   private readonly changes: Changes;
   private readonly google: Google;
+  private readonly alerts: Alerts;
   /** Runs with a job that may read from Google, and no key yet. */
   private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
 
-  constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD, key: (run: number) => Uint8Array | undefined = () => undefined) {
+  constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD, key: (run: number) => Uint8Array | undefined = () => undefined, toldAfter = WAITS_FOR_COMPUTER) {
     this.google = new Google(sql, now, key);
     sql = this.google.sql;
     this.sql = sql;
     this.now = now;
     this.tx = tx;
     this.hold = hold;
+    this.toldAfter = toldAfter;
     this.teams = new Teams(sql, now);
     this.changes = new Changes(sql, now, this.google);
+    this.alerts = new Alerts(sql, now);
     this.tx(() => this.setUp());
   }
 
@@ -550,6 +561,138 @@ export class Core {
       this.signals = { look: what === "save-tie" || what === "save-tools", news: true };
       return done;
     });
+  }
+
+  // ---------- Alerts on the phone ----------
+
+  /** The home's own keys for alerts. The first ones stay for good: every browser is told them when it turns alerts on. */
+  alertsKey(fresh: AlertKey): string {
+    if (!this.alertKey()) this.set("alert key", JSON.stringify(fresh));
+    return this.alertKey()!.public;
+  }
+
+  alertKey(): AlertKey | null {
+    return JSON.parse(this.setting("alert key") ?? "null") as AlertKey | null;
+  }
+
+  alertHome(): string {
+    return this.setting("alert home") ?? "";
+  }
+
+  /** address: where the browser's maker takes its alerts, checked before. home: this home's own address, which the rules
+   * for alerts want to be named to that maker. */
+  addPhone(sent: { address: string; key: unknown; auth: unknown; name: unknown; before: unknown }, home: string): { id: number } {
+    return this.tx(() => {
+      const first = !this.alerts.on();
+      const id = this.alerts.add(sent);
+      if (this.alertHome() !== home) this.set("alert home", home);
+      // What waits already is on the page the user is looking at.
+      if (first) this.alerts.sync(this.asksOpen(), null, true);
+      this.alerts.test(id);
+      this.signals.news = true;
+      return { id };
+    });
+  }
+
+  removePhone(id: number): { id: number } {
+    return this.tx(() => {
+      this.alerts.remove(id);
+      this.signals.news = true;
+      return { id };
+    });
+  }
+
+  testAlert(id: number): { id: number } {
+    return this.tx(() => {
+      this.alerts.test(id);
+      return { id };
+    });
+  }
+
+  /** Looks at what is open now. online: the computers with a live connection. */
+  syncAlerts(online: number[]): void {
+    if (!this.alerts.on()) return;
+    const { open, soon } = this.waitsOpen(online);
+    this.tx(() => this.alerts.sync([...this.asksOpen(), ...open], soon));
+  }
+
+  alertsDue(): AlertDue[] {
+    return this.tx(() => this.alerts.take());
+  }
+
+  alertSent(key: string, phone: number, became: Outcome): void {
+    this.tx(() => this.alerts.sent(key, phone, became));
+    if (became === "gone" || became === "refused") this.signals.news = true;
+  }
+
+  alertsTried(keys: string[]): void {
+    this.alerts.tried(keys);
+  }
+
+  /** Shows one browser maker that alerts come from this home. Kept, because Apple wants the same one for at least an hour. */
+  alertPass(service: string): string | null {
+    const p = this.alertPasses()[service];
+    return p && p.until > this.now() ? p.pass : null;
+  }
+
+  keepAlertPass(service: string, pass: string, until: number): void {
+    const left = Object.entries(this.alertPasses()).filter(([, p]) => p.until > this.now());
+    this.set("alert passes", JSON.stringify({ ...Object.fromEntries(left), [service]: { pass, until } }));
+  }
+
+  private alertPasses(): Record<string, { pass: string; until: number }> {
+    return JSON.parse(this.setting("alert passes") ?? "{}") as Record<string, { pass: string; until: number }>;
+  }
+
+  private teamOf(run: Value): string {
+    return String(this.sql("SELECT t.name FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.id = ?", run)[0].name);
+  }
+
+  /** What waits for the user, one problem for each kind in each piece of work. Reads no text of the work. */
+  private asksOpen(): Open[] {
+    const found = new Map<string, { run: number; kind: keyof typeof ASKS; ids: string[] }>();
+    const add = (run: Value, kind: keyof typeof ASKS, id: string) => {
+      const key = `${kind}:${run}`;
+      found.set(key, { run: Number(run), kind, ids: [...(found.get(key)?.ids ?? []), id] });
+    };
+    for (const a of this.sql("SELECT id, run_id, status, tries, approved_at FROM actions WHERE status IN ('asked', 'approved', 'started', 'unsure') ORDER BY id")) {
+      // Asked again after an approval that ran out is a new question.
+      if (a.status === "asked" || a.status === "unsure") add(a.run_id, a.status === "asked" ? "change" : "unsure", `${a.id}/${a.tries}/${a.approved_at ?? ""}`);
+    }
+    for (const t of this.sql("SELECT id, run_id, kind, status FROM tasks WHERE status IN ('asking', 'changing') ORDER BY id")) {
+      if (t.status !== "asking") continue;
+      if (t.kind === "lead") for (const q of this.sql("SELECT n FROM questions WHERE run_id = ? AND task_id = ? AND answer IS NULL", t.run_id, t.id)) add(t.run_id, "question", String(q.n));
+      else for (const p of this.sql("SELECT n, version FROM progress WHERE task_id = ? AND state = 'user' ORDER BY n", t.id)) add(t.run_id, "result", `${t.id}/${p.n}/${p.version}`);
+    }
+    return [...found].map(([key, f]) => ({ key, ids: f.ids, title: this.teamOf(f.run), body: ASKS[f.kind](f.ids.length), to: `/#/work/${f.run}`, at: this.now() }));
+  }
+
+  /** Which computers work waits for, one problem for each, whichever jobs and teams it holds up. soon: when a computer
+   * that is quiet now starts to count. */
+  private waitsOpen(online: number[]): { open: Open[]; soon: number | null } {
+    const now = this.now();
+    const found = new Map<string, { what: string; since: number; teams: Set<string>; runs: Set<number> }>();
+    let soon: number | null = null;
+    const jobs = [...this.sql("SELECT * FROM tasks WHERE status IN ('waiting', 'working') ORDER BY id"), ...this.sql("SELECT * FROM tasks WHERE status IN ('asking', 'changing') ORDER BY id")];
+    for (const t of jobs.filter((j) => j.status === "waiting" || j.status === "changing")) {
+      const w = this.waits({ ...t, limits: this.sql("SELECT limits FROM runs WHERE id = ?", t.run_id)[0].limits }, online);
+      if (typeof w === "string") continue;
+      const [, cause] = w;
+      if (cause.from !== undefined && cause.from > now) {
+        soon = Math.min(soon ?? cause.from, cause.from);
+        continue;
+      }
+      const f = found.get(cause.key) ?? { what: cause.what, since: now, teams: new Set<string>(), runs: new Set<number>() };
+      f.since = Math.min(f.since, cause.since ?? now);
+      f.teams.add(this.teamOf(t.run_id));
+      f.runs.add(Number(t.run_id));
+      found.set(cause.key, f);
+    }
+    const open = [...found].map(([key, f]) => ({
+      key, ids: ["1"], title: f.teams.size > 2 ? `${f.teams.size} teams` : and([...f.teams]), body: `Wait${f.teams.size > 1 ? "" : "s"} for ${f.what}.`,
+      to: f.runs.size > 1 ? "/" : `/#/work/${[...f.runs][0]}`, at: f.since + this.toldAfter,
+    }));
+    return { open, soon };
   }
 
   // ---------- Helpers: Ringkeeper Connect ----------
@@ -1308,7 +1451,7 @@ export class Core {
       this.now(), this.now(),
     )[0];
     // Cloudflare's SQLite puts at most 5 SELECTs together.
-    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake()].filter((at) => at !== null);
+    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
     return all.length ? Math.min(...all) : null;
   }
 
@@ -1492,6 +1635,7 @@ export class Core {
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
+      phones: this.alerts.shown(),
     };
   }
 
@@ -1509,7 +1653,8 @@ export class Core {
       const t = this.task(a.task_id)!;
       all.push({ kind: "change", at: Number(a.asked_at), ...about(a.run_id), job: Number(t.id), title: String(t.title), holds: this.holdsUp(t), change: this.shownChange(a, t) });
     }
-    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'asking' ORDER BY id")) {
+    for (const t of this.sql("SELECT * FROM tasks WHERE status IN ('asking', 'changing') ORDER BY id")) {
+      if (t.status !== "asking") continue;
       if (t.kind === "lead") {
         const q = this.sql("SELECT * FROM questions WHERE task_id = ? AND answer IS NULL", t.id)[0];
         if (q) all.push({ kind: "question", at: Number(q.asked_at), ...about(t.run_id), holds: "All of this work waits for your answer.", n: Number(q.n), question: String(q.question) });
@@ -1612,21 +1757,27 @@ export class Core {
 
   /** What a waiting job is waiting for, in words: other jobs, or which computer. */
   private waitingFor(t: Row, online: number[]): string {
+    const w = this.waits(t, online);
+    return typeof w === "string" ? w : w[0];
+  }
+
+  /** The same, and why, if that is a computer which is off or needs attention. */
+  private waits(t: Row, online: number[]): string | [string, Cause] {
     if (t.status === "changing") return this.waitingForChange(t, online);
     const first = this.waitsFor(t).map((w) => `"${w.title}"`);
     if (first.length) return `Starts when ${and(first)} ${first.length > 1 ? "are" : "is"} finished.`;
     const { atOnce } = limitsOf(t);
     if (this.fullUp(t, atOnce)) return `Starts when another job is finished. This team does ${atOnce === 1 ? "one job" : `${atOnce} jobs`} at a time.`;
     const all = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
-    if (!all.length) return "No computer is added yet. Add one to start.";
+    if (!all.length) return ["No computer is added yet. Add one to start.", { key: "none", what: "a computer, and none is added" }];
     // One that can't look up what the job needs is no help, whatever AI it has.
     const helpers = all.filter((h) => this.reaches(Number(h.id), t));
     const ties = this.tiesOf(t);
     const shut = this.tiedOut(ties);
-    if (shut) return shut;
+    if (shut) return [shut, { key: `tied:${t.agent_id}`, what: "a computer it is allowed to use" }];
     // Another computer would be no help.
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
-    if (!helpers.length) return `${this.waitingForTools(t)}${only}`;
+    if (!helpers.length) return [`${this.waitingForTools(t)}${only}`, { key: `tools:${this.clientOf(t.run_id)}`, what: "a computer that reaches its tools" }];
     // The key is made only once a computer could start, so before that it isn't what the job waits for.
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { main_ai: main, backup_ai: backup } = this.agentOf(t);
@@ -1634,17 +1785,29 @@ export class Core {
     if (backup && this.outOfCapacity(ai, t, online)) return `${this.waitingForBackup(ai, String(backup), helpers, online, !!only)}${only}`;
     const able = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
     const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
-    if (!able.length && fix) return `${fix}${only}`;
-    if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.${only}`;
+    if (!able.length && fix) {
+      const h = helpers.find((x) => this.problemOf(x, ai))!;
+      return [`${fix}${only}`, { key: `trouble:${h.id}`, what: `${h.name}, which needs attention` }];
+    }
+    if (!able.length) return [`Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.${only}`, { key: `ai:${ai}`, what: `a computer that has ${ai === "any" ? "an AI" : ai}` }];
     const up = able.filter((h) => online.includes(Number(h.id)));
     const ready = up.filter((h) => this.can(h, t, online));
     const idle = ready.filter((h) => !this.busy(h));
-    if (idle.length) return `Waiting for ${(idle.find((h) => !list(t.failed_on).includes(Number(h.id))) ?? idle[0]).name} to pick it up.`;
+    if (idle.length) return [`Waiting for ${(idle.find((h) => !list(t.failed_on).includes(Number(h.id))) ?? idle[0]).name} to pick it up.`, this.quiet(t, idle)];
     if (ready.length) return `Waiting for ${ready[0].name}, which is busy with other work.`;
     if (up.length) return `Waiting for ${up[0].name}: ${ai === "any" ? "its AI" : ai} is out of capacity for now${ai === "any" ? "" : ", and there is no backup AI"}. ${this.triedAgain(up, ai)}${fix && ` ${fix}`}`;
     const last = able.find((h) => Number(h.id) === num(t.helper_id)) ?? able[0];
-    if (only && able.length > 1) return `Waiting for ${or(able.map((h) => String(h.name)))}, which are offline. Turn one on.${only}${fix && ` ${fix}`}`;
-    return `Waiting for ${last.name}, which is offline. Turn it on${only ? "." : ", or add another computer."}${only}${fix && ` ${fix}`}`;
+    if (only && able.length > 1) return [`Waiting for ${or(able.map((h) => String(h.name)))}, which are offline. Turn one on.${only}${fix && ` ${fix}`}`, { key: `off:${able.map((h) => Number(h.id)).toSorted((a, b) => a - b)}`, what: `${or(able.map((h) => String(h.name)))}, which are off` }];
+    return [`Waiting for ${last.name}, which is offline. Turn it on${only ? "." : ", or add another computer."}${only}${fix && ` ${fix}`}`, { key: `off:${last.id}`, what: `${last.name}, which is off` }];
+  }
+
+  /** A computer can lose its connection without the home hearing of it. It asks for work every 10 minutes, so one that
+   * hasn't for longer is as good as off, since it was last heard of. */
+  private quiet(t: Row, on: Row[]): Cause {
+    const h = on.reduce((a, b) => (Number(b.seen_at ?? 0) > Number(a.seen_at ?? 0) ? b : a));
+    const seen = Number(h.seen_at ?? 0);
+    const [run] = this.sql("SELECT counted_to FROM runs WHERE id = ?", t.run_id);
+    return { key: `off:${h.id}`, what: `${h.name}, which doesn't answer`, since: Math.max(seen, Number(run.counted_to)), from: seen + AROUND };
   }
 
   /** "Mia works only on Office PC." */
@@ -1665,7 +1828,7 @@ export class Core {
   }
 
   /** Why an approved change isn't made yet. */
-  private waitingForChange(t: Row, online: number[]): string {
+  private waitingForChange(t: Row, online: number[]): string | [string, Cause] {
     const open = this.changes.ofJob(t).filter((a) => a.status === "approved" || a.status === "started");
     const a = open.find((x) => x.status === "approved");
     if (!a) return `${this.helperName(num(open[0]?.helper_id))} makes the change now.`;
@@ -1675,14 +1838,15 @@ export class Core {
     if (!asks.includes(String(a.tool))) return `You took this away from ${this.memberName(t)}, so the change isn't made. Give it back, or stop the work. ${what}.`;
     const ties = this.tiesOf(t, [String(a.tool)]);
     const shut = this.tiedOut(ties);
-    if (shut) return `${shut} Then the change is made. ${what}.`;
+    if (shut) return [`${shut} Then the change is made. ${what}.`, { key: `tied:${t.agent_id}`, what: "a computer it is allowed to use" }];
     const links = this.teams.links(Number(a.client_id)).filter((l) => allowed(ties, l.helper));
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
     const able = links.filter((l) => l.link.tools.some((x) => x.changes && x.name === a.tool));
     const wrong = links.find((l) => l.problem);
-    if (!able.length) return `${wrong ? `${wrong.problem}` : "No computer can reach this tool now. Open Ringkeeper Connect on one that has it"}. Then the change is made. ${what}.${only}`;
+    if (!able.length) return [`${wrong ? `${wrong.problem}` : "No computer can reach this tool now. Open Ringkeeper Connect on one that has it"}. Then the change is made. ${what}.${only}`, { key: `tools:${a.client_id}`, what: "a computer that reaches its tools" }];
     const up = able.find((l) => online.includes(l.helper));
-    return up ? `Waiting for ${up.computer} to make the change. ${what}.` : `Waiting for ${able[0].computer}, which is offline, to make the change. Turn it on. ${what}.${only}`;
+    if (!up) return [`Waiting for ${able[0].computer}, which is offline, to make the change. Turn it on. ${what}.${only}`, { key: `off:${able[0].helper}`, what: `${able[0].computer}, which is off` }];
+    return [`Waiting for ${up.computer} to make the change. ${what}.`, this.quiet(t, this.sql("SELECT * FROM helpers WHERE id = ?", up.helper))];
   }
 
   private waitingForTools(t: Row): string {
@@ -1781,6 +1945,8 @@ export class Core {
     }
     this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, this.google.lock(run.id, note), this.now(), run.id);
     if (note) this.event(Number(run.id), note);
+    // Stopped by the user is no news to the user.
+    if (to === "stuck" || to === "limit") this.alerts.once(`end:${run.id}`, { title: this.teamOf(run.id), body: to === "stuck" ? "Stopped because of a problem. It needs you." : "Reached its limit and stopped.", to: `/#/work/${run.id}` });
     this.signals = { look: true, news: true };
   }
 
@@ -1953,6 +2119,14 @@ const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
 const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
+
+/** What an alert says about something that waits for the user. */
+const ASKS = {
+  change: (n: number) => (n === 1 ? "Asks you for a change." : `Asks you for ${n} changes.`),
+  unsure: (n: number) => (n === 1 ? "Needs you to check whether a change was made." : `Needs you to check whether ${n} changes were made.`),
+  question: () => "Asks you a question.",
+  result: (n: number) => (n === 1 ? "Needs your decision on a result." : `Needs your decision on ${n} results.`),
+};
 
 const allowed = (ties: Tie[], helper: number) => ties.every((x) => x.helpers.includes(helper));
 const or = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]);

@@ -27,6 +27,12 @@ export class SimulatedHome {
   private readonly folders: string[] = [];
   private readonly children: ChildProcess[] = [];
   private readonly data = this.folder();
+  private readonly alertsTo: string;
+
+  /** alertsTo: a made-up place that takes alerts for phones. */
+  constructor(alertsTo = "") {
+    this.alertsTo = alertsTo;
+  }
 
   async open(): Promise<this> {
     this.url = `http://127.0.0.1:${await freePort()}`;
@@ -101,7 +107,7 @@ export class SimulatedHome {
   private async startHome(): Promise<void> {
     const { port } = new URL(this.url);
     const simulator = spawn(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "dev", "--local", "--ip", "127.0.0.1", "--port", port, "--inspector-port", "0", "--persist-to", this.data,
-      "--var", `HOME_PASSWORD:${PASSWORD}`, "--var", `TEST_HOLD_SECONDS:${HOLD_SECONDS}`, "--var", "TEST_MEASURE:1"], {
+      "--var", `HOME_PASSWORD:${PASSWORD}`, "--var", `TEST_HOLD_SECONDS:${HOLD_SECONDS}`, "--var", "TEST_MEASURE:1", ...(this.alertsTo ? ["--var", `TEST_ALERTS_TO:${this.alertsTo}`, "--var", "TEST_TOLD_SECONDS:3"] : [])], {
       cwd: HOME, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", NO_COLOR: "1" },
     });

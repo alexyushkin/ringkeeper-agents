@@ -43,6 +43,8 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
 | schedules | When a team starts by itself and with which request, when that is due next, and the last work it started | one team |
 | google | That a run may have read from Google, since when, what its key is called, and whether its texts were deleted. The key itself is in Workers KV, not in any table | one run |
+| phones | Each phone or browser that gets alerts: its address at the browser's maker and its keys, or why it gets none any more | the home |
+| alerts | What the user is told on the phone: one row for each problem that is open now, what was told of it, and who still has to get it. No text of the work | the home |
 
 ## Added later
 
@@ -50,7 +52,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 
-That is 25, eleven more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 27, thirteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -63,6 +65,7 @@ That is 25, eleven more than in the step 0 report. "rules" takes the place of "m
 - **looks**, apart from actions, because a row there is the change itself and never holds how it is checked.
 - **google**, because the 30 days, the key and the deletion belong to the whole run, and have to be known after its texts are gone.
 - **ties**, because where something may run is the user's choice, and has to stay when the agent's instructions change or its computer is removed.
+- **phones** and **alerts**, because a device outlasts any work, and because a problem is told once however often the home looks at it.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept
