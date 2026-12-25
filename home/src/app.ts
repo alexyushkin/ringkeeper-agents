@@ -1,6 +1,6 @@
 // Every address the home answers, in plain web Requests and Responses, so tests run it without Cloudflare.
 import type { Core } from "./core.ts";
-import { APP_CSS, APP_JS, homePage, noPasswordPage, signInPage } from "./page.ts";
+import { APP_CSS, APP_JS, homePage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import { Problem } from "./shared/check.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
@@ -33,7 +33,7 @@ const SAFE = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "same-origin",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json" } });
@@ -110,7 +110,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
 
   const signedIn = await validSession(cookieValue(request), settings.password, settings.now());
   if (at === "GET /") return page(signedIn ? homePage() : signInPage());
-  if (!pathname.startsWith("/api/")) return page("Not found", 404);
+  if (!pathname.startsWith("/api/")) return page(notFoundPage(), 404);
   if (!signedIn) return problem("You're signed out. Reload the page and sign in.", 401);
   if (at === "GET /api/live") return sameOrigin(request) ? home.live(request, "page") : problem("That didn't come from this page.", 403);
   if (request.method !== "GET" && !sameOrigin(request)) return problem("That didn't come from this page.", 403);

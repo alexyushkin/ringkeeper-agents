@@ -14,6 +14,19 @@ before(async () => {
 });
 after(() => home.close());
 
+test("the logo and every icon load without a sign-in, as the right kind of file", async () => {
+  const types = {
+    "favicon.svg": "image/svg+xml", "logo-for-light.svg": "image/svg+xml", "logo-for-dark.svg": "image/svg+xml", "favicon.ico": "image/vnd.microsoft.icon",
+    "apple-touch-icon.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png", "icon-maskable-512.png": "image/png", "manifest.webmanifest": "application/manifest+json",
+  };
+  for (const [f, type] of Object.entries(types)) {
+    const r = await fetch(`${home.url}/${f}`, { redirect: "manual" });
+    assert.deepEqual([f, r.status, r.headers.get("Content-Type")?.split(";")[0]], [f, 200, type]);
+    assert.ok((await r.arrayBuffer()).byteLength > 300, f);
+  }
+  assert.equal((await fetch(`${home.url}/api/overview`)).status, 401);
+});
+
 test("laptop A does 4 of 10 and is switched off; laptop B, on another AI, finishes; the home restarts and keeps it all", { timeout: 300_000 }, async (t) => {
   const a = await home.addComputer("Laptop A", "one");
   setPractice(a, { at: { 5: "hang" } });

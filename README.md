@@ -1,4 +1,9 @@
-# Ringkeeper Agents
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/svg/logo-for-dark.svg">
+    <img alt="Ringkeeper Agents" src="brand/svg/logo-for-light.svg" width="420">
+  </picture>
+</h1>
 
 Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 

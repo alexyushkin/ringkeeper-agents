@@ -3,21 +3,33 @@
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// The files in public/ are exact copies from brand/, and are never redrawn or recolored. Cloudflare serves them before the
+// home is asked, so they load without a sign-in.
+const ICONS = `<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml">` +
+  `<link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">`;
+
+/** The logo holds the name as a drawing, so the name is there as text too, for screen readers. On a very narrow screen the
+ * icon in the logo would be 48 px or less. There the simple icon without the ring takes its place, next to that text. */
+const LOGO = `<span class="logo"><picture><source srcset="/logo-for-dark.svg" media="(prefers-color-scheme:dark)"><img src="/logo-for-light.svg" alt="" width="2184" height="512"></picture>` +
+  `<img class="small" src="/favicon.svg" alt="" width="40" height="40"><span class="name">Ringkeeper Agents</span></span>`;
+
 const shell = (title: string, body: string, script = false) =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-  `<title>${escape(title)}</title><link rel="stylesheet" href="/app.css">${script ? '<script src="/app.js" defer></script>' : ""}<body>${body}</body></html>`;
+  `<title>${escape(title)}</title>${ICONS}<link rel="stylesheet" href="/app.css">${script ? '<script src="/app.js" defer></script>' : ""}<body>${body}</body></html>`;
 
 export const signInPage = (error = "") =>
-  shell("Ringkeeper Agents", `<main class="narrow"><h1>Ringkeeper Agents</h1>${error ? `<p class="problem" role="alert">${escape(error)}</p>` : ""}
+  shell("Ringkeeper Agents", `<main class="narrow"><h1>${LOGO}</h1>${error ? `<p class="problem" role="alert">${escape(error)}</p>` : ""}
 <form method="post" action="/sign-in"><label for="password">Your home's password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus><button class="main">Sign in</button></form></main>`);
 
 export const noPasswordPage = () =>
-  shell("Ringkeeper Agents", `<main class="narrow"><h1>Set a password first</h1><p>This home has no password yet, or it's shorter than 10 characters, so it stays closed.</p>
+  shell("Ringkeeper Agents", `<main class="narrow">${LOGO}<h1>Set a password first</h1><p>This home has no password yet, or it's shorter than 10 characters, so it stays closed.</p>
 <p>In Cloudflare, open Workers &amp; Pages, choose this home, then Settings, then Variables and Secrets. Add a secret named HOME_PASSWORD, then reload this page.</p></main>`);
 
+export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>Not found</h1><p><a href="/">Go to your home</a></p></main>`);
+
 export const homePage = () =>
-  shell("Ringkeeper Agents", `<header><a href="#/">Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
+  shell("Ringkeeper Agents", `<header><a href="#/"><img src="/favicon.svg" alt="" width="28" height="28">Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
 
 // The colors are Ringkeeper Connect's, which come from the Ringkeeper logo: alexyushkin/ringkeeper-connect,
@@ -29,7 +41,10 @@ export const APP_CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
 header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
-header a{font-weight:600;color:inherit;text-decoration:none}
+header a{display:flex;align-items:center;gap:.6rem;font-weight:600;color:inherit;text-decoration:none}
+header img,.logo img{border-radius:0}.logo{display:block}.logo .small{display:none}
+.logo .name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:359px){.logo{display:flex;align-items:center;gap:.6rem;margin-bottom:1rem;font-size:1.35rem;font-weight:700}.logo picture{display:none}.logo .small{display:block}.logo .name{position:static;width:auto;height:auto;clip-path:none}}
 main{max-width:70rem;margin:0 auto;padding:1rem;display:grid;gap:1rem}
 main.narrow{max-width:26rem;padding-top:4rem;display:block}
 @media(min-width:56rem){main.two{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}}

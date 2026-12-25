@@ -3,13 +3,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { handle } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import { Problem } from "../src/shared/check.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
+/** The files anyone may load, as Cloudflare names them. */
+const TYPES: Record<string, string> = { ".mjs": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/vnd.microsoft.icon", ".webmanifest": "application/manifest+json" };
 export const PASSWORD = "a-made-up-password";
 
 export function plainHome(t: TestHome): Home {
@@ -43,9 +45,9 @@ export async function startLocalHome(hold?: number, reviewer = false) {
     req.on("end", async () => {
       if (net.down) return req.socket.destroy();
       // As Cloudflare does, before the home is asked.
-      if (/^\/pdf\/[\w.]+$/.test(req.url ?? "")) {
+      if (/^\/(?:pdf\/)?\w[\w.-]*$/.test(req.url ?? "")) {
         const file = join(import.meta.dirname, "../public", req.url!);
-        if (existsSync(file)) return res.writeHead(200, { "Content-Type": "text/javascript" }).end(readFileSync(file));
+        if (existsSync(file)) return res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
       }
       const body = Buffer.concat(parts);
       const r = await handle(
