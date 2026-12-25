@@ -4,6 +4,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, r
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AtChange } from "./changes.ts";
+import type { Chosen } from "./chat-ai.ts";
 import type { Link } from "./connect.ts";
 import type { FinishJob, GiveBack, Job, SaveItem } from "../../home/src/shared/types.ts";
 
@@ -18,6 +19,8 @@ export interface Settings {
   atOnce: number;
   /** Which client in Ringkeeper Connect each of the home's clients is here. Chosen by the user on this computer. */
   links?: Link[];
+  /** The model, and the key if it needs one, for each AI that is asked directly. By its name. */
+  chosen?: Record<string, Chosen>;
 }
 
 export const AT_ONCE = 2;

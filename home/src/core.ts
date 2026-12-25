@@ -16,6 +16,7 @@ import { STARTERS } from "./starters.ts";
 import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
+import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
@@ -154,6 +155,9 @@ const about = (ms: number) => {
   const whole = Math.max(1, Math.round(n));
   return `about ${whole} ${unit}${whole === 1 ? "" : "s"}`;
 };
+const cleanAis = (ais: string[]) => [...new Set(ais.slice(0, 10).map((a) => oneLine(a, 40)).filter(Boolean))];
+/** For an agent that may use any AI: a plan first, then what costs money for each question, then the local model. */
+const order = (ai: string) => [OPENROUTER, OLLAMA].indexOf(ai);
 const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};
@@ -566,12 +570,22 @@ export class Core {
       for (let i = 2; taken.has(clean); i++) clean = `${wanted} (${i})`;
       this.sql(
         "UPDATE helpers SET name = ?, status = 'paired', code_hash = NULL, code_until = NULL, key_hash = ?, ais = ?, paired_at = ?, seen_at = ? WHERE id = ?",
-        clean, keyHash, JSON.stringify(ais.slice(0, 10).map((a) => oneLine(a, 40)).filter(Boolean)), this.now(), this.now(), Number(row.id),
+        clean, keyHash, JSON.stringify(cleanAis(ais)), this.now(), this.now(), Number(row.id),
       );
       this.event(0, `${clean} was added.`, { helper: Number(row.id) });
       this.signals.news = true;
       return { id: Number(row.id), name: clean };
     });
+  }
+
+  /** The user added an AI on that computer, or took one away. */
+  private hasNow(id: number, ais: string[]): void {
+    const h = this.sql("SELECT * FROM helpers WHERE id = ?", id)[0];
+    if (!ais.length || h.ais === JSON.stringify(ais)) return;
+    this.sql("UPDATE helpers SET ais = ? WHERE id = ?", JSON.stringify(ais), id);
+    this.rest(h, Object.fromEntries(Object.entries(restsOf(h)).filter(([a]) => ais.includes(a))));
+    this.event(0, `${h.name} now has ${and(ais)}.`, { helper: id });
+    this.signals.news = true;
   }
 
   /** Whose key this is. Null for a wrong key or a removed helper. */
@@ -885,9 +899,11 @@ export class Core {
   /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one.
    * `holding`: the jobs the helper is at now. One that does a job at a time doesn't say, and is at none when it asks.
    * `online`: which computers have a live connection, where the home can tell.
-   * `can`: changes: it can make a change now. full: it has no room for another job. */
-  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean } = {}): NextAnswer {
+   * `can`: changes: it can make a change now. full: it has no room for another job.
+   * ais: the AIs it has now, said when it starts. */
+  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean; ais?: string[] } = {}): NextAnswer {
     return this.tx(() => {
+      if (started && can.ais) this.hasNow(helperId, cleanAis(can.ais));
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
       if (started) this.clearTrouble(h);
@@ -915,9 +931,9 @@ export class Core {
         if (!this.reaches(helperId, t)) return undefined;
         const need = this.aisFor(t, online);
         if (need) return need.find((a) => ais.includes(a));
-        // Whichever has the least to do here.
+        // The first kind that has room, and of that whichever has the least to do here.
         const busy = (a: string) => mine.filter((m) => m.ai === a && m.id !== t.id).length;
-        return ais.toSorted((a, b) => busy(a) - busy(b))[0];
+        return ais.toSorted((a, b) => order(a) - order(b) || busy(a) - busy(b))[0];
       };
       const t =
         // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
@@ -972,7 +988,7 @@ export class Core {
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) item = { ...item, title: straighten(item.title), text: straighten(item.text), points: item.points.map((p) => ({ ...p, text: straighten(p.text) })) };
-      const ai = this.aiName(helperId, sent.ai);
+      const ai = this.aiName(helperId, sent.ai, t);
       const version = Number(before?.version ?? 0) + 1;
       this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item);
       this.planChanges(t, n, helperId, wanted);
@@ -1013,7 +1029,7 @@ export class Core {
         this.jobTo(t, "working", {});
         t = this.task(sent.job)!;
       }
-      const ai = this.aiName(helperId, sent.ai);
+      const ai = this.aiName(helperId, sent.ai, t);
       if (t.kind === "lead") return this.leadTurn(t, helperId, ai, sent.move);
       if (t.kind === "review") return this.reviewed(t, helperId, ai, sent.verdicts);
       const now = this.newest(t);
@@ -1559,7 +1575,7 @@ export class Core {
       if (t && num(t.helper_id) === helperId && Number(t.given_back) === sent.handover) return { status: "already", message: "This job was given back before." };
       if (!t || !this.holds(t, helperId, sent.handover)) return { status: "moved", message: MOVED };
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
-      const ai = this.aiName(helperId, sent.ai);
+      const ai = this.aiName(helperId, sent.ai, t);
       const said = oneLine(String(sent.message ?? ""), 300);
       if (t.status === "waiting") this.jobTo(t, "working", {});
       const held = this.task(sent.job)!;
@@ -1570,7 +1586,8 @@ export class Core {
         this.event(Number(t.run_id), `${ai} on ${h.name} reached its limit. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
       } else if (sent.why === "trouble" && isTrouble(sent.what)) {
         // The computer's problem, not the job's: no failure is counted, and this AI gets nothing here until it is fixed.
-        this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...troubles(h), [ai]: sent.what }), helperId);
+        // One that was taken away since isn't the computer's problem any more.
+        if ((JSON.parse(String(h.ais)) as string[]).includes(ai)) this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...troubles(h), [ai]: sent.what }), helperId);
         const text = troubleText(sent.what, ai, String(h.name));
         this.jobTo(held, "waiting", { note: `${text}. Any other computer can carry on.`, givenBack: true });
         this.event(Number(t.run_id), `${text}. "${t.title}" can go to another computer.`, { task: Number(t.id), helper: helperId, ai });
@@ -2298,8 +2315,10 @@ export class Core {
     return String(this.sql("SELECT name FROM helpers WHERE id = ?", id)[0]?.name ?? "A computer");
   }
 
-  /** The AI a helper says it used, if it is one it has. */
-  private aiName(helperId: number, ai: unknown): string {
+  /** The AI a helper says it used, if it is one it has, or the one it got this job with: the user may have taken that
+   * away since, and what it finished still counts. */
+  private aiName(helperId: number, ai: unknown, t: Row): string {
+    if (typeof ai === "string" && ai === t.ai) return ai;
     const has = JSON.parse(String(this.sql("SELECT ais FROM helpers WHERE id = ?", helperId)[0].ais)) as string[];
     if (typeof ai !== "string" || !has.includes(ai)) throw new Problem("This computer doesn't have the AI it says it used.");
     return ai;

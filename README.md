@@ -41,6 +41,15 @@ Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `-
 
 After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It does so twice, for a job without tools and for one with tools. It uses nothing of your plan.
 
+## A key of your own, or a local model
+
+Neither has been tried with the real service yet, only with made-up ones. In `helper/`:
+
+- `npm run helper -- ai openrouter --model maker/model` uses [OpenRouter](https://openrouter.ai/models). It asks for your key, which stays on this computer. Each question costs money, so the key must have a spending limit. You set it on OpenRouter.
+- `npm run helper -- ai ollama --model name` uses a model on this computer, through [Ollama](https://ollama.com). It is free and nothing leaves the computer, but it needs a strong one.
+
+`npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid key, then the local model.
+
 ## The web
 
 Open a team, press **What it can use** on a member and choose **The web**. It can then open public pages, and with Claude also search. It can't sign in, fill in forms or reach anything in your own network. A member has the web or the client's tools, never both.
