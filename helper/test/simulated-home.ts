@@ -76,8 +76,21 @@ export class SimulatedHome {
   helper = async (name: string) => (await this.api<Overview>("overview")).helpers.find((h) => h.name === name);
   online = async (name: string) => !!(await this.helper(name))?.online;
 
-  /** Everything Cloudflare's simulator keeps on disk for this home, as it is there. */
-  stored = () => everything(this.data);
+  /** Everything Cloudflare's simulator keeps on disk for this home, as it is there. The home is stopped meanwhile:
+   * Windows doesn't let anybody read a file the simulator is writing, also for a moment after it ended. */
+  async stored(): Promise<string> {
+    await this.stopHome();
+    const all = await until("the simulator to let go of its files", () => {
+      try {
+        return [everything(this.data)];
+      } catch (e) {
+        if (["EBUSY", "EPERM", "ENOENT"].includes((e as NodeJS.ErrnoException).code ?? "")) return null;
+        throw e;
+      }
+    });
+    await this.startHome();
+    return all[0];
+  }
 
   private folder(): string {
     const f = newFolder();

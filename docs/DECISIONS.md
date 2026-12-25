@@ -304,7 +304,7 @@ Not in it: approving a change to a live service. The next one has that.
 - Connect's key is in no stored record, on no computer and on no page, although a tool gives it away. Nothing of another client is ever asked for.
 - What came from the email can be read on the page, but not in the raw storage. After "Delete it now" it is gone from the page too.
 
-It took about 60 requests to the home, 69 rows written and 5,400 to 5,600 read.
+With setting up the team, it took about 200 requests to the home, 260 rows written and 15,000 read.
 
 It showed one mistake: while the office computer was off, the page said that a key for Google was missing. Now it names the computer.
 

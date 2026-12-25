@@ -108,9 +108,8 @@ test("what is read from Google is locked with a key kept elsewhere, survives an 
   await tell("finish", mia.stamp);
   await tell("finish", { ...(await next()).stamp, move: { do: "answer", text: SECRET } });
 
-  await home.restart();
-  assert.equal((await home.page(id)).answer, SECRET);
-  const raw = home.stored();
+  const raw = await home.stored();
+  assert.equal((await home.page(id)).answer, SECRET, "after a restart too");
   assert.ok(raw.includes("PLAIN-REQUEST") && !raw.includes(SECRET));
   await home.api(`runs/${id}/forget-google`, {});
   const end = await home.page(id);

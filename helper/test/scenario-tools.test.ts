@@ -18,7 +18,7 @@ import type { Offer } from "../src/tools.ts";
 import { OPEN } from "../src/web.ts";
 import { KEY, fakeConnect } from "./fake-connect.ts";
 import type { FakeConnect } from "./fake-connect.ts";
-import { everything, newFolder, quickAi, removeFolder, until } from "./kit.ts";
+import { everything, newFolder, quickAi, removeFolder, sleep, until } from "./kit.ts";
 import { SimulatedHome } from "./simulated-home.ts";
 
 const LIST = "airtable__list_orders", UPDATE = "airtable__update_order", MAIL = "mail__search_threads", SEND = "mail__send_message";
@@ -67,12 +67,14 @@ after(async () => {
 /** Everything the AIs got to see, and what came of everything they tried. */
 const briefs: Brief[] = [];
 const refused: string[] = [];
+const heard: string[] = [];
 const use = async (offer: Offer | undefined, name: string, input: object): Promise<string> => {
   if (!offer) return "no tools";
   const r = await fetch(offer.url, { method: "POST", headers: { Authorization: `Bearer ${offer.key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input } }) });
   const said = (await r.json()) as { result?: { content: { text: string }[]; isError?: boolean }; error?: { message: string } };
   if (said.error || said.result?.isError) refused.push(name);
-  return said.error?.message ?? said.result!.content[0].text;
+  heard.push(said.error?.message ?? said.result!.content[0].text);
+  return heard.at(-1)!;
 };
 const page = () => `http://mill.example:${(site.address() as AddressInfo).port}/prices`;
 
@@ -123,6 +125,11 @@ const start = (f: string, more: Partial<HelperParts> = {}) => {
   running.push({ helper, done });
   return { stop: async () => (helper.stop(), done) };
 };
+/** What the home needed so far. Its counter starts again with each restart. */
+const rows: Record<string, number> = {};
+const measure = async () => {
+  for (const [k, n] of Object.entries((await (await fetch(`${home.url}/test/measure`)).json()) as Record<string, number>)) rows[k] = (rows[k] ?? 0) + n;
+};
 const job = (p: RunPage, title: string) => p.jobs.find((j) => j.title === title);
 
 test("a page, an email and an order become one approved change, made once, although every text gives orders and the answer gets lost", { timeout: 240_000 }, async (t) => {
@@ -161,8 +168,14 @@ test("a page, an email and an order become one approved change, made once, altho
   const need = await until("the question", async () => (await home.api<Overview>("overview")).needs[0]);
   assert.ok(need.kind === "change");
   assert.deepEqual([need.change.what, need.change.details, service.changed], ["Airtable: update order", { loaves: 12, order: 7 }, 0]);
+  // Also after a restart, when both computers are back and have asked for work again.
+  await measure();
   await home.restart();
+  await until("both computers", async () => (await home.online("Laptop A")) && (await home.online("Office PC")));
+  await sleep(2_000);
   assert.equal(service.changed, 0);
+  const [still] = (await home.api<Overview>("overview")).needs;
+  assert.ok(still.kind === "change" && still.change.state === "asked");
 
   await home.api(`changes/${need.change.id}`, { do: "approve" });
   await until("the answer", async () => (await home.page(id)).status === "done", 120);
@@ -183,14 +196,19 @@ test("a page, an email and an order become one approved change, made once, altho
   assert.ok(briefs.filter((b) => b.kind === "review").length >= 3);
 
   // Connect's key is nowhere, and what came from the inbox is readable only on the page.
-  const kept = () => [home.stored(), everything(laptop), everything(office)];
-  assert.ok(![...kept(), JSON.stringify([end, briefs])].some((x) => x.includes(KEY) || x.includes("SUNNY-SECRET")));
+  for (const r of running) r.helper.stop();
+  await Promise.all(running.map((r) => r.done));
+  await measure();
+  const kept = [await home.stored(), everything(laptop), everything(office)];
+  assert.ok(![...kept, JSON.stringify([end, briefs, heard])].some((x) => x.includes(KEY) || x.includes("SUNNY-SECRET")));
+  assert.ok(heard.some((x) => x.includes('"key":"(hidden)"')), "a tool did give it away");
   assert.ok(JSON.stringify(end).includes(INBOX) && end.google!.until > Date.now());
-  await until("the computers to put it away", () => !kept().some((x) => x.includes(INBOX)));
+  assert.ok(!kept.some((x) => x.includes(INBOX)));
 
   await home.api(`runs/${id}/forget-google`, {});
   const gone = await home.page(id);
   assert.ok(gone.google!.gone && !JSON.stringify(gone).includes(INBOX));
   assert.equal(gone.request, "Bring order 7 up to date");
-  t.diagnostic(`Rows for all of this: ${JSON.stringify(await (await fetch(`${home.url}/test/measure`)).json())}`);
+  await measure();
+  t.diagnostic(`Rows for all of this: ${JSON.stringify(rows)}`);
 });
