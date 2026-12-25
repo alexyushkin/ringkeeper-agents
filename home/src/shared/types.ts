@@ -298,6 +298,7 @@ export interface SaveItem {
   n: number;
   item: Item;
   changes?: Proposal[];
+  used?: UsedAction[];
 }
 
 export interface FinishJob {
@@ -309,6 +310,7 @@ export interface FinishJob {
   move?: LeadMove;
   /** Only for the reviewer's job: one for each result. */
   verdicts?: Verdict[];
+  used?: UsedAction[];
 }
 
 /** The helper gives a job back without finishing it. What was saved stays saved. */
@@ -326,6 +328,18 @@ export interface GiveBack {
   /** When the AI can be tried again, if known. */
   until?: number;
   message: string;
+  used?: UsedAction[];
+}
+
+/** What a job did with one action since the last time the helper told, and what the filter kept from the AI: how many
+ * keys or passwords of which kind, never the thing itself. */
+export interface UsedAction {
+  /** Its name on the job's list. */
+  action: string;
+  times: number;
+  /** How many of those didn't work. */
+  failed: number;
+  hidden: Record<string, number>;
 }
 
 /** Something an agent could look up. */
@@ -349,8 +363,8 @@ export interface ToolLink {
   /** What the client is called in Connect there. */
   as: string;
   tools: ToolOffer[];
-  /** How many more there are that agents can't have, and why. */
-  left: { google: number; web: number };
+  /** How many more there are that agents can't have, and why. keys: they show keys, passwords or sign-in settings. */
+  left: { google: number; web: number; keys?: number };
   /** closed: Connect isn't open. client: Connect doesn't let this client be used. */
   problem: "" | "closed" | "client";
   /** What Connect says about connections that don't work. */

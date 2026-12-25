@@ -10,7 +10,8 @@ import type { Job } from "../../home/src/shared/types.ts";
 import type { Ai } from "../src/ai.ts";
 import { Connect, ConnectSays, NoTools } from "../src/connect.ts";
 import type { Link } from "../src/connect.ts";
-import { reads } from "../src/reads.ts";
+import { kindOf, reads } from "../src/reads.ts";
+import type { Shown } from "../src/reads.ts";
 import { Store } from "../src/store.ts";
 import { TOOL_NAME, ToolSays, offerTools } from "../src/tools.ts";
 import { KEY, fakeConnect } from "./fake-connect.ts";
@@ -18,15 +19,15 @@ import type { FakeClient, FakeConnect } from "./fake-connect.ts";
 import { World, everything, newFolder, quickAi, removeFolder, runHelper, until } from "./kit.ts";
 
 const clients = (): FakeClient[] => [
-  { id: "sunny", name: "Sunny Travel", tools: [{ name: "airtable__list_orders", from: "Airtable", answer: () => "SUNNY-SECRET" }] },
+  { id: "sunny", name: "Sunny Travel", tools: [{ name: "airtable__list_orders", from: "Airtable", about: "Lists the orders.", answer: () => "SUNNY-SECRET" }] },
   { id: "harbor", name: "Harbor Bakery", tools: [
     { name: "airtable__list_orders", from: "Airtable", about: "Lists the orders.", answer: (i) => `Order for ${String(i.name)}: 12 loaves` },
-    { name: "airtable__get_order", from: "Airtable", answer: () => ({ text: "No such order.", failed: true }) },
+    { name: "airtable__get_order", from: "Airtable", about: "Reads one order.", answer: () => ({ text: "No such order.", failed: true }) },
     { name: "airtable__update_order", from: "Airtable" }, { name: "airtable__delete_order", from: "Airtable" },
-    { name: "airtable__get_page", from: "Airtable", input: { type: "object", properties: { where: { type: "object", properties: { pageUrl: { type: "string" } } } } } },
+    { name: "airtable__get_page", from: "Airtable", about: "Reads a page.", input: { type: "object", properties: { where: { type: "object", properties: { pageUrl: { type: "string" } } } } } },
     { name: "db__query", from: "Database", input: { type: "object", properties: { sql: { type: "string" } } } },
-    { name: "mail__search_threads", from: "Gmail", google: true }, { name: "office__read_mail", from: "Our office", about: "Reads an email from Gmail." },
-    { name: "news__search_news", from: "News", shared: true },
+    { name: "mail__search_threads", from: "Gmail", google: true, about: "Searches the mailbox." }, { name: "office__read_mail", from: "Our office", about: "Reads an email from Gmail." },
+    { name: "news__search_news", from: "News", shared: true, about: "Finds news about a word." },
   ] },
 ];
 const harbor: Link = { client: 2, clientName: "Harbor Bakery", id: "harbor", name: "Harbor Bakery" };
@@ -59,6 +60,56 @@ describe("what is offered", () => {
     assert.deepEqual(l.tools.filter((t) => t.google).map((t) => t.name), ["mail__search_threads"]);
     assert.deepEqual(l.tools.filter((t) => t.changes).map((t) => t.name), ["airtable__update_order", "airtable__delete_order", "db__query"]);
     assert.equal(l.tools[0].about, "Lists the orders.", "without Connect's label");
+  });
+
+  test("a name alone never makes a tool one that looks: what it says about itself and what Connect says count too, and the strictest wins", () => {
+    const is = (name: string, about: string, more: Partial<Shown> = {}) => kindOf({ name, about, input: {}, ...more });
+    // Texts in the way real services write them.
+    for (const [name, about] of [
+      ["list_bases", "Lists all bases that you have access to. Use this to get the id of the base you want to use. If the response includes an offset, pass it in a subsequent call."],
+      ["list_records", "Lists records of a table. When writing these values back via create_records or update_records, use the plain name instead. Try list_pages otherwise."],
+      ["get_item", "Retrieves details about an item. Make multiple calls for multiple items. Fetch the address for its fields and use it with update_item."],
+      ["list_ads", "Ads in one ad account: id, name, status and picture. Give account_id."], ["get_me", "Who this account is: name and job title."],
+      ["list_folders", "Lists the folders, each with how many messages it has. Changes nothing."], ["get_invoice", "Returns one invoice. Never deletes or changes anything."],
+      ["list_apps", "Lists your apps. Requires an API key. Never returns secrets."],
+    ]) assert.equal(is(name, about), "look", name);
+    for (const [name, about, why] of [
+      ["list_things", "", "it says nothing about itself"], ["list_things", "Does list_things.", "nor is this clear"], ["orders", "Lists the orders.", "the name says nothing"],
+      ["get_messages", "Gets the messages and marks them as read, so they're not shown again.", ""], ["get_drive", "Gets a drive, or creates one.", ""],
+      ["get_report", "Generates a report and emails it to everybody.", ""], ["fetch_orders", "Fetches new orders. It also archives the old ones.", ""],
+      ["view_item", "Views an item. Then deletes it.", ""], ["check_in", "Checks a guest in and sends the door code.", ""], ["delete_order", "Lists the orders.", ""],
+    ]) assert.equal(is(name, about), "change", `${name}: ${about} ${why}`);
+    const list = ["list_orders", "Lists the orders."] as const;
+    assert.equal(is(...list, { marks: { readOnlyHint: false } }), "change", "its own marks are stricter");
+    assert.equal(is(...list, { marks: { readOnlyHint: true, destructiveHint: true } }), "change");
+    assert.equal(is(...list, { connect: "change" }), "change", "Connect is stricter");
+    assert.equal(is(...list, { connect: "something new" }), "change");
+    assert.equal(is("orders", "Lists the orders.", { marks: { readOnlyHint: true } }), "look", "two say so, and nobody says otherwise");
+    assert.equal(is("delete_orders", "Lists the orders.", { marks: { readOnlyHint: true }, connect: "read" }), "change", "whatever else is claimed");
+    for (const f of ["mark_as_read", "create_if_missing", "send_copy", "sql"]) assert.equal(is(...list, { input: { properties: { [f]: {} } } }), "change", f);
+    for (const f of ["updated_after", "created_at", "send_time", "page_token"]) assert.equal(is(...list, { input: { properties: { [f]: {} } } }), "look", f);
+  });
+
+  test("what shows or makes keys, passwords or sign-in settings is never offered, not even for asking", async () => {
+    const is = (name: string, about = "Lists them.", input: unknown = {}) => kindOf({ name, about, input, marks: { readOnlyHint: true }, connect: "read" });
+    for (const n of ["list_secrets", "get_connection_string", "ListSigningKey", "CreateNewKey", "rotate_credential", "get_env", "list_project_envs", "get_auth_config", "add_auth_oauth_provider", "reset_role_password", "create_sdk_key", "FetchSipCredential", "get_token", "list_environment_variables"]) assert.equal(is(n), "never", n);
+    for (const n of ["suggest_keywords", "list_authors", "get_monkey", "list_events"]) assert.notEqual(is(n), "never", n);
+    assert.equal(is("get_settings", "Returns the API key and the webhook address, not the password."), "never", "what it says counts too");
+    assert.equal(is("get_project", "Gets a project. The answer holds its environment variables."), "never");
+    assert.equal(is("sign_in", "Opens a page.", { properties: { password: {} } }), "never", "so does what it asks for");
+    fake.clients[1].tools.push({ name: "airtable__list_secrets", from: "Airtable", about: "Lists the secrets." });
+    const [l] = (await connect.report()).links;
+    assert.ok(!l.tools.some((t) => t.name === "airtable__list_secrets"));
+    assert.equal(l.left.keys, 1);
+    for (const asked of [[["airtable__list_secrets"], []], [[], ["airtable__list_secrets"]]]) await assert.rejects(connect.toolsFor(job(), asked[0], never, asked[1]), NoTools);
+  });
+
+  test("what the service itself or Connect marks as a change waits for the user", async () => {
+    Object.assign(fake.clients[1].tools[0], { marks: { readOnlyHint: false } });
+    Object.assign(fake.clients[1].tools[1], { kind: "change" });
+    const [l] = (await connect.report()).links;
+    assert.deepEqual(l.tools.filter((t) => t.changes).map((t) => t.name).slice(0, 2), ["airtable__list_orders", "airtable__get_order"]);
+    await assert.rejects(one(), NoTools);
   });
 
   test("a name that isn't clear counts as a change", () => {
@@ -190,7 +241,7 @@ describe("reaching Connect", () => {
 
   test("long names in Connect get short ones for the AI, each its own", async () => {
     const names = ["shop__TwilioApiV2010--ListAvailablePhoneNumberMachineToMachine", "shop__TwilioApiV2010--ListAvailablePhoneNumberMachineToMachineX"];
-    fake.clients[1].tools = names.map((name) => ({ name, from: "Shop" }));
+    fake.clients[1].tools = names.map((name) => ({ name, from: "Shop", about: "Lists numbers." }));
     const got = await connect.toolsFor(job(), names, never);
     assert.deepEqual(got.map((t) => t.id), names);
     assert.equal(new Set(got.map((t) => t.name)).size, 2);
@@ -249,6 +300,7 @@ describe("through the home", () => {
     assert.match(j.done[0].text, /Order for Mill: 12 loaves/);
     assert.deepEqual([j.done[0].sources[0].url, j.done[0].sources[0].title, j.done[0].points[0].basis], ["", "airtable__list_orders", "checked"]);
     assert.deepEqual([...new Set(fake.ran.map((r) => r.client))], ["harbor"]);
+    assert.deepEqual(j.used, [{ action: "airtable__list_orders", times: 2, failed: 0, hidden: {} }], "the user sees what was used");
     // Connect's key opens every client, so it may be nowhere.
     assert.ok(!everything(a.folder).includes(KEY) && !JSON.stringify(["links", "progress", "events", "results"].map((t) => w.home.sql(`SELECT * FROM ${t}`))).includes(KEY));
   });
@@ -271,6 +323,7 @@ describe("through the home", () => {
     const found = seen.filter((s) => s.found).map((s) => s.found).join();
     assert.match(found, /The key is/);
     assert.ok(!found.includes(KEY));
+    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.used, [{ action: "airtable__list_orders", times: 2, failed: 0, hidden: { "a key": 2 } }]);
     assert.match(w.page(run).jobs.find((j) => j.kind === "member")!.done[0].title, /^Order /);
     assert.ok(!everything(a.folder).includes(KEY) && !JSON.stringify(w.home.sql("SELECT * FROM progress")).includes(KEY));
   });

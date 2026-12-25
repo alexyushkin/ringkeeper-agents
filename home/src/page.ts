@@ -645,7 +645,7 @@ const tiedWords = (tied) => tied.map((h) => h.name + (h.removed ? " (removed)" :
 /** What the client's connections are, computer by computer. The choice itself is made on that computer. */
 function connectBox(t) {
   const soft = (s) => el("p", { class: "soft" }, s);
-  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google (only its own tools that just read are offered)" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
+  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google (only its own tools that just read are offered)" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : "", l.left.keys ? plural(l.left.keys, "tool") + " that can show or make keys, passwords or sign-in settings" : ""].filter(Boolean);
   return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. You choose what each agent gets."),
     t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to look things up" + (l.changes ? " and " + l.changes + " that can change something" : "")),
       l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered: " + more(l).join(", ") + ".") : null))) : null,
@@ -1160,6 +1160,18 @@ function answerBox(r) {
     old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), formatted(v.text)))) : null);
 }
 
+/** Every action the work looked something up with, and what the filter kept from the AI. */
+function usedBox(r) {
+  const did = r.jobs.filter((j) => j.used.length);
+  if (!did.length) return "";
+  const times = (n) => n === 1 ? "once" : n + " times";
+  const hid = (u) => Object.entries(u.hidden).map(([kind, n]) => kind + (n > 1 ? " (" + n + " times)" : "")).join(", ");
+  return el("section", {}, el("h2", {}, "What it looked up with"), did.map((j) => el("div", {}, el("h3", {}, j.member + ": " + j.title), el("ul", {}, j.used.map((u) => el("li", {},
+    (u.action === "web" ? "Opened public web pages" : toolWords(u.action)) + ", " + times(u.times) + (u.failed ? ", and " + (u.failed === u.times ? "it didn't work" : u.failed + " of them didn't work") : "") + ".",
+    el("p", { class: "soft" }, hid(u) ? "Hidden from the AI: " + hid(u) + "." : "Nothing had to be hidden from the AI.")))))),
+    el("p", { class: "hint" }, "The filter knows many kinds of keys and passwords, but it can't catch everything." + (did.some((j) => j.used.some((u) => u.action === "web")) ? " Searches an AI makes on the web by itself aren't counted here." : "")));
+}
+
 function workPage(r) {
   const jobs = r.jobs.filter((j) => j.kind === "member");
   // While something is being worked on, only the job itself says what it waits for.
@@ -1192,7 +1204,7 @@ function workPage(r) {
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),
         el("p", {}, Math.floor(r.worked / 60000) + " of " + r.limits.minutes + " minutes of work"), el("p", {}, "Waited " + long(r.waited) + " of " + r.limits.waitingDays + " days"), el("p", {}, sendBackWords(r.limits.sendBacks)), el("p", {}, "Cost: unknown")),
-      el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
+      usedBox(r), el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
 }
 
 let parts = null;

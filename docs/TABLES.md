@@ -40,6 +40,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | agent_tools | The tools the user ticked for an agent, or only "web" for one that reads the web | one agent |
 | agent_asks | The tools with which an agent may ask the user for a change | one agent |
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
+| uses | Which tools a job used, how often, how often that failed, and how many keys or passwords of which kind were hidden from the AI | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
 | schedules | When a team starts by itself and with which request, when that is due next, and the last work it started | one team |
@@ -59,7 +60,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 31, seventeen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 32, eighteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -75,6 +76,7 @@ That is 31, seventeen more than in the step 0 report. "rules" takes the place of
 - **phones** and **alerts**, because a device outlasts any work, and because a problem is told once however often the home looks at it.
 - **starts** and **arrivals**, apart from schedules, because an event has details, can come twice and can wait in line. A time has none of that.
 - **apps** and **given**, because Claude signs in like nobody else here: with keys that change every hour, for some clients only.
+- **uses**, because which tools a job used, and what was hidden from the AI, is for the user only. In the job itself it could reach a reviewer.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept

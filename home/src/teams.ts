@@ -354,7 +354,7 @@ export class Teams {
         // Google's are only for reading.
         .filter((t) => !(t.google && t.changes));
       const link: ToolLink = {
-        client: l.client, as: told(l.as, 100), tools, left: { google: count(l.left?.google), web: count(l.left?.web) },
+        client: l.client, as: told(l.as, 100), tools, left: { google: count(l.left?.google), web: count(l.left?.web), ...(count(l.left?.keys) ? { keys: count(l.left?.keys) } : {}) },
         problem: l.problem === "closed" || l.problem === "client" ? l.problem : "", note: told(l.note, 300),
       };
       now.set(l.client, JSON.stringify(link));
