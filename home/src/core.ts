@@ -1612,7 +1612,8 @@ export class Core {
     // Another computer would be no help.
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
     if (!helpers.length) return `${this.waitingForTools(t)}${only}`;
-    if (!this.google.of(t.run_id) && this.readsGoogle(t)) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
+    // The key is made only once a computer could start, so before that it isn't what the job waits for.
+    if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { main_ai: main, backup_ai: backup } = this.agentOf(t);
     const ai = String(main);
     if (backup && this.outOfCapacity(ai, t, online)) return `${this.waitingForBackup(ai, String(backup), helpers, online, !!only)}${only}`;

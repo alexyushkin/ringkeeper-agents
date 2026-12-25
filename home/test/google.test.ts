@@ -62,7 +62,7 @@ const ask = async (...jobs: Partial<GivenJob>[]) => {
   run = core.ask(team, "Sort the inbox", `google-${++asked}`.padEnd(12, "x")).id;
   give(await take(), ...(jobs.length ? jobs : [{}]));
 };
-const page = (): RunPage => core.runPage(run)!;
+const page = (...online: number[]): RunPage => core.runPage(run, online)!;
 /** Everything in the storage, just as it is kept. */
 const stored = () => JSON.stringify(home.sql("SELECT name FROM sqlite_master WHERE type = 'table'").map(({ name }) => [name, home.sql(`SELECT * FROM "${name}"`)]));
 /** The timer goes off at the time the home asked for. */
@@ -89,7 +89,9 @@ describe("reading from Google", () => {
   test("the job waits until its key is kept, and gets the time until when anything may be kept", async () => {
     await ask();
     assert.equal(core.next(a).status, "nothing");
-    assert.match(page().jobs.find((j) => j.kind === "member")!.waitingFor, /^Getting a key/);
+    assert.match(page(a).jobs.find((j) => j.kind === "member")!.waitingFor, /^Getting a key/);
+    // With that computer off, it is the computer the job waits for.
+    assert.match(page().jobs.find((j) => j.kind === "member")!.waitingFor, /^Waiting for Laptop A, which is offline/);
     assert.deepEqual([home.keys.size, page().google], [0, null]);
     const j = await take();
     assert.deepEqual([j.tools!.toSorted(), j.google], [[LIST, MAIL], home.clock.now + GOOGLE_KEEP]);
@@ -353,7 +355,7 @@ describe("the place for the keys", () => {
     await ask({});
     ringOn(null);
     assert.equal((await next()).status, "nothing");
-    assert.match(page().jobs.find((j) => j.kind === "member")!.waitingFor, /KV namespace with the binding KEYS/);
+    assert.match(page(a).jobs.find((j) => j.kind === "member")!.waitingFor, /KV namespace with the binding KEYS/);
     assert.equal(page().google, null);
   });
 
