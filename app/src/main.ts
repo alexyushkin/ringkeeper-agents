@@ -64,7 +64,10 @@ const keeper = new Keeper({
   node, desk: join(parts, "helper", "src", "desk.ts"), folder,
   comeBack: app.isPackaged ? [process.execPath, QUIET] : [],
   keys: new Keys(join(data, "keys"), safeStorage),
-  onNow: () => refresh(),
+  onNow: () => {
+    startWithComputer();
+    refresh();
+  },
   onLine: (line, at) => {
     lines.push({ line, at });
     if (lines.length > 100) lines.shift();
@@ -100,9 +103,13 @@ function refresh(): void {
 }
 
 /** Only for an installed app: anything else would start with the user's computer without being asked. */
+let decided: boolean | undefined;
 function startWithComputer(): void {
-  if (!app.isPackaged || own) return;
-  const openAtLogin = saved.startWithComputer && !!keeper.now?.home;
+  // Until the helper has said whether it has a home, nothing is decided.
+  if (!app.isPackaged || own || !keeper.now) return;
+  const openAtLogin = saved.startWithComputer && !!keeper.now.home;
+  if (openAtLogin === decided) return;
+  decided = openAtLogin;
   if (app.getLoginItemSettings({ args: [QUIET] }).openAtLogin !== openAtLogin) app.setLoginItemSettings({ openAtLogin, args: [QUIET], name: ID });
 }
 
@@ -157,7 +164,6 @@ function answerWindow(): void {
   handle("ask", async (what) => {
     if (!MAY.includes((what as Ask | null)?.do ?? "")) throw new Error("Not allowed.");
     const v = await keeper.do(what as Ask);
-    startWithComputer();
     refresh();
     return v;
   });
