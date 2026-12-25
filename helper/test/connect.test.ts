@@ -370,6 +370,25 @@ describe("through the home", () => {
     assert.deepEqual([w.page(run).status, of("Builds on it"), of("Doesn't")], ["done", [["airtable__list_orders"], "checked"], [[], "assumed"]]);
   });
 
+  for (const [what, source] of [["the notes in its own text", { url: "", title: "Order notes 1 and 4" }], ["something that is no link", { url: "the notes above", title: "Notes" }]] as const) test(`a job without tools that names ${what} as a source is done at the first try`, async () => {
+    const a = await w.pair("Laptop A", "one");
+    const quick = quickAi("one");
+    let asked = 0;
+    const ai: Ai = { ...quick, ask: async (brief, ...rest) => {
+      const answer = await quick.ask(brief, ...rest);
+      if (answer.status === "ok" && brief.kind === "member") {
+        asked++;
+        Object.assign(answer.value as object, { sources: [{ ...source, readAt: "2026-12-25" }], points: [{ text: "18 rolls", basis: "checked", source: 0 }] });
+      }
+      return answer;
+    } };
+    w.start(a.folder, "one", [ai], 1);
+    const run = w.home.core.ask(team, "Find 1 orders", "once-connect-8").id;
+    await until("the answer", () => w.page(run).status !== "working");
+    const [done] = w.page(run).jobs.find((j) => j.kind === "member")!.done;
+    assert.deepEqual([w.page(run).status, done.sources, done.points[0].basis, asked], ["done", [], "assumed", 1]);
+  });
+
   test("a tool that was never asked is no source, so nothing counts as checked by it", async () => {
     const a = await w.pair("Laptop A", "one");
     const quick = quickAi("one");

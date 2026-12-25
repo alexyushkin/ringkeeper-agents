@@ -240,6 +240,18 @@ describe("what the home does by itself", () => {
     assert.deepEqual([one.sources, one.points[0].basis, one.points[0].source], [[], "assumed", undefined]);
   });
 
+  test("the notes in the job's own text named as a source don't cost the answer", async () => {
+    await add();
+    router.does = (body) => {
+      const a = answerFor(body);
+      return { text: JSON.stringify(a.do ? a : { ...a, points: [{ text: "18 rolls", basis: "checked", source: 0 }], sources: [{ title: "Order notes 1 and 4", url: "", readAt: "2027-01-04" }] }) };
+    };
+    const run = ask();
+    await works();
+    const [one] = page(run).jobs[1].done;
+    assert.deepEqual([page(run).status, one.sources, one.points[0].basis], ["done", [], "assumed"]);
+  });
+
   test("the key is taken out of whatever an answer says", async () => {
     await add();
     router.does = (body) => ({ text: JSON.stringify(answerFor(body)).replaceAll("ade-up results", `ade-up results ${KEY}`).replaceAll('"Made up"', JSON.stringify(`Made up ${KEY}`)) });

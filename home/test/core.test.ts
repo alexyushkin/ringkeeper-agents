@@ -556,17 +556,17 @@ describe("what is stored", () => {
     assert.ok(all.includes("(hidden)"));
   });
 
-  test("a result with a broken or unsafe source is refused, and unknown fields are dropped", () => {
+  test("a broken or unsafe source is never kept, the result is, and unknown fields are dropped", () => {
     ask();
     const a = pair("Laptop A", "ai-one");
     give(a, "ai-one", 1);
     const job = take(a);
     const send = (extra: object) => core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { ...item(1), ...extra } as Item });
-    assert.equal(send({ sources: [{ url: "javascript:alert(1)", title: "x", readAt: "2027-01-04" }] }).status, "rejected");
-    assert.equal(send({ sources: [{ url: "https://example.com", title: "x", readAt: "yesterday" }] }).status, "rejected");
     assert.equal(send({ title: "" }).status, "rejected");
-    assert.equal(send({ sources: [], approved: true }).status, "saved");
+    const bad = [["javascript:alert(1)", "2027-01-04"], ["data:text/html,x", "2027-01-04"], ["the notes above", "2027-01-04"], ["https://example.com", "yesterday"]];
+    assert.equal(send({ sources: bad.map(([url, readAt]) => ({ url, title: "x", readAt })), approved: true }).status, "saved");
     const [saved] = core.runPage(1)!.jobs[1].done;
+    assert.deepEqual(saved.sources, []);
     assert.ok(!("approved" in saved));
     assert.equal(saved.points[0].basis, "assumed", "checked against nothing counts as assumed");
   });

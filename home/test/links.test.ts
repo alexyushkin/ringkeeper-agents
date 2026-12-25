@@ -248,7 +248,7 @@ describe("who gets the job", () => {
     assert.equal(home.sql("SELECT * FROM uses").length, 0, "it goes with the work");
   });
 
-  test("a source of a result the job was given may be named again. The home refuses one of any other job", () => {
+  test("a source of a result the job was given may be named again. One of any other job never counts", () => {
     const a = pair("Laptop A");
     says(a, link(client, ["airtable__list_orders"]));
     tick(["airtable__list_orders"]);
@@ -258,10 +258,13 @@ describe("who gets the job", () => {
     const lead = take();
     const job = (member: string, title: string, after: number[]) => ({ member, title, instructions: "I", items: 1, after });
     core.finish(a, { job: lead.id, handover: lead.handover, ai: lead.ai!, move: { do: "give_work", jobs: [job("Mia", "Look", []), job("Ann", "Builds on it", [1]), job("Ann", "Doesn't", [])] } });
-    const save = (j: Job) => core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item: { title: "O", text: "12", sources: [{ url: "", title: "airtable__list_orders", readAt: "" }], points: [], decisions: [], questions: [] } } as never);
-    for (const [title, status] of [["Look", "saved"], ["Builds on it", "saved"], ["Doesn't", "rejected"]]) {
+    const save = (j: Job) => core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item: { title: "O", text: "12", sources: [{ url: "", title: "airtable__list_orders", readAt: "" }], points: [{ text: "12", basis: "checked", source: 0 }], decisions: [], questions: [] } } as never);
+    const listed = ["airtable__list_orders"];
+    for (const [title, sources, basis] of [["Look", listed, "checked"], ["Builds on it", listed, "checked"], ["Doesn't", [], "assumed"]] as const) {
       const j = take();
-      assert.deepEqual([j.title, save(j).status], [title, status]);
+      assert.deepEqual([j.title, save(j).status], [title, "saved"]);
+      const [kept] = core.runPage(1)!.jobs.find((x) => x.title === title)!.done;
+      assert.deepEqual([kept.sources.map((s) => s.title), kept.points[0].basis], [sources, basis]);
       core.finish(a, { job: j.id, handover: j.handover, ai: j.ai! });
     }
   });
@@ -325,7 +328,9 @@ describe("the web", () => {
     edit(["web"]);
     ask(a);
     const j = next(a)!;
-    const item = { title: "T", text: "X", points: [], sources: [{ url: "", title: "web", readAt: "" }], decisions: [], questions: [] };
-    assert.equal(core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item }).status, "rejected");
+    const item = { title: "T", text: "X", points: [{ text: "X", basis: "checked" as const, source: 0 }], sources: [{ url: "", title: "web", readAt: "" }], decisions: [], questions: [] };
+    assert.equal(core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item }).status, "saved");
+    const kept = core.runPage(1)!.jobs.find((x) => x.id === j.id)!.done[0];
+    assert.deepEqual([kept.sources, kept.points[0].basis], [[], "assumed"]);
   });
 });
