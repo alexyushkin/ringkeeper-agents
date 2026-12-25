@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hideSecrets } from "../../home/src/shared/secrets.ts";
-import { MAX_TOOLS_SHOWN } from "../../home/src/shared/types.ts";
+import { MAX_TOOLS_SHOWN, MAX_TOOLS_TOLD } from "../../home/src/shared/types.ts";
 import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
-import { googles, kindOf, opensAddresses } from "./reads.ts";
+import { googles, kindOf, opensAddresses, reads } from "./reads.ts";
 import { NotReached, TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -38,6 +38,8 @@ interface Found {
   shared: boolean;
   /** It can change something, so an AI only gets to ask for it. */
   changes: boolean;
+  /** Its name says that it looks, but the rest doesn't bear that out. */
+  unsure: boolean;
   /** One of Google's own tools. */
   google: boolean;
   input: Tool["input"];
@@ -119,13 +121,14 @@ export class Connect {
 
   /** What each client's teams could look up here, or ask to change. */
   async report(): Promise<ToolReport> {
-    const links: ToolLink[] = [];
-    for (const link of this.links()) {
+    const links: ToolLink[] = [], all = this.links();
+    const most = Math.min(MAX_TOOLS_SHOWN, Math.floor(MAX_TOOLS_TOLD / Math.max(1, all.length)));
+    for (const link of all) {
       const l = await this.look(link, 0);
       links.push({
         // While something is starting, a tool that isn't there yet isn't gone.
         client: link.client, as: l.as, problem: l.problem, note: l.note || (l.starting ? "Some tools are still starting." : ""), left: l.left,
-        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const } : {}), ...(t.google ? { google: true as const } : {}) })),
+        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, most).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 160), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const, ...(t.unsure ? { unsure: true as const } : {}) } : {}), ...(t.google ? { google: true as const } : {}) })),
       });
     }
     return { links };
@@ -344,7 +347,7 @@ function readList(l: Look, as: string, said: string): void {
       if (kind === "never") l.left.keys = (l.left.keys ?? 0) + 1;
       else if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")} ${t.about}`))) l.left.google++;
       else if (opensAddresses(t.input)) l.left.web++;
-      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, google: own, input: shapeOf(t.input) });
+      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, unsure: changes && reads(t.action), google: own, input: shapeOf(t.input) });
     }
   }
 }

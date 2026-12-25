@@ -98,7 +98,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
 .client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
@@ -183,7 +183,8 @@ const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "num
 const long = (ms) => ms < 3600000 ? Math.floor(ms / 60000) + " min" : ms < 86400000 ? Math.floor(ms / 3600000) + " h" : (Math.floor(ms / 8640000) / 10) + " days";
 /** "airtable__list_bases" is "airtable: list bases". */
 const toolWords = (name) => name.replace("__", ": ").replace(/[_-]+/g, " ");
-const lookUpWords = (tools) => tools.includes("web") ? "Can search the web and open public pages" : "Can look up: " + tools.map(toolWords).join(", ");
+const lookUpWords = (tools) => tools.includes("web") ? "Can search the web and open public pages" : tools.length < 5 ? "Can look up: " + tools.map(toolWords).join(", ")
+  : "Can look things up in: " + [...new Set(tools.map((t) => toolWords(t.split("__")[0])))].join(", ") + " (" + tools.length + " actions)";
 const link = (s, tools) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.url ? s.title : tools && tools.includes(s.title) ? "Looked up in Ringkeeper Connect: " + toolWords(s.title) : "\u201c" + s.title + "\u201d, from the team's notes and files";
 function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 
@@ -269,6 +270,18 @@ function learnedBox(list, title, where) {
       el("div", { class: "buttons" }, x.against ? el("button", { onclick: edit("replace-rule", x, { old: x.against.id }) }, "Drop the older one") : null, el("button", { onclick: edit("undo-rule", x) }, "Undo")));
   });
   return title ? el("section", {}, el("h2", {}, title), el("ul", {}, rows)) : el("ul", {}, rows);
+}
+
+/** What is new in the accounts the agents use. It stays until the user presses OK. */
+function accountsBox(list) {
+  if (!list.length) return null;
+  const words = (names) => names.slice(0, 6).map((n) => toolWords(n.slice(n.indexOf("__") + 2))).join(", ") + (names.length > 6 ? " and " + (names.length - 6) + " more" : "");
+  const line = (names, before) => names.length ? el("p", {}, el("strong", {}, before + " "), words(names) + ".") : null;
+  return el("section", {}, el("h2", {}, "New in your clients' tools"), el("ul", {}, list.map((x) => el("li", {}, el("h3", {}, x.name + ", for " + x.client.name),
+    line(x.looks, "Only look something up, and come with the tick for " + x.name + ":"), line(x.changes, "Can change something. Off until you switch them on:"),
+    line(x.stricter, "Only looked before and may change something now, so they were taken away:"), line(x.looser, "Only look something up now. They stay off until you switch them on:"),
+    el("div", { class: "buttons" }, el("button", { onclick: act(() => api("edit/seen-actions", { client: x.client.id, account: x.account, names: [...x.looks, ...x.changes, ...x.stricter, ...x.looser] })) }, "OK"),
+      x.agents.slice(0, 4).map((a) => button("#/team/" + a.team + "/agent/" + a.id + "/tools", "What " + a.name + " can use")))))));
 }
 
 function needsBox(o) {
@@ -517,11 +530,12 @@ function teamPage(t) {
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
         el("p", { class: "soft" }, "Uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
-          a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
+          a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length || a.accounts.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
           t.computers.length || a.tied ? el("a", { class: "button", href: at + "/agent/" + a.id + "/where", "aria-label": "Where " + a.name + " works" }, "Where it works") : null,
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
@@ -841,11 +855,19 @@ function form(title, back, saveText, fields, save, more) {
   const inputs = {};
   // A field that is there only with a certain choice in another one, or in one of several.
   const seen = (f, line) => { line.see = () => { line.hidden = !f.when(inputs); }; for (const n of [f.after].flat()) inputs[n].addEventListener("change", line.see); };
+  // A group is folded away until the user opens it. What says it is "in" one goes there.
+  const lines = [], groups = {};
+  const place = (f, line) => { lines.push(line); if (!f.in) return [line]; groups[f.in].append(line); return []; };
   const kids = fields.filter(Boolean).flatMap((f) => {
+    if (f.group) {
+      const line = groups[f.group] = el("details", { class: "group" }, el("summary", {}, f.title));
+      if (f.when) seen(f, line);
+      return place(f, line);
+    }
     if (f.heading || f.note) {
       const line = f.heading ? el("h2", {}, f.heading) : el("p", { class: "soft" }, f.note);
       if (f.when) seen(f, line);
-      return [line];
+      return place(f, line);
     }
     const id = "f-" + f.name;
     const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true, autocomplete: f.type === "password" ? "new-password" : null };
@@ -855,7 +877,7 @@ function form(title, back, saveText, fields, save, more) {
     inputs[f.name] = node;
     const line = el("div", {}, f.type === "checkbox" ? el("label", { class: "check", for: id }, node, f.label) : [el("label", { for: id }, f.label), node], f.hint ? el("p", { class: "hint" }, f.hint) : null);
     if (f.when) seen(f, line);
-    return [line];
+    return place(f, line);
   });
   const go = el("button", { class: "main" }, saveText);
   main.className = "form";
@@ -867,7 +889,7 @@ function form(title, back, saveText, fields, save, more) {
     catch (err) { say(err.message); window.scrollTo(0, 0); }
     go.disabled = false;
   } }, kids, el("div", { class: "buttons" }, go, button(back, "Cancel")))), ...(more || []));
-  for (const k of kids) if (k.see) k.see();
+  for (const k of lines) if (k.see) k.see();
 }
 
 /** Which client the user pressed "Add a team" under. */
@@ -1043,26 +1065,44 @@ function agentForm(t, a, o) {
 }
 
 function toolsForm(t, a) {
-  // One that is ticked stays in the list while its computer is away.
-  const gone = (names, changes) => names.filter((n) => n !== "web" && !t.offers.some((o) => o.name === n && !!o.changes === changes)).map((n) => ({ name: n, changes, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
+  const rest = (o) => { const w = toolWords(o.name.slice(o.name.indexOf("__") + 2)); return w[0].toUpperCase() + w.slice(1); }, key = (n) => n.slice(0, Math.max(0, n.indexOf("__")));
   // The lead makes no results, and a change always belongs to one.
-  const all = [...t.offers.filter((o) => !o.changes || a.role !== "lead"), ...gone(a.tools, false), ...gone(a.asks, true)];
-  const has = (o) => (o.changes ? a.asks : a.tools).includes(o.name);
-  const part = (changes) => [...new Set(all.filter((o) => !!o.changes === changes).map((o) => o.from))].flatMap((f) => [{ heading: f + (changes ? ": changes, only after you approve each one" : ": look things up") }, ...all.filter((o) => o.from === f && !!o.changes === changes).map((o) => ({
-    name: "t" + all.indexOf(o), type: "checkbox", value: has(o), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
-    hint: [o.google ? "Google's own tool." : "", o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
-  const ticked = (v, changes) => all.filter((o, i) => v["t" + i] && !!o.changes === changes).map((o) => o.name);
-  const web = a.tools.includes("web"), some = all.length > 0;
+  const all = t.offers.filter((o) => !o.changes || a.role !== "lead").toSorted((x, y) => x.name < y.name ? -1 : 1).map((o, n) => ({ ...o, field: "o" + n }));
+  const accounts = [...new Set([...all.map((o) => key(o.name)), ...a.accounts.map((x) => x.account)])].map((id, n) => {
+    const mine = all.filter((o) => key(o.name) === id), had = a.accounts.find((x) => x.account === id), one = a.tools.filter((x) => key(x) === id);
+    return { id, field: "a" + n, name: mine.length ? mine[0].from : had.name, had, on: !!had || one.length > 0, looks: mine.filter((o) => !o.changes), changes: mine.filter((o) => o.changes), asks: mine.filter((o) => o.changes && a.asks.includes(o.name)).length,
+      // One that was ticked by itself before stays the only one, until the user says otherwise.
+      has: (o) => had ? !had.off.includes(o.name) : !one.length || one.includes(o.name) };
+  });
+  const missing = a.asks.filter((x) => !all.some((o) => o.name === x && o.changes)).map((x, n) => ({ name: x, field: "g" + n }));
+  const hidden = Math.max(0, ...t.links.map((l) => l.left.keys || 0));
+  const web = a.tools.includes("web"), some = accounts.length + missing.length > 0;
   const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), ...(some ? [{ value: "client", text: "The client's tools" }] : [])];
-  const later = { after: "use", when: (i) => i.use.value === "client" };
+  const client = (i) => i.use.value === "client", later = { after: "use", when: client };
+  const about = (o, more) => [o.google ? "Google's own tool." : "", more, o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ");
   form("What " + a.name + " can use", "#/team/" + t.id, "Save", [
-    { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length ? "client" : "none", options: kinds,
+    { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length + a.accounts.length ? "client" : "none", options: kinds,
       hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
     { note: "Searches the web and opens public pages, on whichever computer does the job. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
-    { note: "Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI.", ...later },
+    { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval."), ...later },
     ...(all.some((o) => o.google) ? [{ note: "Google allows keeping what its tools find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The same happens when Google is disconnected. Copy what you need before.", ...later }] : []),
-    ...[...part(false), ...part(true)].map((f) => ({ ...f, ...later })),
-  ], (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools: v.use === "web" ? ["web"] : v.use === "client" ? ticked(v, false) : [], asks: v.use === "client" ? ticked(v, true) : [] }));
+    ...accounts.flatMap((x) => [
+      x.looks.length || x.had ? { name: x.field, type: "checkbox", value: x.on, label: x.name + ": look things up", ...later } : null,
+      { group: x.id, title: (x.looks.length ? "See what's included in " + x.name : x.name + ": what " + a.name + " may ask you to change") + (x.asks ? " (may ask for " + plural(x.asks, "change") + ")" : ""), ...later },
+      x.looks.length ? { in: x.id, note: "These only look something up. If " + x.name + " gets a new one later, it is included and your home tells you." } : x.had ? { in: x.id, note: "No computer has anything of this at the moment." } : null,
+      ...x.looks.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: x.has(o), label: rest(o), hint: about(o), after: x.field, when: (i) => i[x.field].checked })),
+      ...(x.changes.length ? [{ in: x.id, heading: "Can change something" }, { in: x.id, note: "Off until you switch it on, at most 20 for one agent. " + a.name + " can then ask for it, and nothing happens until you approve that exact change." }] : []),
+      ...x.changes.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: a.asks.includes(o.name), label: rest(o), hint: about(o, o.unsure ? "It doesn't say clearly that it only looks, so it waits for your approval too." : "") })),
+    ]),
+    ...(hidden ? [{ note: "Never offered: " + plural(hidden, "action") + " that can show or make keys, passwords or sign-in settings.", ...later }] : []),
+    ...(missing.length ? [{ heading: "Not there right now", ...later }] : []), ...missing.map((o) => ({ name: o.field, type: "checkbox", value: true, label: toolWords(o.name), hint: "No computer has this at the moment.", ...later })),
+  ], (v) => {
+    const on = v.use === "client";
+    return api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks, accounts: a.accounts.map(({ account, off }) => ({ account, off })) },
+      tools: v.use === "web" ? ["web"] : [], asks: on ? [...all.filter((o) => o.changes && v[o.field]), ...missing.filter((o) => v[o.field])].map((o) => o.name) : [],
+      accounts: on ? accounts.filter((x) => v[x.field] && (x.had || x.looks.some((o) => v[o.field]))).map((x) => ({ account: x.id,
+        off: [...x.looks.filter((o) => !v[o.field]).map((o) => o.name), ...(x.had ? x.had.off.filter((n) => !x.looks.some((o) => o.name === n)) : [])] })) : [] });
+  });
   main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". What you add counts for new jobs. What you take away also counts for jobs that haven't started, and for changes that aren't made yet."));
 }
 
@@ -1316,8 +1356,8 @@ function homeView(o) {
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
-  const waits = JSON.stringify([o.needs, o.learned, o.updates]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), learnedBox(o.learned, "What your teams learned", true));
+  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }

@@ -21,7 +21,7 @@ import type { Connect } from "./connect.ts";
 import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
-import { SERVICE, toolsFor } from "./tools.ts";
+import { SERVICE, fewer, toolsFor } from "./tools.ts";
 import { Web, readsWeb } from "./web.ts";
 import type { Reach } from "./web.ts";
 import type { Note, Tool } from "./tools.ts";
@@ -344,7 +344,7 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
-      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, tools, hide(), job.model, noted));
+      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted));
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
       if (stopped.aborted || !this.state.jobs.includes(job)) return;

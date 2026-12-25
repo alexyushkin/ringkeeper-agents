@@ -44,6 +44,8 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "skills", key: ["agent_id", "id", "version"], rest: ["current", "title", "text", "made_at"] },
   { table: "agent_tools", key: ["agent_id"], rest: ["tools"] },
   { table: "agent_asks", key: ["agent_id"], rest: ["tools"] },
+  { table: "agent_accounts", key: ["agent_id", "account"], rest: ["off"] },
+  { table: "accounts", key: ["client_id", "account"], rest: ["name", "actions", "news"] },
   { table: "ties", key: ["what", "id", "connection"], rest: ["helpers"] },
   { table: "agents", key: ["id", "version"], rest: ["team_id", "name", "role", "current", "instructions", "main_ai", "backup_ai", "main_model", "backup_model"] },
   { table: "teams", key: ["id"], rest: ["client_id", "name", "limits", "removed"] },
@@ -61,7 +63,7 @@ const SET: Record<string, (now: number, r: Row) => Row> = {
 };
 /** These hold lists or fields. A broken one would stop the whole home from opening. */
 const PARSED = new Set(["runs.limits", "teams.limits", "tasks.failed_on", "tasks.gets", "tasks.waits_for", "progress.item", "results.data", "actions.details", "looks.input", "proposals.data",
-  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden"]);
+  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden", "agent_accounts.off", "accounts.actions", "accounts.news"]);
 
 /** About how much goes into one part. */
 const PART = 400_000;

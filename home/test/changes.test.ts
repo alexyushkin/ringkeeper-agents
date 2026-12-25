@@ -153,10 +153,12 @@ describe("asking for a change", () => {
     refused(/isn't there any more/, () => tick([], [LOOK]));
     refused(/The lead only/, () => tick([], [UPDATE], "Lead"));
     assert.deepEqual([mia().tools, mia().asks], [[LOOK], [UPDATE, SEND]]);
-    // Connect now says that this one changes something: then nobody looks things up with it.
+    // This one counts as a change now: then nobody looks things up with it, and the user is told.
     core.linksFrom(a, { links: [{ ...report().links[0], tools: [{ name: LOOK, from: "Airtable", about: "x", changes: true }, ...report().links[0].tools.slice(1)] }] });
     plan({});
-    assert.equal(core.next(a).status, "nothing");
+    const now = core.next(a) as { status: "job"; job: Job };
+    assert.deepEqual([now.job.tools, now.job.asks], [[], [UPDATE, SEND]]);
+    assert.deepEqual(core.overview().accounts.map((x) => x.stricter), [[LOOK]]);
   });
 });
 

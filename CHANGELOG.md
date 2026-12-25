@@ -4,6 +4,8 @@ The section of a version is shown in your home when that version is ready, so it
 
 ## 0.1.5
 
+- **One tick for each account.** Tick your client's Airtable once, and the agent can look things up there. Under **See what's included** you see every action in plain words and can switch single ones off.
+- **Hear about new actions.** If a service adds something, your home tells you on the first page. What changes something is never switched on by itself.
 - **Stricter about your clients' tools.** An action counts as looking something up only if its name and its description both say so, and nothing speaks against it. Everything else waits for your approval. Actions that show keys, passwords or sign-in settings are never offered.
 - **A better filter for keys and passwords.** It checks what comes back from every action before the AI sees it, and knows many more kinds. It can't catch everything.
 - **See what was used.** The page of each work lists every action it used and how much the filter hid.
