@@ -20,9 +20,12 @@ export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
 
+// The colors are Ringkeeper Connect's, which come from the Ringkeeper logo: alexyushkin/ringkeeper-connect,
+// apps/desktop/src/renderer/styles.css at 724613e0140c88de7da78da87a7fd12f5a85601e. In light, links and buttons have its
+// darker blue, so they are easy to read. Light or dark goes by the device's setting.
 export const APP_CSS = `
-:root{--bg:#f6f6f3;--card:#fff;--ink:#1d2125;--soft:#5d666f;--line:#dcdeda;--main:#1f5fbf;--good:#1a7043;--warn:#8a5300;--bad:#a92a22;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#15181b;--card:#1e2226;--ink:#e9ebed;--soft:#a3abb3;--line:#343a40;--main:#82b1f7;--good:#6fce9a;--warn:#e9b45f;--bad:#f2968f}}
+:root{--bg:#f4f7fc;--card:#fff;--ink:#0b1733;--soft:#56647f;--line:#d5deee;--main:#035bd0;--good:#0f7a4d;--warn:#9a5b00;--bad:#c0262d;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#081127;--card:#0f1c3a;--ink:#e7eefb;--soft:#94a5c6;--line:#213460;--main:#3aa6ff;--good:#4ad7a0;--warn:#f3bb55;--bad:#ff8a85}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
 header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
