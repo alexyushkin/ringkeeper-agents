@@ -29,7 +29,7 @@ if (args.join(" ") === "debug models") {
 
 let asked = "";
 for await (const part of process.stdin.setEncoding("utf8")) asked += part;
-const step = asked.startsWith("You lead") ? "lead" : /Do only result (\d+) now/.exec(asked)![1];
+const step = asked.startsWith("You lead") ? "lead" : asked.includes("The job needs one result:") ? "1" : /Do only result (\d+) now/.exec(asked)![1];
 appendFileSync(join(folder, "fake.log"), `${JSON.stringify({ step, args, asked, cwd: process.cwd(), env: process.env })}\n`);
 
 /** The job's tools, found and used the way the real programs do it. */

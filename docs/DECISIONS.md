@@ -556,6 +556,15 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 - **Not in the saved home.** A restored home has another address, so Claude is connected again there.
 - **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. The same day a real home on Cloudflare was connected from Claude in the browser. From there it gave one small piece of work to a team with real AIs on the owner's plans, after the owner's OK for about 10 questions: five subject lines for an email. Claude wrote the request itself and added the year. The team took a minute and 8 questions, one of them for each of the five lines, which one question could have done. **Not tested yet:** the phone, and several pieces of work at once.
 
+## Short lists in one question
+
+The first work given from Claude asked for five subject lines, and the lead made five results of them: 8 questions for five lines.
+
+- **A short list may be one result**: at most 20 pieces of a line or two that a member can write straight off. That makes 4 questions with a reviewer, however long the list is.
+- **Everything else stays separate**: whatever needs a source, a note or file, a tool, the web or a change, or what the user wants to decide on one by one. Each of those is saved before the next starts, so another computer can carry on from there. If the lead isn't sure, it makes them separate.
+- **What it costs:** a line can't be sent back, dropped or changed by itself any more. The whole list is made again, and the member is told to keep the rest.
+- **The lead decides, no code does.** Code can't tell a short list from ten things to look up. Tested with made-up AIs, which can't show whether a real one keeps to it.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

@@ -230,6 +230,17 @@ test("the lead is told to give the work out, not to do it", () => {
   assert.doesNotMatch(question({ ...lead, jobsLeft: 0 }), /The members do the work/);
 });
 
+test("only a short list that needs nothing else goes into one result, and its member makes all of it", () => {
+  const told = question(lead);
+  assert.match(told, /Only a short list is one result[\s\S]*at most 20 pieces of a line or two[\s\S]*with "items" 1/);
+  assert.match(told, /If a piece needs a fact with a source, a note or file, a tool, the web or a change[\s\S]*make them separate\. If you aren't sure, make them separate too/);
+  assert.doesNotMatch(question({ ...lead, jobsLeft: 0 }), /short list/);
+  const one = question({ ...member, n: 1, items: 1, done: [] });
+  assert.match(one, /The job needs one result: do all of the job in it now\. Keep to the decisions already made/);
+  assert.doesNotMatch(one, /Do only result/);
+  assert.match(question(member), /The job needs 3 separate results\. Do only result 2 now/);
+});
+
 test("when a limit ends", () => {
   const now = new Date(2026, 11, 24, 13, 0).getTime();
   const at = (s: string) => (resetTime(s, now) === undefined ? undefined : new Date(resetTime(s, now)!).toString().slice(4, 21));

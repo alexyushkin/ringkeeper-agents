@@ -38,6 +38,27 @@ test("10 results with 2 sent back: 16 questions, and only those 2 are made again
   for (const hidden of ["Mia", "Laptop A", "Practice AI", "checked", "assumed", "Only made-up results count"]) assert.ok(!JSON.stringify([first, second]).includes(hidden), hidden);
 });
 
+test("a short list in one result: 4 questions, and one more round if it is sent back", async () => {
+  const { folder } = await w.pair("Laptop A", "one");
+  const seen: Brief[] = [];
+  let sent = 0;
+  w.start(folder, "one", [watched(seen, (b, a) => {
+    const v = (a as { value?: { do?: string; jobs?: { items: number }[]; verdicts?: unknown[] } }).value;
+    if (b.kind === "lead" && v?.do === "give_work") for (const j of v.jobs!) j.items = 1;
+    if (b.kind === "review" && b.goal.includes("again") && !sent++) return { ...a, value: { verdicts: [{ n: 1, ok: false, notes: "The 2nd line is too long." }] } } as Answer;
+    return a;
+  })]);
+  const run = start("Write 5 subject lines");
+  await until("the answer", () => w.page(run).status === "done");
+  const kinds = () => seen.map((b) => (b.kind === "member" ? b.n : b.kind));
+  assert.deepEqual(kinds(), ["lead", 1, "review", "lead"]);
+  seen.length = 0;
+  const second = start("Write 5 subject lines again");
+  await until("the answer", () => w.page(second).status === "done");
+  assert.deepEqual(kinds(), ["lead", 1, "review", 1, "review", "lead"]);
+  assert.deepEqual(seen.filter((b) => b.kind === "member")[1].fix!.why, ["The 2nd line is too long."]);
+});
+
 test("a result that gives its maker away goes back by code, and the reviewer's AI never sees it", async () => {
   const { folder } = await w.pair("Laptop A", "one");
   setPractice(folder, { at: { 2: "tells" } });
