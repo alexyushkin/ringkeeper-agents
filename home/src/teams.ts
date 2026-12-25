@@ -15,6 +15,7 @@ import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { PLAN_LIMITS, planFile, withoutClients } from "./shared/plan.ts";
 import type { PlannedAgent, TeamPlan } from "./shared/plan.ts";
+import { DATA_CHECKED, dataUse } from "./shared/data-use.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import { linkText } from "./shared/trouble.ts";
 import { ACCOUNT_TABLES, Accounts, connectionOf } from "./accounts.ts";
@@ -162,8 +163,10 @@ export interface TeamPage extends TeamDocuments {
   agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; mainModel: string; mainEffort: Effort | ""; level: Level; backups: Backup[]; skills: string[];
     /** tools and asks: ticked one by one, or "web". accounts: ticked as a whole, less what is off. */
     tools: string[]; asks: string[]; accounts: (Ticked & { name: string })[]; tied: TiedTo }[];
-  /** Which AIs may work for this team. by: the agents the user chose it for. */
-  ais: { ai: string; connected: boolean; paid: boolean; on: boolean; by: string[] }[];
+  /** Which AIs may work for this team. by: the agents the user chose it for. data: where it sends what it works with. */
+  ais: { ai: string; connected: boolean; paid: boolean; on: boolean; by: string[]; data: string }[];
+  /** When those words about the data were last checked. */
+  dataChecked: string;
   /** What each level means for these AIs, and when that was last checked. */
   levels: { words: Record<Level, string>; checked: string };
   /** The models to choose from, by AI. */
@@ -519,7 +522,7 @@ export class Teams {
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.alone(Number(a.id), "tools"), asks: this.alone(Number(a.id), "asks"),
         accounts: this.accounts.ticked(Number(a.id)).map((x) => ({ ...x, name: this.accounts.name(Number(t.client_id), x.account) })), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
-      ais: this.teamAis(id), levels: { words: levelWords(this.ais()), checked: LEVELS_CHECKED }, models: this.models(),
+      ais: this.teamAis(id), dataChecked: DATA_CHECKED, levels: { words: levelWords(this.ais()), checked: LEVELS_CHECKED }, models: this.models(),
       // Only computers have a key. The home itself, which may be among them, does no job that is tied.
       computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' AND key_hash IS NOT NULL ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
@@ -616,6 +619,7 @@ export class Teams {
     this.client(client);
     this.freeTeamName(client, name, null);
     const id = Number(this.sql("INSERT INTO teams (client_id, name, limits) VALUES (?, ?, ?) RETURNING id", client, name, JSON.stringify(DEFAULT_LIMITS))[0].id);
+    this.allowLikeOthers(id, client);
     this.allowBefore();
     this.addAgent(id, "Lead", "lead", LEAD);
     this.addAgent(id, "Mia", "member", MEMBER);
@@ -684,6 +688,7 @@ export class Teams {
   designer(client: unknown): Row {
     this.client(client);
     const team = this.sql("INSERT INTO teams (client_id, name, limits, removed) VALUES (?, 'New team', ?, 1) RETURNING *", Number(client), JSON.stringify({ jobs: 1, atOnce: 1, minutes: 20, waitingDays: 2, sendBacks: 0 }))[0];
+    this.allowLikeOthers(Number(team.id), Number(client));
     this.addAgent(Number(team.id), "Lead", "lead", DESIGNER);
     return team;
   }
@@ -794,7 +799,14 @@ export class Teams {
   private teamAis(team: number): TeamPage["ais"] {
     const may = this.mayUse(team), connected = this.connected();
     const named = this.agents(team).flatMap((a) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai)].filter((ai) => ai !== "any").map((ai) => ({ ai, name: String(a.name) })));
-    return [...new Set([...this.ais(), ...named.map((n) => n.ai)])].map((ai) => ({ ai, connected: connected.includes(ai), paid: PAID.includes(ai), on: may(ai), by: [...new Set(named.filter((n) => n.ai === ai).map((n) => n.name))] }));
+    return [...new Set([...this.ais(), ...named.map((n) => n.ai)])].map((ai) => ({ ai, connected: connected.includes(ai), paid: PAID.includes(ai), on: may(ai), by: [...new Set(named.filter((n) => n.ai === ai).map((n) => n.name))], data: dataUse(ai) }));
+  }
+
+  /** Another team for a client that has one already: it may use what the user allowed for that client before. An AI that
+   * came since isn't among it, although it is connected now. */
+  private allowLikeOthers(team: number, client: number): void {
+    const others = this.sql("SELECT t.id FROM teams t JOIN clients c ON c.id = t.client_id WHERE c.id = ? AND c.own = 0 AND t.id <> ? AND t.removed = 0 AND t.ais IS NOT NULL", client, team).map((t) => this.mayUse(Number(t.id)));
+    if (others.length) this.sql("UPDATE teams SET ais = ? WHERE id = ?", JSON.stringify(this.ais().filter((ai) => others.some((may) => may(ai)))), team);
   }
 
   /** For homes from before teams had such a list: a client's team goes on with what it could use, and nothing new is added

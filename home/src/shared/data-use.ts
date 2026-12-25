@@ -1,0 +1,21 @@
+// Where an AI sends what it works with, whether that is used for training and how long it is kept, in words for the page.
+// Only what the vendors' own pages say. What they don't say is named too, never guessed.
+import { OLLAMA, OPENROUTER } from "./chat.ts";
+
+/** When this was last compared with the pages it comes from. */
+export const DATA_CHECKED = "December 25, 2026";
+
+/** Claude: https://code.claude.com/docs/en/data-usage and
+ * https://privacy.claude.com/en/articles/12109829-how-do-i-change-my-model-improvement-privacy-settings.
+ * Codex: https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance and
+ * https://help.openai.com/articles/7730893. Neither program tells the helper how that setting stands.
+ * OpenRouter: https://openrouter.ai/docs/guides/routing/provider-selection, with what shared/chat.ts asks for.
+ * Ollama: shared/chat.ts refuses models that run in its cloud. */
+const TABLE: Record<string, string> = {
+  Claude: "Goes to Anthropic. With a personal plan, it may be used for training unless \u201cHelp Improve our AI models\u201d is off in your Claude account, under Settings, Privacy. With it off, it is kept for 30 days. A Team or Enterprise plan doesn't train on it unless you agree.",
+  Codex: "Goes to OpenAI. With ChatGPT Plus or Pro, it is used for training until you switch off \u201cImprove the model for everyone\u201d in ChatGPT, under Settings, Data controls. How long it is kept isn't stated. A Business or Enterprise plan doesn't train on it by default.",
+  [OPENROUTER]: "Goes to OpenRouter, and from there to a provider of the model. Only providers are used that say they don't collect it or train on it.",
+  [OLLAMA]: "Stays on the computer that does the work.",
+};
+
+export const dataUse = (ai: string): string => (Object.hasOwn(TABLE, ai) ? TABLE[ai] : /^practice ai\b/i.test(ai) ? "Made up. It stays on the computer that does the work." : "Your home doesn't know where this one sends it.");

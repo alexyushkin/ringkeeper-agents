@@ -85,6 +85,7 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
 3. In the home, press **Add a computer**. It shows the home's address and a code.
 4. The person copies both into the app, gives the computer a name and ticks the AIs that may work there:
    - **Claude** or **Codex**: their own Claude or ChatGPT plan, through the official program on that computer. The app says if it is missing or signed out, and helps with both. The person signs in inside the program's own window.
+     Before a team works for a client, the person looks at one setting. In ChatGPT: **Settings**, **Data controls**, **Improve the model for everyone**. With Plus and Pro it is on until they switch it off, and then what they send is used for training. In Claude: **Settings**, **Privacy**, **Help Improve our AI models**.
    - **OpenRouter**: a key they pay for by use.
    - **A model on this computer**: free, through Ollama, for a strong computer.
    - **Practice AI**: made up and free. Good for a first look.
