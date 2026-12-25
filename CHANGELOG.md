@@ -5,6 +5,7 @@ The section of a version is shown in your home when that version is ready, so it
 ## 0.1.5
 
 - **What is new is easier to read.** The names of new things are in bold, without stray asterisks.
+- **Answers and results are easier to read.** Bold words, headings, lists and tables look like that, in older work too.
 - **From the bottom of your home to what is new.** Next to the button to update there is one that takes you up to the notes.
 - **The app says where to update.** While a new version is being fetched, the bottom of the window says that the button shows up right there.
 
