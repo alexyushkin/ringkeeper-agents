@@ -307,7 +307,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - Looking for a change after a lost answer was tested with a stand-in service. With Connect's own code only the looking itself ran, because its made-up tools don't keep changes. How often real services answer in a way that can be compared isn't known yet. Where they don't, you are asked.
 - A look sees what the tool shows. If a record with the very same details was there before but wasn't in that answer, and is in the later one, the change counts as made although it may not have been. An answer that says it has more to show is never used as proof that something wasn't there.
 - A tool can answer that all is well when it isn't. The log can't tell.
-- Alerts were tested with a made-up phone, on Cloudflare's simulator too. No real phone has shown one yet. That needs the home on Cloudflare. The page's button was tried in a browser with made-up parts, because the one here blocks notifications.
+- Alerts were tested with a made-up phone, on Cloudflare's simulator too. On December 25, 2026 the first real one arrived, on an iPhone, from a home on Cloudflare. No Android phone has shown one yet. The page's button was tried in a browser with made-up parts, because the one here blocks notifications.
 
 - The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
@@ -466,6 +466,8 @@ Tested: the whole way from the nearly empty copy to a home that is ready to depl
 - **Approving stays with the user.** The guide tells the AI app never to press Approve or Decline. The home can't tell who presses a button in the user's own browser, so this is a request and not a lock.
 
 Tested: the texts, the buttons the guide names, and copying in the app on Windows and Mac. Not tested: a real AI app leading a person through it.
+
+**The steps for a phone are written once**, in `home/src/shared/on-phone.ts`. The home, the app and both guides show the same ones, and a test compares them. They come from the first real setup, where Share was hard to find, and from Apple's guide.
 
 ## M5: all of it in one test
 

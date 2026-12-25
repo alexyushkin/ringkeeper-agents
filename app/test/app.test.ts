@@ -34,6 +34,7 @@ const quit = async (d: Driven) => {
 const picture = async (d: Driven, name: string) => {
   if (pictures) await d.picture(join(pictures, `${name}.png`));
 };
+const copied = () => (process.platform === "win32" ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-Clipboard -Raw"], { encoding: "utf8" }) : execFileSync("pbpaste", { encoding: "utf8" })).trim();
 const code = () => {
   home.core.addPairing(createHash("sha256").update("ABCDEFGH").digest("hex"));
   return "ABCDEFGH";
@@ -64,8 +65,7 @@ test("from the first window to finished work, a crash, a quit and the next day",
   if (process.env.GITHUB_ACTIONS) {
     await d.press("Copy the text");
     await d.see(/Copied\. Paste it into your AI app/);
-    const copied = process.platform === "win32" ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-Clipboard -Raw"], { encoding: "utf8" }) : execFileSync("pbpaste", { encoding: "utf8" });
-    assert.match(copied, /^Help me go on with setting up Ringkeeper Agents[\s\S]*SETUP-WITH-AI\.md[\s\S]*never here in the chat/);
+    assert.match(copied(), /^Help me go on with setting up Ringkeeper Agents[\s\S]*SETUP-WITH-AI\.md[\s\S]*never here in the chat/);
   }
 
   // What went wrong is said, and nothing typed is lost.
@@ -85,7 +85,19 @@ test("from the first window to finished work, a crash, a quit and the next day",
   await d.see(/Laptop A, added to/);
   await until("the answer", () => home.core.runPage(run)!.status === "done");
   await d.see(/Ready/);
+  await d.see(/Your home on your phone[\s\S]*How to, step by step/);
+  if (process.env.GITHUB_ACTIONS) {
+    await d.press("Copy your home's address");
+    await until("the address", () => copied() === home.url);
+    await d.press("Copy a text for your AI app");
+    await until("the text", () => /^Help me open my Ringkeeper Agents home on my phone/.test(copied()));
+  }
+  // It stays open while the window is drawn again.
+  await d.run("document.querySelector('#phone details').open = true");
+  await d.see(/Add to Home Screen[\s\S]*Add to Home screen in Chrome[\s\S]*Send a test/);
   await picture(d, "ready");
+  await d.run("document.querySelector('#phone').scrollIntoView()");
+  await picture(d, "phone");
   assert.deepEqual(key().map((h) => h.name), ["Laptop A"]);
 
   // Its key is locked away, and in no file of either.
@@ -131,10 +143,11 @@ test("from the first window to finished work, a crash, a quit and the next day",
     out.push(typeof require + typeof process);
     out.push(await agents.ask({ do: "end" }).then(() => "asked", (e) => e.message));
     out.push(await agents.ask({ do: "open", keys: {} }).then(() => "asked", (e) => e.message));
+    out.push(await agents.copy("something else").then(() => "copied", (e) => e.message));
     setTimeout(() => (location.href = "https://example.com"), 0);
     return out;
   })()`);
-  assert.deepEqual(tried, ["no window", "not reached", "undefinedundefined", "Not allowed.", "Not allowed."]);
+  assert.deepEqual(tried, ["no window", "not reached", "undefinedundefined", "Not allowed.", "Not allowed.", "There is nothing to copy."]);
   await sleep(500);
   assert.equal(await quiet.run("location.href"), "app://agents/page.html");
   await quit(quiet);

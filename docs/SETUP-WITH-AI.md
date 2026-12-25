@@ -13,7 +13,7 @@ Lead me one step at a time. If you can use my browser, do the clicking and let m
 
 If you'd rather do it alone, use the [setup guide](SETUP.md).
 
-> Steps 1 to 3 worked on a real Cloudflare account, with a Windows computer and Claude. The rest hasn't been tried there yet, nor has every AI app.
+> Steps 1 to 3 worked on a real Cloudflare account, with a Windows computer and Claude. Alerts worked on an iPhone. The rest hasn't been tried there yet, nor has every AI app.
 
 ---
 
@@ -73,7 +73,7 @@ The home's address isn't secret, but don't send it to anyone.
 5. The person presses **Deploy**. The first build takes a minute or a few.
 6. Open the address that ends in `workers.dev`. It is at the end of the build's text.
 
-**Done when** the person sees their home after signing in with the password. They should bookmark it, and on a phone add it to the Home Screen.
+**Done when** the person sees their home after signing in with the password. They should bookmark it, and can open it on their phone later, see step 4.
 
 If the home says "Set a password first": in Cloudflare open Workers & Pages, the home, **Settings**, **Variables and Secrets**. The person adds a secret named `HOME_PASSWORD` there. If the build failed, open **Deployments** and the newest build, read why, and press **Retry build**.
 
@@ -100,9 +100,34 @@ Under **Clients and their teams**, **Add a team** makes another one for that cli
 ## Step 4: only if they want it
 
 - **Updates with one button.** In Cloudflare open Workers & Pages, the home, **Settings**, **Builds**, **Deploy Hooks**. The person presses **Add**, gives it any name, chooses the branch **main**, presses **Save**, copies the link and pastes it in the home under **Updates**.
-- **Alerts on a phone.** Open the home on the phone and turn them on under **Alerts**. On an iPhone, open it from the Home Screen.
+- **The home and its alerts on a phone.** The steps are under "On a phone" below.
 - **Work while no computer is on.** The home, **When no computer is on**, **Add a key**.
 - **Their clients' tools.** With Ringkeeper Connect on the same computer: **Choose clients** in the app, then choose on the team's page what each agent may use.
+
+### On a phone
+
+Ask which phone they have. You can't see it, so give one step at a time and let them say what they see. The home's address isn't secret: in the app they can press **Copy your home's address** and send it to themselves.
+
+**On an iPhone:**
+
+1. Open your home's address in Safari itself. A link tapped in another app often opens inside that app, and there it doesn't work.
+2. In the bar with the address, tap the menu button: a small page or three dots. Then tap Share. On some iPhones Share is right in that bar, a square with an arrow.
+3. Scroll down and tap Add to Home Screen. If it isn't there, tap Edit Actions at the very bottom and add it.
+4. If you see Open as Web App, turn it on. Then tap Add.
+5. Open Ringkeeper Agents from the Home Screen, because alerts only work from there. Sign in with your home's password. It may ask again.
+
+**On an Android phone:**
+
+1. Open your home's address in Chrome and sign in with your home's password.
+2. If you like, tap Add to Home screen in Chrome's menu. Alerts also work without it.
+
+**Then, on either phone:**
+
+1. In your home, scroll down to Alerts and tap Turn on alerts on this device.
+2. When the phone asks, tap Allow.
+3. Tap Send a test next to this phone. The alert says: Alerts work on this device.
+
+**Done when** the test alert shows on the phone. If Share is missing on an iPhone, they are usually not in Safari itself.
 
 ## At the end
 
