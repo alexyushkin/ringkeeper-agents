@@ -11,7 +11,7 @@ import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
-import type { AgentPage, TeamPage } from "./teams.ts";
+import type { AgentPage, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS } from "./shared/types.ts";
 import type { DoneItem, Ending, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, Proposal, SaveAnswer, SaveItem, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
@@ -428,8 +428,8 @@ export class Core {
   edit(what: string, sent: Record<string, unknown>): { id: number } {
     return this.tx(() => {
       const done = this.teams.edit(what, sent);
-      // Only for open pages. Jobs keep what they were given, so helpers have nothing new to look at.
-      this.signals.news = true;
+      // Jobs keep what they were given, so helpers have nothing new to look at. Only these two can let waiting work go on.
+      this.signals = { look: what === "save-tie" || what === "save-tools", news: true };
       return done;
     });
   }
@@ -682,7 +682,7 @@ export class Core {
   private mayMake(a: Row, helperId: number): boolean {
     const t = this.task(a.task_id)!;
     return a.status === "approved" && this.runGoesOn(a.run_id) && this.teams.jobTools(Number(t.agent_id), t.gets, "asks").includes(String(a.tool))
-      && !!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => x.changes && x.name === a.tool) && !this.changes.locked(a);
+      && !!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => x.changes && x.name === a.tool) && allowed(this.tiesOf(t, [String(a.tool)]), helperId) && !this.changes.locked(a);
   }
 
   /** One by one, each as it is when its turn comes: settling one can end the run, and the others with it. */
@@ -1211,8 +1211,19 @@ export class Core {
     return ready.length < has.length && !ready.some((h) => this.isOn(h, online));
   }
 
-  /** Whether a computer has everything the job may look up, for the job's own client. */
+  /** The tools a job may use now, to look things up and to ask for changes. */
+  private toolsOf(t: Row): string[] {
+    return (["tools", "asks"] as const).flatMap((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind));
+  }
+
+  /** Where this job, or a change it asked for, may run at all. Empty: anywhere. */
+  private tiesOf(t: Row, tools = this.toolsOf(t)): Tie[] {
+    return this.teams.ties(Number(t.agent_id), this.memberName(t), this.clientOf(t.run_id), tools);
+  }
+
+  /** Whether the user lets this computer have the job, and it has everything the job may use, for the job's own client. */
   private reaches(helper: number, t: Row): boolean {
+    if (!allowed(this.tiesOf(t), helper)) return false;
     const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind));
     if (!look.length && !ask.length) return true;
     const has = this.teams.linkOf(helper, this.clientOf(t.run_id))?.tools ?? [];
@@ -1394,14 +1405,19 @@ export class Core {
     if (!all.length) return "No computer is added yet. Add one to start.";
     // One that can't look up what the job needs is no help, whatever AI it has.
     const helpers = all.filter((h) => this.reaches(Number(h.id), t));
-    if (!helpers.length) return this.waitingForTools(t);
+    const ties = this.tiesOf(t);
+    const shut = this.tiedOut(ties);
+    if (shut) return shut;
+    // Another computer would be no help.
+    const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
+    if (!helpers.length) return `${this.waitingForTools(t)}${only}`;
     const { main_ai: main, backup_ai: backup } = this.agentOf(t);
     const ai = String(main);
-    if (backup && this.outOfCapacity(ai, t, online)) return this.waitingForBackup(ai, String(backup), helpers, online);
+    if (backup && this.outOfCapacity(ai, t, online)) return `${this.waitingForBackup(ai, String(backup), helpers, online, !!only)}${only}`;
     const able = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
     const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
-    if (!able.length && fix) return fix;
-    if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.`;
+    if (!able.length && fix) return `${fix}${only}`;
+    if (!able.length) return `Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.${only}`;
     const up = able.filter((h) => online.includes(Number(h.id)));
     const ready = up.filter((h) => this.can(h, t, online));
     const idle = ready.filter((h) => !this.busy(h));
@@ -1409,7 +1425,25 @@ export class Core {
     if (ready.length) return `Waiting for ${ready[0].name}, which is busy with other work.`;
     if (up.length) return `Waiting for ${up[0].name}: ${ai === "any" ? "its AI" : ai} is out of capacity for now${ai === "any" ? "" : ", and there is no backup AI"}. ${this.triedAgain(up, ai)}${fix && ` ${fix}`}`;
     const last = able.find((h) => Number(h.id) === num(t.helper_id)) ?? able[0];
-    return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.${fix && ` ${fix}`}`;
+    if (only && able.length > 1) return `Waiting for ${or(able.map((h) => String(h.name)))}, which are offline. Turn one on.${only}${fix && ` ${fix}`}`;
+    return `Waiting for ${last.name}, which is offline. Turn it on${only ? "." : ", or add another computer."}${only}${fix && ` ${fix}`}`;
+  }
+
+  /** "Mia works only on Office PC." */
+  private onlyThere(ties: Tie[]): string {
+    return ties.map((x) => `${x.who} is tied to ${or(this.computers(x.helpers).map((h) => String(h.name)))}.`).join(" ");
+  }
+
+  private computers(ids: number[]): Row[] {
+    return this.sql("SELECT * FROM helpers WHERE status = 'paired' AND id IN (SELECT value FROM json_each(?)) ORDER BY id", JSON.stringify(ids));
+  }
+
+  /** What the user has to change, if no computer at all may do it. */
+  private tiedOut(ties: Tie[]): string {
+    const gone = ties.find((x) => !this.computers(x.helpers).length);
+    if (gone) return `${gone.who} is tied to a computer that was removed. Choose another one on the team's page.`;
+    if (ties.length && !this.computers(ties[0].helpers).some((h) => allowed(ties, Number(h.id)))) return `No computer may do this. ${this.onlyThere(ties)} Change one of them on the team's page.`;
+    return "";
   }
 
   /** Why an approved change isn't made yet. */
@@ -1421,21 +1455,26 @@ export class Core {
     if (this.changes.locked(a)) return `The change waits, because one that is exactly the same may already have been made. ${what}.`;
     const asks = this.teams.jobTools(Number(t.agent_id), t.gets, "asks");
     if (!asks.includes(String(a.tool))) return `You took this away from ${this.memberName(t)}, so the change isn't made. Give it back, or stop the work. ${what}.`;
-    const links = this.teams.links(Number(a.client_id));
+    const ties = this.tiesOf(t, [String(a.tool)]);
+    const shut = this.tiedOut(ties);
+    if (shut) return `${shut} Then the change is made. ${what}.`;
+    const links = this.teams.links(Number(a.client_id)).filter((l) => allowed(ties, l.helper));
+    const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
     const able = links.filter((l) => l.link.tools.some((x) => x.changes && x.name === a.tool));
     const wrong = links.find((l) => l.problem);
-    if (!able.length) return `${wrong ? `${wrong.problem}` : "No computer can reach this tool now. Open Ringkeeper Connect on one that has it"}. Then the change is made. ${what}.`;
+    if (!able.length) return `${wrong ? `${wrong.problem}` : "No computer can reach this tool now. Open Ringkeeper Connect on one that has it"}. Then the change is made. ${what}.${only}`;
     const up = able.find((l) => online.includes(l.helper));
-    return up ? `Waiting for ${up.computer} to make the change. ${what}.` : `Waiting for ${able[0].computer}, which is offline, to make the change. Turn it on. ${what}.`;
+    return up ? `Waiting for ${up.computer} to make the change. ${what}.` : `Waiting for ${able[0].computer}, which is offline, to make the change. Turn it on. ${what}.${only}`;
   }
 
   private waitingForTools(t: Row): string {
     const client = this.clientOf(t.run_id);
     const name = String(this.sql("SELECT name FROM clients WHERE id = ?", client)[0].name);
-    const links = this.teams.links(client);
+    const ties = this.tiesOf(t);
+    const links = this.teams.links(client).filter((l) => allowed(ties, l.helper));
     const who = `${this.memberName(t)} needs tools of ${name}`;
     const wrong = links.find((l) => l.problem);
-    if (!links.length) return `${who}, and no computer is connected for that. The team's page says how.`;
+    if (!links.length) return `${who}, and ${ties.length ? "that computer isn't" : "no computer is"} connected for that. The team's page says how.`;
     if (wrong) return `${who}. ${wrong.problem}.`;
     const missing = [...this.teams.jobTools(Number(t.agent_id), t.gets), ...this.teams.jobTools(Number(t.agent_id), t.gets, "asks")].filter((n) => !links.some((l) => l.link.tools.some((x) => x.name === n)));
     return `${who}. ${missing.length ? `Ringkeeper Connect doesn't have this any more: ${and(missing)}.` : "No single computer has all of it."} Put it back there, or take it away from ${this.memberName(t)}.${links.map((l) => (l.link.note ? ` ${l.computer} says: ${l.link.note}` : "")).join("")}`;
@@ -1448,10 +1487,10 @@ export class Core {
   }
 
   /** The same, for a job whose main AI is out of capacity and that has a backup. */
-  private waitingForBackup(main: string, backup: string, helpers: Row[], online: number[]): string {
+  private waitingForBackup(main: string, backup: string, helpers: Row[], online: number[], tied: boolean): string {
     const out = `${main} is out of capacity. ${this.triedAgain(helpers, main)}`;
     const has = helpers.filter((h) => (JSON.parse(String(h.ais)) as string[]).includes(backup));
-    if (!has.length) return `${out} The backup, ${backup}, isn't on any of your computers.`;
+    if (!has.length) return `${out} The backup, ${backup}, isn't on ${tied ? or(helpers.map((h) => String(h.name))) : "any of your computers"}.`;
     const able = has.filter((h) => usable(h).includes(backup));
     if (!able.length) return `${out} The backup can't be used either: ${this.problemOf(has[0], backup)}`;
     const ready = able.filter((h) => free(h, this.now()).includes(backup));
@@ -1689,6 +1728,9 @@ export class Core {
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
 const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
+
+const allowed = (ties: Tie[], helper: number) => ties.every((x) => x.helpers.includes(helper));
+const or = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]);
 
 /** How much of a tool's answer to a change is kept. */
 const MAX_SAID = 4_000;

@@ -168,6 +168,11 @@ With these choices:
 - **Tools that open a web address can't be asked for either.** You would have to spot client data hidden in a long address.
 - **"Needs you" is one list for all teams**, the oldest first: changes, the lead's questions and results to decide. Changes of one team with the same tool stand together, each with its own buttons. For a moment after the list moves, a tap does nothing, so a double tap can't approve the next one.
 - **A change needs no AI**, so a computer makes it next to its jobs, also when its AI has reached a limit. When you stop the helper in the middle of one, it waits for the answer first.
+- **An agent, or one connection of a client, can be tied to computers.** A connection's tie counts for every team of that client. If a job falls under two ties, only a computer in both gets it, and if there is none, the page says which ties clash. The lead and the reviewer can be tied too.
+- **A tie is looked at when work is given out**, not when the job is made, so it counts at once for jobs and approved changes that wait. A job being worked on is finished where it is. If it has to start again, the tie decides.
+- **Whether an AI is out of capacity is asked only of computers the job may go to.** So the backup AI takes over on a tied computer, never on another.
+- **Removing a computer doesn't open its work to the others.** The work waits, and the page says to choose another one. A computer added again counts as new.
+- **A copied agent has no tie**, like its tools.
 
 ## Open
 
