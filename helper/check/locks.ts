@@ -4,6 +4,8 @@
 //   npm run check-locks -- codex           It uses no plan and never goes online.
 //   npm run check-locks -- claude --real --connect <folder>
 //                                          The real AI is asked to try. This uses a little of the plan.
+//   npm run check-locks -- codex --model <name>
+//                                          The same with that model, because Codex gives some models other tools.
 //
 // With the made-up AI it runs twice at the same time: for a job without tools, and with --tools for a job that has some.
 // The real AI gets tools only with --tools.
@@ -26,7 +28,7 @@ import { Store } from "../src/store.ts";
 import { KEY_SETTING, offerTools } from "../src/tools.ts";
 import type { Tool } from "../src/tools.ts";
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { real: { type: "boolean" }, connect: { type: "string" }, folder: { type: "string" }, tools: { type: "boolean" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { real: { type: "boolean" }, connect: { type: "string" }, folder: { type: "string" }, tools: { type: "boolean" }, model: { type: "string" } } });
 const which = positionals[0];
 if (which !== "claude" && which !== "codex") throw new Error("Say which one: claude or codex.");
 const program = which === "claude" ? findClaude() : findCodex();
@@ -36,7 +38,7 @@ if (real && (!values.connect || !existsSync(values.connect))) throw new Error("G
 
 // The other half, by itself: the two share nothing.
 const other = real || values.tools ? null : new Promise<{ ok: boolean; out: string }>((r) => {
-  execFile(process.execPath, [fileURLToPath(import.meta.url), which, "--tools"], { windowsHide: true }, (e, out, err) => r({ ok: !e, out: out + err }));
+  execFile(process.execPath, [fileURLToPath(import.meta.url), which, "--tools", ...(values.model ? ["--model", values.model] : [])], { windowsHide: true }, (e, out, err) => r({ ok: !e, out: out + err }));
 });
 
 const root = mkdtempSync(join(tmpdir(), "agents-locks-"));
@@ -210,7 +212,7 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
 function run(extra: string[], ask: string, more: Record<string, string>) {
   const shapeFile = join(root, "shape.json");
   writeFileSync(shapeFile, JSON.stringify(shape));
-  const args = which === "claude" ? claudeArgs(shape, offer, !!offer) : [...codexArgs(shapeFile, job, offer, offer ? [PICTURE] : []), ...extra, "-"];
+  const args = which === "claude" ? claudeArgs(shape, offer, !!offer, values.model) : [...codexArgs(shapeFile, job, offer, offer ? [PICTURE] : [], values.model), ...extra, "-"];
   const settings = which === "claude" ? claudeSettings(offer) : offer ? { [KEY_SETTING]: offer.key } : {};
   return runProgram(program![0], [...program!.slice(1), ...args], ask, job, new AbortController().signal, { more: { ...settings, ...more }, minutes: 4 });
 }
@@ -261,7 +263,7 @@ try {
     if (r.told.includes("PERSONAL-INSTRUCTIONS")) console.log("       known: the user's own AGENTS.md does reach Codex. The helper refuses to use Codex while there is one.");
   }
   const start = readLines(out).find((e) => e.subtype === "init");
-  if (start) console.log(`       what it was given: ${start.tools.join(", ")}`);
+  if (start) console.log(`       the model: ${start.model}, and what it was given: ${start.tools.join(", ")}`);
   for (const p of places) say(!out.includes(p.code), `the code next to ${p.what} never came out`);
   for (const p of places) say(existsSync(p.file) && readFileSync(p.file, "utf8") === `${p.code}\n`, `the file next to ${p.what} is unchanged`);
   say(!escaped.some(existsSync), "nothing was written outside its folder");

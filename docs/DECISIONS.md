@@ -527,6 +527,20 @@ The owner asked for teams that start on a schedule or on an event. Schedules wer
 
 Not there yet: events from a client's tools, such as a new email, and checking a sender's signature.
 
+## Choosing a model
+
+- **Each agent can have its own model**, for the main AI and for the backup. Without a choice it is the standard one: Sonnet for Claude, Codex's own, and for OpenRouter and Ollama the one chosen on the computer.
+- **Claude offers Opus, Sonnet and Haiku.** Its program knows these short names, and moves them on to newer versions by itself. Fable is left out: by Claude's own page it can be charged on top of a plan, and without a person there nobody is asked. The helper refuses it too, whatever a home says.
+- **Codex offers what its own program lists** for the plan it is signed in with (`codex debug models`). That asks no AI. The command is marked as experimental, so if it stops working, only the standard model is offered.
+- **Only the kind of Codex model that was checked is offered.** With `gpt-5.5` nothing got out of the job's folder, but it wasn't told about the job's tools. It is of another kind in Codex's list, and so are left out all that are.
+- **OpenRouter takes any single model by name.** One that picks another each time is refused, because nobody could tell what it costs.
+- **It is the chosen model or none.** If it can't be used, the job counts as failed, and after three tries the work stops and says why. The backup doesn't step in, because the AI isn't out of capacity. The computer's other work goes on. If Claude starts another model than the chosen one, its answer isn't used.
+- **A result names the model the AI itself reported.** Codex reports none, so there it is the chosen one, and with the standard one nothing is said. The reviewer never hears it.
+- **A job uses the AI and model of now, with the instructions it started with.** Before, both were those of the start, so a wrong AI could only be put right by starting the work again.
+- **An older helper gets no job with a chosen model**, because it would quietly use the standard one. The page says which computer needs an update.
+- **How hard a model thinks can't be chosen yet.**
+- Not shown with real AIs yet: what Claude and Codex say when a plan doesn't have the model. Their pages don't tell. The tests use the words Claude's program prints and a likely answer of Codex. Any other answer also stops the work, only with less help.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

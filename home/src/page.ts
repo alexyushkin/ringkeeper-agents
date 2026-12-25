@@ -353,7 +353,8 @@ const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" :
 ], (v) => api("updates/link", v).then(() => "#/"));
 
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
-const aiWords = (a) => a.mainAi === "any" ? "any AI" : a.mainAi + (a.backupAi ? ", backup " + a.backupAi : "");
+const modelName = (models, ai, id) => id ? " (" + (((models[ai] || []).find((m) => m.id === id) || {}).name || id) + ")" : "";
+const aiWords = (a, models) => a.mainAi === "any" ? "any AI" : a.mainAi + modelName(models, a.mainAi, a.mainModel) + (a.backupAi ? ", backup " + a.backupAi + modelName(models, a.backupAi, a.backupModel) : "");
 const sendBackWords = (n) => n ? "A result is sent back at most " + plural(n, "time") + ", then you decide" : "You decide about each result that isn't right";
 const button = (href, text) => el("a", { class: "button", href }, text);
 
@@ -414,7 +415,7 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
-        el("p", { class: "soft" }, "Uses " + aiWords(a) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        el("p", { class: "soft" }, "Uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
@@ -737,10 +738,12 @@ function alertsBox(o) {
 
 function form(title, back, saveText, fields, save, more) {
   const inputs = {};
+  // A field that is there only with a certain choice in another one, or in one of several.
+  const seen = (f, line) => { line.see = () => { line.hidden = !f.when(inputs); }; for (const n of [f.after].flat()) inputs[n].addEventListener("change", line.see); };
   const kids = fields.filter(Boolean).flatMap((f) => {
     if (f.heading || f.note) {
       const line = f.heading ? el("h2", {}, f.heading) : el("p", { class: "soft" }, f.note);
-      if (f.when) { const see = () => { line.hidden = !f.when(inputs); }; inputs[f.after].addEventListener("change", see); line.see = see; }
+      if (f.when) seen(f, line);
       return [line];
     }
     const id = "f-" + f.name;
@@ -750,7 +753,7 @@ function form(title, back, saveText, fields, save, more) {
     if (!f.options && f.type !== "checkbox" && f.type !== "file") node.value = f.value == null ? "" : f.value;
     inputs[f.name] = node;
     const line = el("div", {}, f.type === "checkbox" ? el("label", { class: "check", for: id }, node, f.label) : [el("label", { for: id }, f.label), node], f.hint ? el("p", { class: "hint" }, f.hint) : null);
-    if (f.when) { const see = () => { line.hidden = !f.when(inputs); }; inputs[f.after].addEventListener("change", see); line.see = see; }
+    if (f.when) seen(f, line);
     return [line];
   });
   const go = el("button", { class: "main" }, saveText);
@@ -906,15 +909,31 @@ const writingForm = (t) => form("Writing rules", "#/team/" + t.id, "Save", [
   { name: "words", long: true, optional: true, max: 2000, value: (t.writing.words || []).join("\n"), label: "Words that may not be used", hint: "One word or phrase on each line. New rules count for new jobs." },
 ], (v) => api("edit/save-writing", { team: t.id, ...v }));
 
+/** One field for each AI, because each has its own models. Only the one of the chosen AI shows. */
+const MODELS = {
+  Claude: ["The standard one, Sonnet", "Opus uses more of your plan than Sonnet, and Haiku less."],
+  Codex: ["The standard one of Codex", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
+  Ollama: ["The one chosen on the computer", "The ones on your computers."],
+  OpenRouter: ["", "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Empty means the one you chose with the key."],
+};
+const modelFields = (t, a, which, label) => Object.entries(MODELS).map(([ai, [standard, hint]]) => {
+  const now = a && a[which + "Ai"] === ai ? a[which + "Model"] : "", all = t.models[ai] || [];
+  return { name: which + "Model" + ai, label, value: now, hint, after: ["mainAi", which + "Ai"], when: (i) => i[which + "Ai"].value === ai && i.mainAi.value !== "any",
+    ...(ai === "OpenRouter" ? { optional: true, max: 120 }
+      : { options: [{ value: "", text: standard }, ...all.map((m) => ({ value: m.id, text: m.name })), ...(now && !all.some((m) => m.id === now) ? [{ value: now, text: now + ", which no computer has now" }] : [])] }) };
+});
+
 function agentForm(t, a, o) {
   const back = "#/team/" + t.id, at = back + "/agent/" + (a && a.id);
   const ais = [...new Set([...o.ais, ...(a ? [a.mainAi, a.backupAi] : [])])].filter((x) => x && x !== "any").map((x) => ({ value: x, text: x }));
   form(a ? "Change " + a.name : "Add a member", back, "Save", [
     { name: "name", label: "Name", max: 60, value: a && a.name },
-    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with." },
+    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with. Another AI or model counts for everything that starts from now on." },
     { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. With one AI chosen, jobs wait for a computer that has it." },
+    ...modelFields(t, a, "main", "Model"),
     { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Goes on with a job only while the main AI is out of capacity. Never when the main AI is signed out, refused or failed: then you are told." },
-  ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, ...(a ? { id: a.id, version: a.version } : {}) }),
+    ...modelFields(t, a, "backup", "Model of the backup"),
+  ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, mainModel: v["mainModel" + v.mainAi] || "", backupModel: v["backupModel" + v.backupAi] || "", ...(a ? { id: a.id, version: a.version } : {}) }),
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
     a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
       el("div", { class: "buttons" }, button(at + "/skill/" + s.id, "Change"),

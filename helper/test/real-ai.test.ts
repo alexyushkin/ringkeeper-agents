@@ -18,7 +18,9 @@ import { World, newFolder, removeFolder, until } from "./kit.ts";
 export interface FakeSetting {
   signIn?: "plan" | "key" | "none";
   resetsAt?: number;
-  at?: Record<string, "limit" | "limit in words" | "busy" | "refused" | "expired" | "error" | "talk" | "more" | "server" | "old" | "no tools">;
+  at?: Record<string, "limit" | "limit in words" | "busy" | "refused" | "expired" | "error" | "talk" | "more" | "server" | "old" | "no tools" | "no model" | "other model">;
+  /** Codex's list of models can't be had. */
+  models?: "broken";
   /** Which tools it uses, in every step. The answers become the text of its result. */
   uses?: { name: string; input: object }[];
 }
@@ -142,6 +144,34 @@ for (const which of ["claude", "codex"] as const) {
       }
     });
 
+    test("the chosen model, and no other: one it can't have, or quietly another one, is this job's failure", async () => {
+      const f = fresh();
+      const model = which === "claude" ? "opus" : "made-up-big";
+      const asks = (m: string) => askAi(aiIn(which, f), member, join(f, "job"), new AbortController().signal, [], [], m);
+      const a = await asks(model);
+      assert.ok(a.status === "ok");
+      assert.equal(a.model, which === "claude" ? "claude-opus-5-6" : model);
+      const usual = await ask(which, f);
+      assert.ok(usual.status === "ok");
+      assert.equal(usual.model, which === "claude" ? "claude-sonnet-5-6" : undefined, "a model nobody named is said to be unknown");
+      const used = log(f).map((l) => (l.args.includes("--model") ? l.args[l.args.indexOf("--model") + 1] : ""));
+      assert.deepEqual(used, which === "claude" ? ["opus", "sonnet"] : [model, ""]);
+      set(f, { at: { 2: "no model" } });
+      const no = await asks(model);
+      assert.ok(no.status === "failed", "the computer's other work goes on");
+      assert.match(no.message, new RegExp(`can't use the model ${model}\\. Choose another one`));
+      if (which === "claude") {
+        set(f, { at: { 2: "other model" } });
+        const other = await asks(model);
+        assert.ok(other.status === "failed" && /started claude-other-5-6 instead of the chosen opus/.test(other.message));
+      }
+      set(f, {});
+      const before = log(f).length;
+      // Fable can be paid for on top of a plan. The other could pass for an option.
+      for (const m of which === "claude" ? ["fable", "claude-fable-5-2", "--help"] : ["--help", "a b"]) assert.equal((await asks(m)).status, "failed", m);
+      assert.equal(log(f).length, before, "it wasn't even started");
+    });
+
     test("not installed: trouble with this computer", async () => {
       const f = fresh();
       for (const program of [null, [join(f, "not-here")]]) {
@@ -160,6 +190,17 @@ test("codex isn't used while the user's own instructions would reach every job",
   assert.equal(log(f).length, 0);
   writeFileSync(own, "\n");
   assert.equal((await ask("codex", f)).status, "ok");
+});
+
+test("codex says which models the plan has: only those that can be chosen, the best first, and none without a plan's sign-in", async () => {
+  const f = fresh();
+  const list = () => aiIn("codex", f).models!();
+  assert.deepEqual(await list(), [{ id: "made-up-big", name: "MADE-UP-BIG" }, { id: "made-up-small", name: "MADE-UP-SMALL" }]);
+  set(f, { models: "broken" });
+  assert.deepEqual(await list(), []);
+  set(f, { signIn: "key" });
+  assert.deepEqual(await list(), []);
+  assert.equal(log(f).length, 0, "no AI was asked");
 });
 
 test("what other agents wrote stays inside the data, and a lead without jobs left must answer", () => {
@@ -235,7 +276,7 @@ test("claude reaches its limit after one result, codex on another computer finis
     await until("the answer", () => w.page(run).status === "done");
     assert.deepEqual(log(a.folder).map((l) => l.step), ["lead", "1", "2"]);
     assert.deepEqual(log(b.folder).map((l) => l.step), ["2", "3", "lead"]);
-    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude", "Codex", "Codex"]);
+    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude (claude-sonnet-5-6)", "Codex", "Codex"]);
   } finally {
     await w.close();
   }

@@ -64,7 +64,7 @@ export interface Used {
 export type ChatEnd =
   | { status: "ok"; value: unknown }
   | { status: "limit"; until?: number; message: string }
-  | { status: "trouble"; what: Trouble; detail?: string }
+  | { status: "trouble"; what: Trouble; detail?: string; /** Only this model can't be used. */ model?: true }
   | { status: "failed"; message: string };
 
 type Json = Record<string, any>;
@@ -79,6 +79,7 @@ class Ended extends Error {
 }
 const failed = (message: string) => new Ended({ status: "failed", message });
 const unsafe = (detail: string): ChatEnd => ({ status: "trouble", what: "unsafe", detail });
+const notThis = (detail: string, what: Trouble = "unsafe"): ChatEnd => ({ status: "trouble", what, detail, model: true });
 const object = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null);
 const known = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 
@@ -119,8 +120,8 @@ function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
   const seconds = Number(got.header("retry-after") ?? NaN);
   const wait = seconds > 0 ? Math.min(seconds * 1000, 24 * 3_600_000) : BUSY;
   if (!isRouter(s)) {
-    if (code === 404) return { status: "trouble", what: "missing", detail: `Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}` };
-    if (code === 401 || code === 402 || code === 403) return unsafe("Ollama wants a sign-in for this model, so it doesn't run on this computer. Choose one that does.");
+    if (code === 404) return notThis(`Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}`, "missing");
+    if (code === 401 || code === 402 || code === 403) return notThis("Ollama wants a sign-in for this model, so it doesn't run on this computer. Choose one that does.");
     if (code === 429 || code === 503) return busy(s, wait);
     return { status: "failed", message: "Ollama stopped with an error." };
   }
@@ -130,7 +131,7 @@ function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
     return seconds > 0 ? busy(s, wait) : { status: "limit", message: "The OpenRouter key has used up its spending limit or its credit." };
   }
   if ([408, 429, 500, 502, 503, 504, 524, 529].includes(code)) return busy(s, wait);
-  if (code === 404) return unsafe(`OpenRouter has nobody for the model ${s.model} who keeps your data out of training, or none who keeps nothing at all, which work from Google needs. Choose another model.`);
+  if (code === 404) return notThis(`OpenRouter has nobody for the model ${s.model} who keeps your data out of training, or none who keeps nothing at all, which work from Google needs. Choose another model.`);
   return { status: "failed", message: "OpenRouter didn't take the question." };
 }
 
@@ -256,14 +257,23 @@ export async function look(s: Service, send: Send, signal: AbortSignal): Promise
     const { models } = await ask(s, "/api/tags", null, send, signal);
     const full = s.model.includes(":") ? s.model : `${s.model}:latest`;
     const mine = (Array.isArray(models) ? models : []).map(object).find((m) => m?.name === full || m?.model === full);
-    if (!mine) return { status: "trouble", what: "missing", detail: `Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}` };
+    if (!mine) return notThis(`Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}`, "missing");
     // Such a model looks like a local one, but sends everything to other computers.
-    if (mine.remote_host || mine.remote_model || /[:-]cloud$/.test(full)) return unsafe(`The model ${s.model} runs on Ollama's computers, not on this one. Choose one that runs here.`);
+    if (mine.remote_host || mine.remote_model || /[:-]cloud$/.test(full)) return notThis(`The model ${s.model} runs on Ollama's computers, not on this one. Choose one that runs here.`);
     return null;
   } catch (e) {
     if (e instanceof Ended) return e.end;
     throw e;
   }
+}
+
+/** A model chosen for one agent that can't be used is that agent's problem. The others go on with the standard one. */
+export const chosenOnly = (end: ChatEnd): ChatEnd => (end.status === "trouble" && end.model ? { status: "failed", message: end.detail ?? "This model can't be used." } : end);
+
+/** The models Ollama has on this computer. Those that run on Ollama's computers are left out. */
+export async function installed(s: Service, send: Send, signal: AbortSignal): Promise<string[]> {
+  const { models } = await ask(s, "/api/tags", null, send, signal);
+  return (Array.isArray(models) ? models : []).map(object).flatMap((m) => (typeof m?.name === "string" && !m.remote_host && !m.remote_model && !/[:-]cloud$/.test(m.name) ? [m.name] : []));
 }
 
 /** Whether the model is right for a team, when the user chooses it. "" when it is. This costs nothing. */

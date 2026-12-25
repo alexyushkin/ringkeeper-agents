@@ -244,7 +244,60 @@ describe("Ollama's refusals", () => {
   });
 });
 
+describe("a model chosen for one agent", () => {
+  const with_ = (which: string, model: string) => askAi(chatAi(service(which), folder), member, join(folder, "job"), never, [], [KEY], model);
+
+  test("it is asked, instead of the one chosen on the computer, and named with the result", async () => {
+    for (const [which, model, usual] of [[OPENROUTER, "made-up/other", "made-up/writer"], [OLLAMA, "other:latest", "made-up"]]) {
+      services.asked.length = 0;
+      const a = await with_(which, model), b = await ask(which);
+      assert.ok(a.status === "ok" && b.status === "ok", JSON.stringify([a, b]));
+      assert.deepEqual([a.model, b.model], [model, usual]);
+      assert.deepEqual(services.questions.map((q) => q.model), [model, usual]);
+    }
+  });
+
+  test("one that can't be used is this agent's problem. The AI stays good for the others, and nothing else is asked instead", async () => {
+    for (const [which, model, why] of [
+      [OPENROUTER, "made-up/none", /no model called/], [OPENROUTER, "made-up/plain", /can't use tools/], [OPENROUTER, "openrouter/auto", /another model each time/],
+      [OLLAMA, "gone:latest", /doesn't have the model gone:latest/], [OLLAMA, "simple", /can't use tools/], [OLLAMA, "far:cloud", /runs on Ollama's computers/], [OLLAMA, "--help", /isn't the name/],
+    ] as const) {
+      const a = await with_(which, model);
+      assert.ok(a.status === "failed" && why.test(a.message), JSON.stringify([model, a]));
+    }
+    assert.equal(services.questions.length, 0);
+    services.does = () => ({ code: 404 });
+    const nobody = await with_(OPENROUTER, "made-up/other");
+    assert.ok(nobody.status === "failed" && /nobody for the model/.test(nobody.message));
+  });
+
+  test("a key without a limit is still the computer's problem", async () => {
+    services.limit = null;
+    const a = await with_(OPENROUTER, "made-up/other");
+    assert.ok(a.status === "trouble" && a.what === "unsafe");
+  });
+});
+
 describe("in the helper", () => {
+  test("it tells the home which models Ollama has here, and an agent's own one does its work", { timeout: 60_000 }, async () => {
+    const w = await new World().open();
+    try {
+      const { folder: f } = await w.pair("Laptop A", "one", {}, [OLLAMA]);
+      w.start(f, "one", [chatAi(service(OLLAMA), f)], 1);
+      const models = () => w.home.core.teamPage(1)!.models[OLLAMA]?.map((m) => m.id) ?? [];
+      await until("the models", () => models().length > 0);
+      assert.ok(models().includes("other:latest") && !models().some((m) => /cloud|far|hidden/.test(m)), String(models()));
+      const mia = w.home.core.teamPage(1)!.agents.find((a) => a.role === "member")!;
+      w.home.core.edit("save-agent", { team: 1, id: mia.id, version: mia.version, name: mia.name, instructions: mia.instructions, mainAi: OLLAMA, mainModel: "other:latest" });
+      const run = w.ask(3);
+      await until("the answer", () => w.page(run).status === "done");
+      assert.deepEqual(w.page(run).jobs[1].done.map((d) => d.ai), Array(3).fill("Ollama (other:latest)"));
+      assert.deepEqual([...new Set(services.questions.map((q) => q.model))].toSorted(), ["made-up", "other:latest"]);
+    } finally {
+      await w.close();
+    }
+  });
+
   test("a team's work goes from Ollama to a finished answer, and with OpenRouter's key used up the backup takes over", { timeout: 60_000 }, async () => {
     const w = await new World().open();
     try {
@@ -257,7 +310,7 @@ describe("in the helper", () => {
       const run = w.ask(3);
       await until("the answer", () => w.page(run).status === "done");
       const [, job] = w.page(run).jobs;
-      assert.deepEqual(job.done.map((d) => d.ai), [OPENROUTER, OLLAMA, OLLAMA]);
+      assert.deepEqual(job.done.map((d) => d.ai), ["OpenRouter (made-up/writer)", "Ollama (made-up)", "Ollama (made-up)"]);
       assert.ok(!lines.join("\n").includes("sk-or"));
       assert.ok(!everything(f).includes(KEY), "the key is only in the settings, and this test has none there");
     } finally {

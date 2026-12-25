@@ -22,7 +22,7 @@ export const SIGNED_OUT: Trouble = { status: "trouble", what: "signed_out" };
 export function lookAtSignIn(program: Program | null, args: string[], more: Record<string, string>): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((done, failed) => {
     if (!program) return failed(new NotStarted());
-    execFile(program[0], [...program.slice(1), ...args], { env: { ...cleanEnvironment(process.env), ...more }, windowsHide: true, timeout: 30_000 }, (e, out, err) => {
+    execFile(program[0], [...program.slice(1), ...args], { env: { ...cleanEnvironment(process.env), ...more }, windowsHide: true, timeout: 30_000, maxBuffer: 50_000_000 }, (e, out, err) => {
       if (e && typeof e.code !== "number") failed(e.killed ? e : new NotStarted());
       else done({ ok: !e, out, err });
     });

@@ -288,12 +288,12 @@ describe("teams are kept apart", () => {
     const job = take();
     core.save(helper, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { title: "A-RESULT", text: "A-RESULT", points: [], sources: [], decisions: [], questions: [] } });
     core.stop(run);
-    edit("save-agent", { team: a, id: mia, version: 1, name: "Mia", instructions: "The newest way", mainAi: "Claude", backupAi: "Codex" });
+    edit("save-agent", { team: a, id: mia, version: 1, name: "Mia", instructions: "The newest way", mainAi: "Claude", backupAi: "Codex", mainModel: "opus" });
 
     const id = edit("copy-agent", { team: a, id: mia, to: b });
     const copy = core.agentPage(b, id)!;
     assert.deepEqual({ ...copy, id: 0 }, {
-      id: 0, name: "Mia (2)", role: "member", version: 1, instructions: "The newest way", mainAi: "any", backupAi: null, skills: [{ id: 1, version: 1, title: "Compare prices", text: "Per kilo" }],
+      id: 0, name: "Mia (2)", role: "member", version: 1, instructions: "The newest way", mainAi: "any", backupAi: null, mainModel: "", backupModel: "", skills: [{ id: 1, version: 1, title: "Compare prices", text: "Per kilo" }],
     });
     // From now on they are two: a change to one leaves the other alone.
     edit("save-skill", { team: b, agent: id, id: 1, version: 1, title: "Compare prices", text: "Per box" });

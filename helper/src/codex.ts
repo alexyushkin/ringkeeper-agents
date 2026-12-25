@@ -7,6 +7,8 @@ import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
+import { isModel } from "../../home/src/shared/models.ts";
+import type { Model } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
@@ -52,9 +54,9 @@ const withTools = (offer: Offer): Record<string, string> => ({
   [`mcp_servers.${SERVICE}.omit_tools_from`]: '["code_mode"]',
 });
 
-export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = []): string[] => [
+export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = [], model = ""): string[] => [
   "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--skip-git-repo-check", "--json",
-  "--output-schema", shapeFile, "-C", folder,
+  "--output-schema", shapeFile, "-C", folder, ...(model ? ["--model", model] : []),
   ...OFF.flatMap((f) => ["--disable", f]),
   ...Object.entries({ ...SETTINGS, ...(offer ? withTools(offer) : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
   // It has no tool to open a picture, so each one goes along with the question. By its name
@@ -85,10 +87,20 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
     const file = personalInstructions();
     return file ? unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`) : null;
   };
+  /** Codex's own list, which it gets for the plan it is signed in with. Only names are read from it. A model of another
+   * kind isn't told about a job's tools the way the helper gives them, as check/locks.ts showed, so it isn't offered. */
+  const models = async (): Promise<Model[]> => {
+    if (await ready()) return [];
+    const { ok, out } = await lookAtSignIn(program, ["debug", "models"], {});
+    const all = ok ? (JSON.parse(out) as { models?: { slug?: unknown; display_name?: unknown; visibility?: unknown; priority?: unknown; tool_mode?: unknown }[] }).models : undefined;
+    return (Array.isArray(all) ? all : []).filter((m) => m?.visibility === "list" && m.tool_mode === "code_mode_only" && isModel(m.slug)).toSorted((a, b) => Number(a.priority) - Number(b.priority))
+      .map((m) => ({ id: String(m.slug), name: typeof m.display_name === "string" ? m.display_name : String(m.slug) }));
+  };
   const written = new Set<string>();
   return {
-    name: CODEX, ready,
-    async ask(brief, folder, signal, offer) {
+    name: CODEX, ready, models,
+    async ask(brief, folder, signal, offer, model = "") {
+      if (model && !isModel(model)) return { status: "failed", message: "That isn't the name of a model." };
       const wrong = await ready();
       if (wrong) return wrong;
       // Written once: another job's Codex may be reading it.
@@ -96,9 +108,9 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const shapeFile = join(settings, `codex-answer-${name}.json`);
       if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(shape));
       written.add(shapeFile);
-      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? [])), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
+      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? []), model), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
-      return readCodex(ran.out, settings, brief, offer);
+      return readCodex(ran.out, settings, brief, model, offer);
     },
   };
 }
@@ -106,7 +118,7 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
 /** What a step may hold. Anything else means Codex could do more than it should. */
 const ALLOWED = new Set(["agent_message", "reasoning", "file_change", "todo_list", "error"]);
 
-function readCodex(out: string, settings: string, brief: Brief, offer?: Offer): Answer {
+function readCodex(out: string, settings: string, brief: Brief, model: string, offer?: Offer): Answer {
   const events = readLines(out);
   if (!events.some((e) => e.type === "turn.started")) return unsafe("Codex didn't start the way the helper needs. Update it with: codex update.");
   const mine = (i: Record<string, any>) => ALLOWED.has(i.type) || (i.type === "mcp_tool_call" && i.server === SERVICE && !!offer?.names.includes(i.tool));
@@ -117,7 +129,7 @@ function readCodex(out: string, settings: string, brief: Brief, offer?: Offer): 
   });
   if (end?.type === "turn.completed") {
     try {
-      return { status: "ok", value: JSON.parse(events.findLast((e) => e.type === "item.completed" && e.item?.type === "agent_message")?.item.text) };
+      return { status: "ok", ...(model ? { model } : {}), value: JSON.parse(events.findLast((e) => e.type === "item.completed" && e.item?.type === "agent_message")?.item.text) };
     } catch {
       return { status: "failed", message: "Codex's answer wasn't readable." };
     }
@@ -126,6 +138,7 @@ function readCodex(out: string, settings: string, brief: Brief, offer?: Offer): 
   const said = String(end?.error?.message ?? "");
   if (/^(You['’]ve hit your usage limit|Quota exceeded)/.test(said)) return atLimit(CODEX, resetTime(said));
   if (/\b401 Unauthorized\b|^Your (access token|session)|log ?in again|sign in again/i.test(said)) return SIGNED_OUT;
+  if (model && /\bmodel\b[^\n]{0,120}\b(not supported|not available|not exist|not found|not have access|requires a newer version)/i.test(said)) return { status: "failed", message: `Codex says your plan or this version of it can't use the model ${model}. Choose another one for this agent.` };
   if (/last status: (429|503)\b|high demand|at capacity/.test(said)) return busy(CODEX);
   return { status: "failed", message: "Codex stopped with an error." };
 }

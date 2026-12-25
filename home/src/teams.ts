@@ -3,6 +3,8 @@
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
 import { checkable, close, MAX_RULE, opposite, sameRule } from "./learn.ts";
 import type { Row, Sql, Value } from "./core.ts";
+import { CLAUDE_MODELS, CLAUDE_STANDARD, isModel } from "./shared/models.ts";
+import type { Model } from "./shared/models.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
 import type { ShownSchedule } from "./schedules.ts";
 import { START_TABLES, Starts } from "./starts.ts";
@@ -143,7 +145,9 @@ export interface TeamPage extends TeamDocuments {
   name: string;
   client: { id: number; name: string };
   limits: Limits;
-  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[]; tools: string[]; asks: string[]; tied: TiedTo }[];
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; mainModel: string; backupModel: string; skills: string[]; tools: string[]; asks: string[]; tied: TiedTo }[];
+  /** The models to choose from, by AI. */
+  models: Record<string, Model[]>;
   /** The computers there are to choose from. */
   computers: { id: number; name: string }[];
   /** The client's connections, for all of its teams. */
@@ -173,6 +177,9 @@ export interface AgentPage {
   instructions: string;
   mainAi: string;
   backupAi: string | null;
+  /** Empty: the AI's standard one. */
+  mainModel: string;
+  backupModel: string;
   skills: { id: number; version: number; title: string; text: string }[];
 }
 
@@ -400,6 +407,33 @@ export class Teams {
     return [...new Set([...KNOWN_AIS, ...more])];
   }
 
+  /** The models there are to choose from for each AI, from what the computers said. OpenRouter has too many to list. */
+  models(): Record<string, Model[]> {
+    const all: Record<string, Model[]> = { Claude: CLAUDE_MODELS.filter((m) => m.id !== CLAUDE_STANDARD) };
+    for (const h of this.sql("SELECT ais, models FROM helpers WHERE status = 'paired' ORDER BY id")) {
+      const has = JSON.parse(String(h.ais)) as string[];
+      for (const [ai, more] of Object.entries(JSON.parse(String(h.models)) as Record<string, Model[]>)) {
+        if (ai === "Claude" || !has.includes(ai)) continue;
+        all[ai] = [...(all[ai] ?? []), ...more.filter((m) => !all[ai]?.some((x) => x.id === m.id))];
+      }
+    }
+    return all;
+  }
+
+  /** Empty: the AI's standard one. One that was chosen before stays right, whatever the computers have now. */
+  private model(ai: string | null, sent: unknown, before: [unknown, unknown] | null): string {
+    const model = String(sent ?? "").trim();
+    if (!model || !ai || ai === "any") return "";
+    if (before && ai === before[0] && model === before[1]) return model;
+    if (ai === "OpenRouter") {
+      if (!isModel(model) || !model.includes("/")) throw new Problem("Write the model's name as it is on openrouter.ai/models, such as maker/model.");
+      if (model.startsWith("openrouter/")) throw new Problem(`${model} picks another model each time, so nobody can tell what it costs. Choose one model.`);
+      return model;
+    }
+    if (!this.models()[ai]?.some((m) => m.id === model)) throw new Problem("Choose a model from the list.");
+    return model;
+  }
+
   teamPage(id: number): TeamPage | null {
     const t = this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ? AND t.removed = 0", id)[0];
     if (!t) return null;
@@ -408,9 +442,10 @@ export class Teams {
       links: links.map((l) => ({ computer: l.computer, as: l.link.as, tools: l.link.tools.filter((x) => !x.changes).length, changes: l.link.tools.filter((x) => x.changes).length, left: l.link.left, problem: l.problem, note: l.link.note })), offers: offers(links),
       id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
-        id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
+        id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null, mainModel: String(a.main_model), backupModel: String(a.backup_model),
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks"), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
+      models: this.models(),
       // Only computers have a key. The home itself, which may be among them, does no job that is tied.
       computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' AND key_hash IS NOT NULL ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
@@ -434,7 +469,7 @@ export class Teams {
   agentPage(teamId: number, agentId: number): AgentPage | null {
     const a = this.agents(teamId).find((x) => Number(x.id) === agentId);
     return a ? {
-      id: agentId, name: String(a.name), role: String(a.role), version: Number(a.version), instructions: String(a.instructions), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
+      id: agentId, name: String(a.name), role: String(a.role), version: Number(a.version), instructions: String(a.instructions), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null, mainModel: String(a.main_model), backupModel: String(a.backup_model),
       skills: this.skills(agentId).map((s) => ({ id: Number(s.id), version: Number(s.version), title: String(s.title), text: String(s.text) })),
     } : null;
   }
@@ -622,13 +657,15 @@ export class Teams {
     if (!known.includes(main) || (backup && !known.includes(backup))) throw new Problem("Choose an AI from the list.");
     if (backup && main === "any") throw new Problem("With any AI there is no backup to choose: another one can always go on.");
     if (backup === main) throw new Problem("The backup has to be another AI than the main one.");
-    if (!before) return { id: this.addAgent(team, name, "member", how, main, backup) };
+    const model = this.model(main, sent.mainModel, before && [before.main_ai, before.main_model]);
+    const second = this.model(backup, sent.backupModel, before && [before.backup_ai, before.backup_model]);
+    if (!before) return { id: this.addAgent(team, name, "member", how, main, backup, model, second) };
     // The same again, for example because our answer was lost: nothing to do.
-    if (before.name === name && before.instructions === how && before.main_ai === main && before.backup_ai === backup) return { id: Number(before.id) };
+    if (before.name === name && before.instructions === how && before.main_ai === main && before.backup_ai === backup && before.main_model === model && before.backup_model === second) return { id: Number(before.id) };
     if (Number(before.version) !== sent.version) throw new Problem(CHANGED);
     this.sql("UPDATE agents SET current = 0 WHERE id = ? AND version = ?", before.id, before.version);
-    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)",
-      before.id, Number(before.version) + 1, team, name, before.role, how, main, backup);
+    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai, main_model, backup_model) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+      before.id, Number(before.version) + 1, team, name, before.role, how, main, backup, model, second);
     return { id: Number(before.id) };
   }
 
@@ -932,13 +969,13 @@ export class Teams {
     return a;
   }
 
-  private addAgent(team: number, name: string, role: "lead" | "member" | "reviewer", how: string, main = "any", backup: string | null = null): number {
+  private addAgent(team: number, name: string, role: "lead" | "member" | "reviewer", how: string, main = "any", backup: string | null = null, model = "", second = ""): number {
     if (role === "reviewer" && this.reviewer(team)) throw new Problem("This team already has a reviewer.");
     if (role === "member" && this.agents(team).filter((a) => a.role === "member").length >= MAX_MEMBERS) throw new Problem(`A team can have at most ${MAX_MEMBERS} members besides the lead.`);
     // "any": whichever AI the helper has. An agent set to one AI waits for a computer that has it.
     return Number(this.sql(
-      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai)
-       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, main, backup)[0].id);
+      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai, main_model, backup_model)
+       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, main, backup, model, second)[0].id);
   }
 
   private skills(agent: number): Row[] {

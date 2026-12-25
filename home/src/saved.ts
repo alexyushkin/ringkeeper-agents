@@ -44,7 +44,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "agent_tools", key: ["agent_id"], rest: ["tools"] },
   { table: "agent_asks", key: ["agent_id"], rest: ["tools"] },
   { table: "ties", key: ["what", "id", "connection"], rest: ["helpers"] },
-  { table: "agents", key: ["id", "version"], rest: ["team_id", "name", "role", "current", "instructions", "main_ai", "backup_ai"] },
+  { table: "agents", key: ["id", "version"], rest: ["team_id", "name", "role", "current", "instructions", "main_ai", "backup_ai", "main_model", "backup_model"] },
   { table: "teams", key: ["id"], rest: ["client_id", "name", "limits", "removed"] },
   { table: "clients", key: ["id"], rest: ["name", "own"] },
   // Only the names, to say who did what. Each computer is added again with a new code.

@@ -45,6 +45,7 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
 ## 4. If you like
 
+- **Another AI or model for one agent.** On the team's page press **Change** next to the agent, then choose its AI and its model. A backup AI can have its own.
 - **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app and say which client is which. Then choose on the team's page what each agent may use. Every change waits for your yes.
 - **Your home and its alerts on your phone.** The steps are [below](#on-your-phone). Your home and the app show them too.
 - **Teams that start by themselves.** On the team's page, **Add a schedule** starts it at set times. **Add a private link** starts it when something happens: your website's form, Zapier, n8n or another service sends it to the link.
