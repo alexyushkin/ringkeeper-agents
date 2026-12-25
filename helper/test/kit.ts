@@ -34,9 +34,15 @@ export async function until<T>(what: string, look: () => T | Promise<T>, seconds
 export const newFolder = () => mkdtempSync(join(tmpdir(), "agents-helper-"));
 /** Windows can hold a folder for a while after the program in it ended. It is a temporary one, so then it stays. */
 export const removeFolder = (f: string) => rm(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
-/** Every file in a folder and below, names and contents. */
-export const everything = (folder: string): string =>
-  readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.name}\n${readFileSync(join(f.parentPath, f.name), "utf8")}`).join("\n");
+/** Every file in a folder and below, names and contents. One that is just being replaced is read again. */
+export function everything(folder: string, tries = 50): string {
+  try {
+    return readdirSync(folder, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.name}\n${readFileSync(join(f.parentPath, f.name), "utf8")}`).join("\n");
+  } catch (e) {
+    if (!tries) throw e;
+    return everything(folder, tries - 1);
+  }
+}
 export const setPractice = (folder: string, p: Practice) => writeFileSync(join(folder, "practice.json"), JSON.stringify(p));
 /** Which steps the AI was asked to do, in order. */
 export const asked = (folder: string) => (existsSync(join(folder, "practice.log")) ? readFileSync(join(folder, "practice.log"), "utf8").trim().split("\n") : []);

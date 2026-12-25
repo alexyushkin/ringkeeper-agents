@@ -47,7 +47,7 @@ export const keysOf = (s: Settings): string[] => Object.values(s.chosen ?? {}).f
 /** Checks a model, and the key if there is one, before it is kept. */
 export async function choose(name: string, model: string | undefined, askKey: () => Promise<string>, before?: Chosen): Promise<Chosen> {
   const wanted = model?.trim() || before?.model;
-  if (!wanted) throw new Refused(name === OPENROUTER ? "Say which model with --model. Its name is on openrouter.ai/models, such as maker/model." : "Say which model with --model. The command ollama list shows the ones you have.");
+  if (!wanted) throw new Refused(name === OPENROUTER ? "Say which model. Its name is on openrouter.ai/models, such as maker/model." : "Say which model. The command ollama list shows the ones you have.");
   if (!/^[\w./:-]{1,120}$/.test(wanted)) throw new Refused(`"${wanted}" isn't the name of a model.`);
   const c: Chosen = { model: wanted };
   if (name === OPENROUTER) {

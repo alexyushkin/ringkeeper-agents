@@ -1,8 +1,9 @@
 // What the helper keeps on this computer: which home it belongs to, its key, the job it holds and anything not sent yet.
 // Written to a second file first, then swapped in, so a power cut leaves the old one or the new one, never half of one.
+import { spawnSync } from "node:child_process";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { AtChange } from "./changes.ts";
 import type { Chosen } from "./chat-ai.ts";
 import type { Link } from "./connect.ts";
@@ -37,31 +38,72 @@ export interface State {
 }
 
 export class InUse extends Error {}
+/** The app keeps the keys of this folder, so only the app can use it. */
+export class InApp extends Error {}
+
+/** Keeps keys outside this folder, in the system's own key store. Only the app can do that. */
+export interface KeyBox {
+  /** What is kept now: the helper's own key under "home", and an AI's under its name. */
+  readonly keys: Record<string, string>;
+  /** Resolves once they are safely kept. */
+  keep(keys: Record<string, string>): Promise<void>;
+}
+const HOME = "home";
+type Kept = Omit<Settings, "key"> & { key?: string; kept?: true };
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export class Store {
   readonly folder: string;
+  private readonly box?: KeyBox;
 
-  constructor(folder = process.env.RINGKEEPER_AGENTS_DIR || join(homedir(), ".ringkeeper-agents")) {
+  constructor(folder = process.env.RINGKEEPER_AGENTS_DIR || join(homedir(), ".ringkeeper-agents"), box?: KeyBox) {
     this.folder = folder;
+    this.box = box;
     mkdirSync(folder, { recursive: true, mode: 0o700 });
   }
 
   settings(): Settings | null {
-    const s = this.read<Settings & { ai?: string }>("settings.json");
+    const s = this.read<Kept & { ai?: string }>("settings.json");
     if (!s) return null;
     // Written when a computer had one AI and did one job at a time.
-    const { ai, ...rest } = s;
-    return { ...rest, ais: s.ais ?? [ai!], atOnce: s.atOnce ?? AT_ONCE };
+    const { ai, kept, ...rest } = s;
+    const all = { ...rest, ais: s.ais ?? [ai!], atOnce: s.atOnce ?? AT_ONCE };
+    if (!kept) return all as Settings;
+    if (!this.box) throw new InApp("The Ringkeeper Agents app looks after the helper on this computer. Open the app instead.");
+    const { [HOME]: key, ...others } = this.box.keys;
+    if (!key) return null;
+    const chosen = Object.fromEntries(Object.entries(s.chosen ?? {}).map(([name, c]) => [name, others[name] ? { ...c, key: others[name] } : c]));
+    return { ...all, key, ...(s.chosen ? { chosen } : {}) };
   }
 
-  saveSettings(s: Settings): void {
-    this.write("settings.json", s);
+  /** The keys of this folder are gone from the system's own store, for example because its files came from another computer. */
+  keysLost(): boolean {
+    return !!this.box && !this.box.keys[HOME] && this.read<Kept>("settings.json")?.kept === true;
   }
 
-  forgetHome(): void {
+  /** Written by the command line, with the keys in it. The app moves them into the system's own store. */
+  hasKeysInside(): boolean {
+    const s = this.read<Kept>("settings.json");
+    return !!s && !s.kept;
+  }
+
+  /** The keys are safe before the rest is written, so there is never a computer that is added but has lost its key. */
+  async saveSettings(s: Settings): Promise<void> {
+    if (!this.box) return this.write("settings.json", s);
+    const { key, ...rest } = s;
+    const keys: Record<string, string> = { [HOME]: key };
+    const chosen = Object.fromEntries(Object.entries(s.chosen ?? {}).map(([name, { key, ...c }]) => {
+      if (key) keys[name] = key;
+      return [name, c];
+    }));
+    await this.box.keep(keys);
+    this.write("settings.json", { ...rest, ...(s.chosen ? { chosen } : {}), kept: true } satisfies Kept);
+  }
+
+  async forgetHome(): Promise<void> {
     rmSync(join(this.folder, "settings.json"), { force: true });
+    await this.box?.keep({});
   }
 
   state(): State {
@@ -119,13 +161,13 @@ export class Store {
     for (let attempt = 0; ; attempt++) {
       try {
         const f = openSync(file, "wx", 0o600);
-        writeSync(f, String(process.pid));
+        writeSync(f, `${process.pid} ${basename(process.execPath)}`);
         closeSync(f);
         return () => rmSync(file, { force: true });
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST" || attempt > 2) throw e;
-        const pid = Number(readFileSync(file, "utf8"));
-        if (pid && running(pid)) throw new InUse(`The helper is already running on this computer. If it isn't, delete ${file} and start it again.`);
+        const [pid, ...program] = readFileSync(file, "utf8").split(" ");
+        if (Number(pid) && running(Number(pid)) && sameProgram(Number(pid), program.join(" "))) throw new InUse(`The helper is already running on this computer. If it isn't, delete ${file} and start it again.`);
         // Left behind by a helper that was cut off.
         rmSync(file, { force: true });
       }
@@ -171,4 +213,16 @@ function running(pid: number): boolean {
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
+}
+
+/** After the computer was cut off, another program can have the number the helper had. Without this it would keep the helper
+ * from ever starting again. When it can't be told, it counts as the helper. */
+function sameProgram(pid: number, program: string): boolean {
+  if (!program) return true;
+  const r = process.platform === "win32"
+    ? spawnSync("tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"], { windowsHide: true, encoding: "utf8" })
+    // How it was started. Its short name says nothing: on Linux every Node calls itself "MainThread".
+    : spawnSync("ps", ["-p", String(pid), "-o", "args="], { encoding: "utf8" });
+  const said = r.status === 0 ? r.stdout.trim().toLowerCase() : "";
+  return !said || said.includes(program.toLowerCase());
 }

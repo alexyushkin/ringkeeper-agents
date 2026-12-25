@@ -1,13 +1,12 @@
 // The helper's commands.
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
-import { DIRECT, aiNamed, choose, inTheWay, keysOf, named, readKey } from "./ais.ts";
-import { HomeClient, NoAnswer, Refused, Removed, homeAddress } from "./client.ts";
-import { Connect, ConnectSays } from "./connect.ts";
-import type { Link } from "./connect.ts";
-import { Helper, TIMING } from "./helper.ts";
-import { openLive } from "./live.ts";
-import { AT_ONCE, InUse, Store } from "./store.ts";
+import { DIRECT, named, readKey } from "./ais.ts";
+import { HomeClient, NoAnswer, Refused, Removed } from "./client.ts";
+import { ConnectSays } from "./connect.ts";
+import { widerPath } from "./find.ts";
+import { addComputer, connectOf, dropAi, helperOf, inTheWayOf, linkClient, unlinkClient, useAi } from "./setup.ts";
+import { InApp, InUse, Store } from "./store.ts";
 import type { Settings } from "./store.ts";
 
 const HELP = `The Ringkeeper Agents helper does your team's work on this computer.
@@ -39,10 +38,10 @@ const say = (line: string) => console.log(`${new Date().toLocaleTimeString()}  $
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Chooses which client in Connect a client of the home is. Only here, on this computer: neither the home nor an AI can. */
+/** Shows, chooses or takes back which client in Connect a client of the home is. */
 async function link(store: Store, saved: Settings, off: boolean, name?: string, inConnect?: string): Promise<void> {
   const home = new HomeClient(saved);
-  const connect = new Connect(() => store.settings()?.links ?? [], undefined, (l) => console.log(l));
+  const connect = connectOf(store, (l) => console.log(l));
   const links = saved.links ?? [];
   const { clients } = await home.clients();
   if (!name) {
@@ -56,30 +55,14 @@ async function link(store: Store, saved: Settings, off: boolean, name?: string, 
   // Taking back works also for a client that is gone from the home.
   const client = clients.find((c) => same(c.name, name)) ?? (off ? links.filter((l) => same(l.clientName, name)).map((l) => ({ id: l.client, name: l.clientName }))[0] : undefined);
   if (!client) throw new Refused(`Your home has no client called "${name}". It has: ${clients.map((c) => c.name).join(", ")}.`);
-  const others = links.filter((l) => l.client !== client.id);
-  let chosen: Link | undefined;
-  if (!off) {
-    if (!inConnect) throw new Refused(`Say also what ${client.name} is called in Ringkeeper Connect.`);
-    const found = await connect.find(inConnect);
-    const twice = others.find((l) => l.id === found.id);
-    if (twice) throw new Refused(`"${found.name}" in Connect is already ${twice.clientName} here. Each client has its own.`);
-    chosen = { client: client.id, clientName: client.name, id: found.id, name: found.name };
-  }
-  // Read again: a running helper doesn't write this file, but another window might have.
-  store.saveSettings({ ...(store.settings() ?? saved), links: chosen ? [...others, chosen] : others });
-  if (!chosen) {
+  if (off) {
+    await unlinkClient(store, saved, client.id);
     console.log(`${client.name}'s teams can't look anything up in Connect on this computer any more. If no other computer has ${client.name}'s Google, your home deletes what they read there.`);
-    try {
-      const letGo = store.lock();
-      store.forgetGoogle(client.id);
-      letGo();
-    } catch (e) {
-      // A running helper hears it from the home.
-      if (!(e instanceof InUse)) throw e;
-    }
     await home.tell(await connect.report());
     return;
   }
+  if (!inConnect) throw new Refused(`Say also what ${client.name} is called in Ringkeeper Connect.`);
+  const chosen = await linkClient(store, saved, connect, client, inConnect);
   const report = await connect.report();
   await home.tell(report);
   const mine = report.links.find((l) => l.client === client.id)!;
@@ -97,23 +80,7 @@ async function ownAis(store: Store, saved: Settings, which: string | undefined, 
   const off = which === "remove";
   if (off && !other) throw new Refused("Say which AI to remove.");
   const name = named(off ? other! : which);
-  const before = saved.chosen?.[name];
-  let chosen = { ...saved.chosen };
-  let ais = saved.ais;
-  if (off) {
-    if (!ais.includes(name)) throw new Refused(`This computer doesn't use ${name}.`);
-    if (ais.length === 1) throw new Refused(`${name} is the only AI of this computer. Add another one first.`);
-    ais = ais.filter((a) => a !== name);
-    delete chosen[name];
-  } else {
-    if (DIRECT.includes(name)) chosen = { ...chosen, [name]: await choose(name, model, askKey, newKey && before ? { model: before.model } : before) };
-    else if (model) throw new Refused(`The model of ${name} can't be chosen here.`);
-    const wrong = await inTheWay(aiNamed(name, store.folder, chosen));
-    if (wrong) throw new Refused(wrong);
-    ais = [...new Set([...ais, name])];
-  }
-  const now = { ...(store.settings() ?? saved), ais, chosen };
-  store.saveSettings(now);
+  const now = off ? await dropAi(store, saved, name) : await useAi(store, saved, name, model, askKey, newKey);
   console.log(`This computer now uses:\n${list(now)}\nIf the helper is running, stop it and start it again.`);
 }
 
@@ -127,27 +94,18 @@ async function main(): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
+  process.env.PATH = widerPath();
   const store = new Store(values.folder);
   const saved = store.settings();
 
   if (command === "pair") {
     if (!address || !code) throw new Refused("Give your home's address and the code it shows.");
-    if (saved) throw new Refused(`This computer is already added to ${saved.home}. Remove it there first, then start the helper once so it notices.`);
-    const names = [...new Set((values.ai ?? ["one"]).map(named))];
-    const direct = names.filter((n) => DIRECT.includes(n));
+    const ais = [...new Set((values.ai ?? ["one"]).map(named))];
+    const direct = ais.filter((n) => DIRECT.includes(n));
     if (direct.length > 1) throw new Refused("Start with one of openrouter and ollama, and add the other one afterwards with the ai command.");
-    const atOnce = Number(values["at-once"] ?? AT_ONCE);
-    if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > 10) throw new Refused("--at-once should be a whole number from 1 to 10.");
-    const home = homeAddress(address);
-    const chosen: Settings["chosen"] = {};
-    for (const name of direct) chosen[name] = await choose(name, values.model, askKey);
-    for (const name of names) {
-      const wrong = await inTheWay(aiNamed(name, store.folder, chosen));
-      if (wrong) throw new Refused(wrong);
-    }
-    const settings = await HomeClient.pair(home, code, values.name ?? hostname(), names, atOnce);
-    store.saveState({ jobs: [], unsent: [] });
-    store.saveSettings({ ...settings, ...(direct.length ? { chosen } : {}) });
+    const settings = await addComputer(store, {
+      home: address, code, name: values.name ?? hostname(), ais, ...(values["at-once"] ? { atOnce: Number(values["at-once"]) } : {}), models: values.model && direct.length ? { [direct[0]]: values.model } : {},
+    }, askKey);
     console.log(`${settings.name} is added to your home. Now run: npm run helper -- start`);
     return 0;
   }
@@ -164,20 +122,16 @@ async function main(): Promise<number> {
   }
   const letGo = store.lock();
   try {
-    const ais = saved.ais.map((name) => aiNamed(name, store.folder, saved.chosen));
-    const connect = new Connect(() => store.settings()?.links ?? [], undefined, say);
-    const helper = new Helper({
-      connect, store, client: new HomeClient(saved), key: saved.key, keys: keysOf(saved), say, timing: TIMING, ais, atOnce: saved.atOnce, live: (onLook) => openLive(saved, onLook),
-    });
+    const helper = helperOf(store, saved, say);
     for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => helper.stop());
     say(`${saved.name} is ready, using ${saved.ais.join(" and ")}, up to ${saved.atOnce === 1 ? "one job" : `${saved.atOnce} jobs`} at a time.`);
-    for (const wrong of await Promise.all(ais.map(inTheWay))) if (wrong) say(wrong);
+    for (const wrong of await inTheWayOf(store, saved)) if (wrong) say(wrong);
     await helper.run();
     say("Stopped. Finished work is safe, and unfinished jobs carry on next time.");
     return 0;
   } catch (e) {
     if (e instanceof Removed) {
-      store.forgetHome();
+      await store.forgetHome();
       store.forgetGoogle();
     }
     throw e;
@@ -189,7 +143,7 @@ async function main(): Promise<number> {
 try {
   process.exitCode = await main();
 } catch (e) {
-  const plain = e instanceof Refused || e instanceof NoAnswer || e instanceof Removed || e instanceof InUse || e instanceof ConnectSays;
+  const plain = e instanceof Refused || e instanceof NoAnswer || e instanceof Removed || e instanceof InUse || e instanceof InApp || e instanceof ConnectSays;
   // Anything unexpected is named without details, which could hold something private.
   console.error(plain ? e.message : `Something went wrong in the helper (${e instanceof Error ? e.name : "unknown"}). Start it again. Finished work is safe.`);
   process.exitCode = e instanceof Removed ? 3 : 1;
