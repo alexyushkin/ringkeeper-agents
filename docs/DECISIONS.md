@@ -272,6 +272,17 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - **A rule is only words.** Approvals, tools, limits and what the reviewer sees are kept by your home and the helper, so no rule changes them, whoever worded it.
 - Changing the final answer teaches nothing by itself, because the work is over by then. Use "Say what to do next time".
 
+**New teams: from a description, ready ones and files**
+
+- **Every way ends in the same form**, where you see the whole team and change it. Only its button makes the team. Each part then goes through the same checks as when you type it on the team's page.
+- **From a description:** one of your computers asks its AI once. That job gets your description and nothing else: no notes, files, rules or tools. It is work like any other, so it waits, moves to another computer and can be stopped the same way.
+- **What it proposes gives no access.** You choose who may use a client's tools, on the team's page. Reading the web is a tick you see before you save.
+- **The three ready teams** are lead research, competitor watch and weekly report. Lead research has nothing to send with: its drafts are for you.
+- **A file holds** the lead, members, reviewer, their skills, the schedules and the limits. It leaves out the client, connections, tools, rules, notes, files, work, and which AI each one uses. Rules stay out because they are what the team learned about its client.
+- **Your clients' names, links and email addresses are replaced** in the file's texts. A home can't know every detail that points at a client, so the page shows all of the file first.
+- **From a file, the web isn't ticked**, and the page says who needs it.
+- **Every schedule starts paused**, from all three ways, in the time zone of the device that makes the team.
+
 ## Open
 
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.

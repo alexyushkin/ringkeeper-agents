@@ -8,18 +8,22 @@ import type { ShownSchedule } from "./schedules.ts";
 import { DOCUMENT_TABLES, Documents } from "./documents.ts";
 import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
+import { PLAN_LIMITS, planFile, withoutClients } from "./shared/plan.ts";
+import type { PlannedAgent, TeamPlan } from "./shared/plan.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import { linkText } from "./shared/trouble.ts";
 import { MAX_TOOLS_SHOWN, WEB } from "./shared/types.ts";
 import type { Lesson, Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
 import type { Writing } from "./shared/writing.ts";
 
-export const DEFAULT_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7, sendBacks: 2 };
+export const DEFAULT_LIMITS: Limits = PLAN_LIMITS;
 /** As stored. Limits stored before a new one was added get its default. */
 export const limitsOf = (r: Row): Limits => ({ ...DEFAULT_LIMITS, ...(JSON.parse(String(r.limits)) as Partial<Limits>) });
 export const LEAD = "You lead the team. Split the request into jobs, give them to the members, and give one final answer with sources.";
 export const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
 export const REVIEWER = "You check results made by someone else. Look whether each one does what the job asked, whether its sources fit what it says, and whether it keeps to the team's rules. Send back only what has to change.";
+const DESIGNER = "You think up a team of agents for what the user describes. You don't do the work itself.";
+const OWN = "My own work";
 /** The AIs a helper can use. One that only an added computer has is offered too. */
 const KNOWN_AIS = ["Claude", "Codex"];
 
@@ -38,6 +42,8 @@ const MAX_SUGGESTED = 10;
 const MAX_AGENT_TOOLS = 20;
 
 export const TEAM_TABLES = [
+  // A team thought up from a description: run_id is the work that does it, data its answer, team_id what the user made of it.
+  `CREATE TABLE IF NOT EXISTS proposals (run_id INTEGER PRIMARY KEY, data TEXT, team_id INTEGER)`,
   // Each change is a new version. A removed skill has no current version, and jobs that used it keep theirs.
   `CREATE TABLE IF NOT EXISTS skills (agent_id INTEGER NOT NULL, id INTEGER NOT NULL, version INTEGER NOT NULL, current INTEGER NOT NULL,
     title TEXT NOT NULL, text TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (agent_id, id, version)) WITHOUT ROWID`,
@@ -191,7 +197,7 @@ export class Teams {
 
   /** The first team, so a new home can be used at once. */
   first(): void {
-    this.sql("INSERT INTO clients (id, name, own) VALUES (1, 'My own work', 1)");
+    this.sql("INSERT INTO clients (id, name, own) VALUES (1, ?, 1)", OWN);
     this.addTeam(1, "First team", true);
   }
 
@@ -431,6 +437,7 @@ export class Teams {
       case "save-client": return this.saveClient(sent);
       case "remove-client": return this.removeClient(sent);
       case "add-team": return { id: this.addTeam(sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client), named(sent.name, "The team's name"), sent.reviewer === true) };
+      case "make-team": return this.makeTeam(sent);
       case "save-team": return this.saveTeam(sent);
       case "remove-team": return this.removeTeam(sent);
       case "save-agent": return this.saveAgent(sent);
@@ -488,6 +495,71 @@ export class Teams {
     this.addAgent(id, "Mia", "member", MEMBER);
     if (reviewer) this.addReviewer(id);
     return id;
+  }
+
+  /** Makes a whole team from what the user looked over. Every part goes the same way as when it is typed on the team's page,
+   * so the same limits and checks count. Its schedules wait until the user turns them on. */
+  private makeTeam(sent: Sent): { id: number } {
+    const p = sent.plan as Partial<TeamPlan> | undefined;
+    if (!p || typeof p !== "object" || !p.lead || !Array.isArray(p.members)) throw new Problem("Something went wrong on this page. Reload it and try again.");
+    if (!p.members.length) throw new Problem("A team needs at least one member besides the lead.");
+    const client = sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client);
+    const team = this.addTeam(client, named(p.name, "The team's name"), !!p.reviewer);
+    this.saveTeam({ ...p.limits, team, name: p.name });
+    const [lead, mia] = ["lead", "member"].map((role) => this.agents(team).find((a) => a.role === role)!);
+    const fill = (a: Row | null, to: PlannedAgent) => {
+      const { id } = this.saveAgent({ team, name: to.name, instructions: to.instructions, ...(a ? { id: a.id, version: a.version } : {}) });
+      for (const s of to.skills ?? []) this.saveSkill({ team, agent: id, title: s.title, text: s.text });
+      return id;
+    };
+    // The names a new team starts with may be wanted for others.
+    for (const a of this.agents(team)) this.sql("UPDATE agents SET name = ? WHERE id = ?", `\u0000${a.id}`, a.id);
+    fill(lead, p.lead);
+    p.members.forEach((m, i) => {
+      const agent = fill(i ? null : mia, m);
+      if (m.web === true) this.saveTools({ team, agent, before: {}, tools: [WEB] });
+    });
+    if (p.reviewer) fill(this.reviewer(team)!, p.reviewer);
+    for (const s of p.schedules ?? []) {
+      const { id } = this.schedules.save(team, { ...s.picked, request: s.request, tz: sent.tz });
+      this.schedules.pause(team, id, true);
+    }
+    // The first version is what the user saved, not what every team starts with.
+    this.sql("DELETE FROM agents WHERE team_id = ? AND current = 0", team);
+    this.sql("UPDATE agents SET version = 1 WHERE team_id = ?", team);
+    if (sent.run !== undefined) this.sql("UPDATE proposals SET team_id = ? WHERE run_id = ? AND team_id IS NULL", team, Number(sent.run));
+    return { id: team };
+  }
+
+  /** This team as a file for someone else: no client, no connections, no rules, notes or files. */
+  file(id: number): { name: string; text: string; plan: TeamPlan } | null {
+    const t = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", id)[0];
+    if (!t) return null;
+    const agents = this.agents(id);
+    const of = (a: Row): PlannedAgent => ({ name: String(a.name), instructions: String(a.instructions), skills: this.skills(Number(a.id)).map((s) => ({ title: String(s.title), text: String(s.text) })) });
+    const reviewer = agents.find((a) => a.role === "reviewer");
+    const plan = withoutClients({
+      name: String(t.name), about: "", lead: of(agents.find((a) => a.role === "lead")!),
+      members: agents.filter((a) => a.role === "member").map((a) => ({ ...of(a), web: this.tools(Number(a.id)).includes(WEB) })),
+      reviewer: reviewer ? of(reviewer) : null,
+      schedules: this.schedules.shown(id).map((s) => {
+        const { tz: _, ...picked } = s.picked;
+        return { request: s.request, picked };
+      }),
+      limits: limitsOf(t), request: "",
+    }, this.sql("SELECT name FROM clients").map((c) => String(c.name)).filter((n) => n !== OWN));
+    return { name: `${plan.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "team"}.team.json`, text: planFile(plan), plan };
+  }
+
+  // ---------- A team from a description ----------
+
+  /** The lead that thinks up a new team for this client. It stands on no page and has nothing: no notes, files, rules or
+   * tools. The team it is in counts as removed from the start. */
+  designer(client: unknown): Row {
+    this.client(client);
+    const team = this.sql("INSERT INTO teams (client_id, name, limits, removed) VALUES (?, 'New team', ?, 1) RETURNING *", Number(client), JSON.stringify({ jobs: 1, atOnce: 1, minutes: 20, waitingDays: 2, sendBacks: 0 }))[0];
+    this.addAgent(Number(team.id), "Lead", "lead", DESIGNER);
+    return team;
   }
 
   private addReviewer(team: number): number {

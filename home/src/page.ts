@@ -329,6 +329,7 @@ function teamPage(t) {
         el("div", { class: "buttons" }, button(at + "/writing", "Change writing rules"))),
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
         el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
+          button(at + "/file", "Save as a file"),
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
 }
 
@@ -603,12 +604,93 @@ function form(title, back, saveText, fields, save, more) {
   for (const k of kids) if (k.see) k.see();
 }
 
-const newTeamForm = (o) => form("New team", "#/", "Make the team", [
-  { name: "name", label: "Team name", max: 60 },
+const clientFields = (o) => [
   { name: "client", label: "Who is it for?", hint: "A team works for one client, and that can't be changed later.", value: String(o.clients[0].id), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
   { name: "newClient", label: "The new client's name", max: 60, optional: true, after: "client", when: (i) => i.client.value === "new" },
+];
+const forClient = (v) => v.client === "new" ? { newClient: v.newClient } : { client: Number(v.client) };
+const emptyTeamForm = (o) => form("New team", "#/new-team", "Make the team", [
+  { name: "name", label: "Team name", max: 60 },
+  ...clientFields(o),
   { name: "reviewer", type: "checkbox", value: true, label: "With a reviewer", hint: "Checks each result before you get the answer. " + moreQuestions },
-], async (v) => "#/team/" + (await api("edit/add-team", { name: v.name, reviewer: v.reviewer, ...(v.client === "new" ? { newClient: v.newClient } : { client: Number(v.client) }) })).id);
+], async (v) => "#/team/" + (await api("edit/add-team", { name: v.name, reviewer: v.reviewer, ...forClient(v) })).id);
+
+// ---------- A team from a description, a file or a ready one ----------
+
+let looked = null, thought = { request: "", once: newOnce() };
+const agentText = (a, more) => el("li", {}, el("h3", {}, a.name + more), el("p", { class: "answer" }, a.instructions), a.web ? el("p", { class: "soft" }, "Reads the web") : null, a.skills.map((s) => el("details", {}, el("summary", {}, "Skill: " + s.title), el("p", { class: "answer" }, s.text))));
+const planText = (p) => [p.about ? el("p", {}, p.about) : null, el("ul", {}, agentText(p.lead, p.lead.name === "Lead" ? "" : " (lead)"), p.members.map((m) => agentText(m, "")), p.reviewer ? agentText(p.reviewer, " (reviewer)") : null),
+  p.schedules.length ? el("div", {}, el("h3", {}, "Schedules"), p.schedules.map((s) => el("p", { class: "answer" }, whenWords({ ...s.picked, tz: HERE }) + ": " + s.request))) : null,
+  el("p", { class: "soft" }, "Up to " + plural(p.limits.jobs, "job") + " and " + plural(p.limits.minutes, "minute") + " of work for one request")];
+
+/** All the ways to a new team. Each one but the empty one ends in the form where the user looks it over. */
+function newTeamPage(o, ready) {
+  main.className = "two";
+  const box = el("textarea", { id: "described", maxlength: 10000, placeholder: "For example: every Monday, look at the prices of three garden shops and tell me what changed" });
+  box.value = thought.request;
+  box.addEventListener("input", () => { thought.request = box.value; });
+  const fresh = el("input", { id: "fresh", maxlength: 60 }), freshLine = el("div", { hidden: true }, el("label", { for: "fresh" }, "The new client's name"), fresh);
+  const who = el("select", { id: "for", onchange: () => { freshLine.hidden = who.value !== "new"; } }, o.clients.map((c) => el("option", { value: c.id }, c.name)), el("option", { value: "new" }, "A new client…"));
+  const go = el("button", { class: "main", onclick: async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    try { say(""); const r = await api("new-team", { request: box.value, ...forClient({ client: who.value, newClient: fresh.value }), once: thought.once }); thought = { request: "", once: newOnce() }; location.hash = "#/work/" + r.id; }
+    catch (e) { say(e.message); window.scrollTo(0, 0); }
+    go.disabled = false;
+  } }, "Propose a team");
+  const file = el("input", { id: "file", type: "file", accept: ".json,application/json", onchange: async () => {
+    try { say(""); if (file.files[0].size > 900000) throw new Error("This file is too big for a team."); looked = await api("team-file", { text: await file.files[0].text() }); location.hash = "#/new-team/file"; }
+    catch (e) { say(e.message); file.value = ""; window.scrollTo(0, 0); }
+  } });
+  main.replaceChildren(el("div", { class: "col" },
+    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Who is it for?"), who, freshLine,
+      el("p", { class: "hint" }, "One of your computers asks its AI once and proposes the lead, the members, their jobs and the limits. You change what you like and save it."), el("div", { class: "buttons" }, go)),
+    el("section", {}, el("h2", {}, "Start empty"), el("p", {}, "A lead and one member. You write the rest."), el("div", { class: "buttons" }, button("#/new-team/empty", "Start empty")))),
+  el("div", { class: "col" }, el("section", {}, el("h2", {}, "Start with a ready team"), el("ul", {}, Object.entries(ready).map(([id, p]) => el("li", {}, el("h3", {}, p.name), el("p", {}, p.about), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/ready/" + id, "aria-label": "Look at " + p.name }, "Look at it")))))),
+    el("section", {}, el("h2", {}, "From a file"), el("p", {}, "A team that was saved as a file, by you or by someone else. You see all of it before anything is made."), el("label", { for: "file" }, "The team's file"), file)));
+}
+
+/** Everything a proposed team has, to change and save. from: what it comes from, for the server and for the words. */
+function planForm(o, p, from) {
+  const people = [["lead", p.lead, "The lead"], ...p.members.map((m, i) => ["m" + i, m, "Member " + (i + 1)]), ...(p.reviewer ? [["reviewer", p.reviewer, "The reviewer"]] : [])];
+  const read = (v, k, a) => ({ name: v[k + "-name"], instructions: v[k + "-how"], skills: a.skills.map((s, i) => ({ title: s.title, text: v[k + "-skill" + i] })).filter((s) => s.text.trim()) });
+  form("Look the team over", from.back, "Make the team", [
+    { note: (p.about ? p.about + " " : "") + "Change what you like. Nothing is made until you save." + (from.file ? " It comes from a file, so read what each one is told to do." : "") },
+    { name: "name", label: "Team name", max: 60, value: p.name },
+    ...(from.client ? [] : clientFields(o)),
+    ...people.flatMap(([k, a, title]) => [{ heading: title },
+      ...(k[0] === "m" && p.members.length > 1 || k === "reviewer" ? [{ name: k + "-in", type: "checkbox", value: true, label: "Take " + a.name + " into the team" }] : []),
+      { name: k + "-name", label: "Name", max: 60, value: a.name }, { name: k + "-how", label: "What " + a.name + " does", long: true, max: 10000, value: a.instructions },
+      ...a.skills.map((s, i) => ({ name: k + "-skill" + i, label: "Skill: " + s.title, long: true, optional: true, max: 10000, value: s.text, hint: "Empty: left out." })),
+      ...(k[0] === "m" ? [{ name: k + "-web", type: "checkbox", value: a.web && !from.file, label: "Can search the web and open public pages", hint: a.web && from.file ? "The file says that " + a.name + " needs it. Tick it only if you want that." : "Whoever reads the web can't use the client's tools." }] : [])]),
+    ...(p.schedules.length ? [{ heading: "Schedules" }, { note: "They are paused at first. Turn them on, on the team's page, when you have seen its work." }] : []),
+    ...p.schedules.flatMap((s, i) => [{ name: "s" + i + "-in", type: "checkbox", value: true, label: whenWords({ ...s.picked, tz: HERE }) }, { name: "s" + i, label: "What to ask each time", long: true, max: 10000, optional: true, value: s.request }]),
+    { heading: "Limits for each request" },
+    { name: "jobs", label: "Most jobs", type: "number", min: 1, most: 200, value: p.limits.jobs }, { name: "minutes", label: "Most minutes of work", type: "number", min: 1, most: 1440, value: p.limits.minutes },
+  ], async (v) => {
+    const plan = { name: v.name, lead: read(v, "lead", p.lead), members: p.members.map((m, i) => ({ ...read(v, "m" + i, m), web: v["m" + i + "-web"], in: v["m" + i + "-in"] !== false })).filter((m) => m.in),
+      reviewer: p.reviewer && v["reviewer-in"] ? read(v, "reviewer", p.reviewer) : null, schedules: p.schedules.map((s, i) => ({ ...s, request: v["s" + i], in: v["s" + i + "-in"] })).filter((s) => s.in), limits: { ...p.limits, jobs: v.jobs, minutes: v.minutes } };
+    const { id } = await api("edit/make-team", { plan, tz: HERE, ...(from.client ? { client: from.client, run: from.run } : forClient(v)) });
+    // A first request to try waits in the box on the first page. Nothing is asked until the user presses the button.
+    if (p.request && !draft) { draft = p.request; teamId = id; parts = null; }
+    looked = null;
+    return "#/team/" + id;
+  });
+}
+
+function proposalBox(r) {
+  const p = r.proposal;
+  if (!p || !p.team) return null;
+  return el("section", {}, el("h2", {}, p.saved ? "The team that was proposed" : "The proposed team: " + p.team.name), planText(p.team),
+    el("div", { class: "buttons" }, p.saved ? button("#/team/" + p.saved, "Open the team") : el("a", { class: "button", href: "#/new-team/work/" + r.id }, "Change it and save")));
+}
+
+function filePage(id, plan) {
+  main.className = "form";
+  main.replaceChildren(el("section", {}, el("h1", {}, "Save as a file"), el("p", {}, "This is everything the file holds. Anyone who has it can make the same team in their own home."),
+    el("p", {}, "Left out: the client, the connections and tools, the rules, notes, files and work, and which AI each one uses. Your clients' names, links and email addresses in the text below were replaced. Read it once before you give it to someone: your home can't know every detail that points at a client."),
+    el("h2", {}, plan.name), planText(plan), el("div", { class: "buttons" }, el("a", { class: "button", href: "/api/teams/" + id + "/save", download: "" }, "Save the file"), button("#/team/" + id, "Back"))));
+}
 
 function clientForm(o, id) {
   const c = o.clients.find((x) => x.id === id);
@@ -804,8 +886,8 @@ function workPage(r) {
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
         r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
-      learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "",
-      r.google && r.google.gone ? "" : el("div", { class: "buttons" }, button("#/work/" + r.id + "/next", "Say what to do next time")),
+      learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "", proposalBox(r) || "",
+      r.proposal || (r.google && r.google.gone) ? "" : el("div", { class: "buttons" }, button("#/work/" + r.id + "/next", "Say what to do next time")),
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
@@ -853,7 +935,15 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
   if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
-  if (hash === "#/new-team") return { form: true, load: () => api("overview"), draw: newTeamForm };
+  if (hash === "#/new-team") return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) };
+  if (hash === "#/new-team/empty") return { form: true, load: () => api("overview"), draw: emptyTeamForm };
+  if (hash === "#/new-team/file") return { form: true, load: () => api("overview"), draw: (o) => { if (looked) planForm(o, looked, { back: "#/new-team", file: true }); else location.hash = "#/new-team"; } };
+  if ((m = of(/^#\/new-team\/ready\/([a-z-]+)$/))) return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: ([o, all]) => { if (!all[m[1]]) throw new Error("That team isn't here any more."); planForm(o, all[m[1]], { back: "#/new-team" }); } };
+  if ((m = of(/^#\/new-team\/work\/(\d+)$/))) return { form: true, load: () => Promise.all([api("overview"), api("runs/" + m[1])]), draw: ([o, r]) => {
+    const p = r.proposal;
+    if (p && p.team && !p.saved) planForm(o, p.team, { back: "#/work/" + r.id, client: p.client, run: r.id }); else location.hash = "#/work/" + m[1];
+  } };
+  if ((m = of(/^#\/team\/(\d+)\/file$/))) return { form: true, load: () => api("teams/" + m[1] + "/file"), draw: (d) => filePage(m[1], d.plan) };
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
   if ((m = of(/^#\/team\/(\d+)\/schedule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => scheduleForm(t, n(m[2])) };

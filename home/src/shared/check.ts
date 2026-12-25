@@ -1,6 +1,7 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
 import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK } from "./types.ts";
+import { readPlan } from "./plan.ts";
 import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
@@ -150,5 +151,6 @@ export function readMove(v: unknown): LeadMove {
     if (!jobs.length) throw new Problem("The lead gave out no jobs.");
     return { do: "give_work", jobs };
   }
+  if (v.do === "propose") return { do: "propose", team: readPlan(v.team, true) };
   throw new Problem("The lead neither gave out work, asked nor answered.");
 }

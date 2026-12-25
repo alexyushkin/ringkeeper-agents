@@ -1,5 +1,6 @@
 // What the home and the helper say to each other. Nothing here belongs to one AI provider.
 
+import type { TeamPlan } from "./plan.ts";
 import type { Trouble } from "./trouble.ts";
 
 /** Where something was read, and when. */
@@ -195,7 +196,7 @@ export interface Lesson {
 }
 export const MAX_LESSONS = 3;
 
-export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string };
+export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string } | { /** Only for a job with "design". */ do: "propose"; team: TeamPlan };
 
 /** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
 export interface Job {
@@ -246,6 +247,8 @@ export interface Job {
   fix?: Fix[];
   /** For the lead: what was done with the results. Left out for work that reads from Google, which suggests nothing. */
   feedback?: Feedback[];
+  /** For the lead: propose a new team for what the user wrote, instead of doing it. */
+  design?: boolean;
   /** For the reviewer: what to check, and the titles of the job's other results. */
   check?: ToCheck[];
   others?: string[];

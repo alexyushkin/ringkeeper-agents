@@ -3,6 +3,11 @@ import type { Brief } from "./ai.ts";
 
 /** `found`: the files that were in the folder before it started. */
 export function invent(which: string, brief: Brief, found: string[], trouble = ""): unknown {
+  if (brief.design) {
+    // "every Monday" in the description: a schedule. "read the web": its member should.
+    return { do: "propose", name: "Made-up team", about: `For: ${brief.goal.slice(0, 100)}`, lead: { name: "Lead", instructions: "Lead the made-up team." }, members: [{ name: "Mia", instructions: "Find made-up things.", web: /read the web/i.test(brief.goal) }, { name: "Ben", instructions: "Write about them.", web: false }],
+      reviewer: { name: "Rae", instructions: "Check them." }, schedules: /every monday/i.test(brief.goal) ? [{ request: "Do it again.", every: "week", days: [1], day: 0, hours: 0, time: "08:00" }] : [], jobs: 12, minutes: 9_999, request: "Find 3 made-up things." };
+  }
   if (brief.kind === "lead") {
     // "ask me" in the request: one question. "always ask me": every time, whether it may or not.
     const always = /always ask me/i.test(brief.goal);

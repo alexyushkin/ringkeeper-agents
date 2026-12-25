@@ -4,7 +4,7 @@ import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
-import { answerShape, mayAsk, question } from "./question.ts";
+import { question, shapeFor } from "./question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
@@ -75,7 +75,7 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
     async ask(brief, folder, signal, offer) {
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief), brief.feedback.length > 0), offer, brief.web.search)], question(brief), folder, signal, { more: claudeSettings(offer) });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search)], question(brief), folder, signal, { more: claudeSettings(offer) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
       return readClaude(ran.out, settings, brief, offer);
     },

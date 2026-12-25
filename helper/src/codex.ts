@@ -7,7 +7,7 @@ import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
-import { answerShape, mayAsk, question } from "./question.ts";
+import { question, shapeFor } from "./question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
@@ -92,9 +92,9 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const wrong = await ready();
       if (wrong) return wrong;
       // Written once: another job's Codex may be reading it.
-      const ask = mayAsk(brief), learn = brief.feedback.length > 0;
-      const shapeFile = join(settings, `codex-answer-${brief.kind}${ask ? "-ask" : ""}${learn ? "-learn" : ""}.json`);
-      if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind, ask, learn)));
+      const { name, shape } = shapeFor(brief);
+      const shapeFile = join(settings, `codex-answer-${name}.json`);
+      if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(shape));
       written.add(shapeFile);
       const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? [])), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };

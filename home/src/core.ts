@@ -8,6 +8,9 @@ import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } 
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
 import { MAX_REQUEST } from "./schedules.ts";
+import { fromFile, readPlan } from "./shared/plan.ts";
+import type { TeamPlan } from "./shared/plan.ts";
+import { STARTERS } from "./starters.ts";
 import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
@@ -238,6 +241,8 @@ export interface RunPage {
   team: string;
   teamId: number;
   learned: Learned[];
+  /** Only for a team thought up from a description. team: null until it is ready. saved: the team the user made of it. */
+  proposal: { client: number; team: TeamPlan | null; saved: number | null } | null;
   request: string;
   status: RunStatus;
   note: string;
@@ -525,14 +530,49 @@ export class Core {
     });
   }
 
-  private startRun(team: Row, request: string, once: string, how: string): number {
+  /** Asks for a team that fits what the user describes. It is work like any other, with one turn and no tools, and it
+   * changes nothing: the user looks the proposal over and makes the team. */
+  design(sent: Record<string, unknown>): { id: number } {
+    const goal = hideSecrets(String(sent.request ?? "")).trim();
+    if (!goal) throw new Problem("Describe what the team should do.");
+    if (goal.length > MAX_REQUEST) throw new Problem(`That's too long (${goal.length} characters, at most ${MAX_REQUEST}).`);
+    const once = String(sent.once ?? "");
+    if (!/^[\w-]{8,80}$/.test(once)) throw new Problem("Something went wrong on this page. Reload it and try again.");
+    return this.tx(() => {
+      const before = this.sql("SELECT id FROM runs WHERE once = ?", once)[0];
+      if (before) return { id: Number(before.id) };
+      const client = sent.newClient === undefined ? sent.client : this.teams.edit("save-client", { name: sent.newClient }).id;
+      const id = this.startRun(this.teams.designer(client), goal, once, "You described a team.", "Propose a team");
+      this.sql("INSERT INTO proposals (run_id) VALUES (?)", id);
+      return { id };
+    });
+  }
+
+  /** What a team's file holds, for the user to look over. Nothing is made yet. */
+  lookAtFile(file: unknown): TeamPlan {
+    return fromFile(file);
+  }
+
+  teamFile(id: number): { name: string; text: string; plan: TeamPlan } | null {
+    return this.teams.file(id);
+  }
+
+  starters(): Record<string, TeamPlan> {
+    return STARTERS;
+  }
+
+  private proposal(runId: Value): Row | undefined {
+    return this.sql("SELECT * FROM proposals WHERE run_id = ?", runId)[0];
+  }
+
+  private startRun(team: Row, request: string, once: string, how: string, job = "Plan the work"): number {
     const now = this.now();
     const id = Number(
       this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
         team.id, once, request, JSON.stringify(limitsOf(team)), now, now)[0].id,
     );
     this.event(id, how);
-    this.addLeadJob(id, Number(team.id), "Plan the work");
+    this.addLeadJob(id, Number(team.id), job);
     return id;
   }
 
@@ -1336,6 +1376,15 @@ export class Core {
   private leadTurn(t: Row, helperId: number, ai: string, sentMove: unknown): SaveAnswer {
     const move = readMove(hideSecretsIn(some(sentMove)));
     const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
+    if (this.proposal(run.id)) {
+      if (move.do !== "propose") return { status: "rejected", message: "This job needs a proposed team. If this keeps happening, update the helper on this computer." };
+      this.sql("UPDATE proposals SET data = ? WHERE run_id = ?", JSON.stringify(move.team), run.id);
+      this.jobTo(t, "done", {});
+      this.event(Number(run.id), `The proposal is ready: ${move.team.name}. Nothing is made until you save it.`, { task: Number(t.id), helper: helperId, ai });
+      this.endRun(run, "done", "");
+      return { status: "saved", message: "The proposal is saved." };
+    }
+    if (move.do === "propose") return { status: "rejected", message: "Nobody asked for a new team." };
     const members = new Map(this.members(Number(run.team_id)).map((m) => [String(m.name).toLowerCase(), m]));
     if (move.do === "give_work") {
       const unknown = move.jobs.find((j) => !members.has(j.member.toLowerCase()));
@@ -1740,11 +1789,13 @@ export class Core {
     const busy = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status = 'working' LIMIT 1", id).length > 0;
     const answers = this.answers(r);
     const google = this.google.ever(id);
+    const proposal = this.proposal(id);
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
+      proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null ? null : readPlan(JSON.parse(String(proposal.data))), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
       google: google ? { until: Number(google.gone_at ?? Number(google.since) + GOOGLE_KEEP), gone: google.gone_at !== null } : null,
       answers, answerIsOlder: answers.length > 0 && edited !== null && edited > answers[0].at,
@@ -2101,7 +2152,8 @@ export class Core {
       goal: String(run.request), title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.tools(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks") })) : [],
-      jobsLeft: lead ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
+      ...(lead && this.proposal(run.id) ? { design: true } : {}),
+      jobsLeft: lead && !this.proposal(run.id) ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(
         `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
          AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, lead ? 1 : 0, t.waits_for,

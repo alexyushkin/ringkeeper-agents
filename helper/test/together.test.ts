@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { practiceAi } from "../src/ai.ts";
 import type { Ai, Brief, Practice } from "../src/ai.ts";
+import { question, shapeFor } from "../src/question.ts";
 import { Store } from "../src/store.ts";
 import { World, asked, quickAi, runHelper, setPractice, sleep, until } from "./kit.ts";
 
@@ -226,4 +227,36 @@ test("after something was sent back the lead suggests a rule, and once the user 
   const next = ask("Find 2 ovens");
   await until("the next answer", () => w.page(next).status === "done");
   for (const { brief } of seen) assert.deepEqual(brief.lessons, brief.kind === "member" ? [l.text] : [], brief.kind);
+});
+
+test("a described team is proposed on a computer, saved, and does its first work", async () => {
+  const a = await both();
+  const { ais, seen } = watched(5);
+  w.start(a.folder, "one", ais, 1);
+  const { core } = w.home;
+  const run = core.design({ request: "every Monday read the web for ovens", client: 1, once: "described-one" }).id;
+  await until("the proposal", () => w.page(run).status === "done");
+  assert.equal(seen.length, 1, "it takes one question");
+  const { team } = w.page(run).proposal!;
+  assert.deepEqual([team!.members.map((m) => m.web), team!.schedules.map((s) => s.picked), team!.limits.minutes, team!.reviewer?.name], [[true, false], [{ every: "week", days: [1], time: "08:00" }], 1_440, "Rae"]);
+  const { id } = core.edit("make-team", { plan: { ...team, members: team!.members.map((m) => ({ ...m, web: false })) }, client: 1, run, tz: "UTC" });
+  const first = core.ask(id, team!.request, "first-request").id;
+  await until("its first answer", () => w.page(first).status === "done");
+  assert.equal(w.page(first).jobs[0].member, "Lead");
+});
+
+test("what a real AI would be asked for a new team, and the shape it answers in", () => {
+  const b = { kind: "lead", design: true, goal: "GOAL", member: { name: "Lead", instructions: "HOW", version: 1 }, feedback: [] } as unknown as Brief;
+  assert.match(question(b), /HOW[\s\S]*GOAL[\s\S]*never use the client's own tools as well[\s\S]*smallest team/);
+  const { name, shape } = shapeFor(b);
+  assert.equal(name, "team", "Codex keeps the shapes apart by this name");
+  // Some providers accept an object only if every field in it is asked for and no others are allowed.
+  const strict = (s: { type?: unknown; properties?: Record<string, never>; required?: string[]; additionalProperties?: boolean; items?: never }): void => {
+    if (s.properties) {
+      assert.deepEqual([s.required, s.additionalProperties], [Object.keys(s.properties), false]);
+      Object.values(s.properties).forEach(strict);
+    }
+    if (s.items) strict(s.items);
+  };
+  strict(shape as never);
 });
