@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 import type { Job, Proposal } from "../../home/src/shared/types.ts";
 import { askingFor } from "../src/changes.ts";
+import { Connect } from "../src/connect.ts";
 import { compare } from "../src/looking.ts";
 import { Store } from "../src/store.ts";
 import { ToolSays } from "../src/tools.ts";
@@ -121,12 +122,15 @@ describe("a helper that is killed at each point of a change", () => {
     const client = w.home.core.teamPage(team)!.client.id;
     new Store(c.folder).saveSettings({ ...c.settings, links: [{ client, clientName: "Harbor Bakery", id: "harbor", name: "Harbor Bakery" }] });
     w.home.core.linksFrom(c.settings.id, { links: [{ client, as: "Harbor Bakery", problem: "", note: "", left: { google: 0, web: 0 }, tools: [{ name: LIST, from: "Airtable", about: "x" }, { name: UPDATE, from: "Airtable", about: "x", changes: true }] }] });
+    /** As its own program, so it can be killed. */
     const start = () => {
       const p = runHelper(["start", "--folder", c.folder], folder);
       w.processes.push(p.child);
       return p;
     };
-    return { ...c, start };
+    /** Inside this test, where it asks for work all the time: this home has no live connection to call it. */
+    const goOn = () => void w.start(c.folder, "one", undefined, 1, { connect: new Connect(() => new Store(c.folder).settings()!.links ?? [], folder) });
+    return { ...c, start, goOn };
   };
   /** An approved change, with nobody at it yet. */
   const approved = async () => {
@@ -166,9 +170,9 @@ describe("a helper that is killed at each point of a change", () => {
       await first.ended;
       w.home.net.drop = null;
       [onList, onUpdate] = [() => {}, () => true];
-      if (who === "it is started again") A.start();
+      if (who === "it is started again") A.goOn();
       else {
-        (await computer("Laptop B")).start();
+        (await computer("Laptop B")).goOn();
         // Nobody else touches it as long as the first one could still answer.
         await sleep(300);
         w.home.net.drop = null;
@@ -197,7 +201,7 @@ describe("a helper that is killed at each point of a change", () => {
     await first.ended;
     onList = () => void looks++;
     onUpdate = () => true;
-    A.start();
+    A.goOn();
     await sleep(300);
     w.home.shift.ms += 3 * 60_000 + 1;
     w.home.core.tick();
