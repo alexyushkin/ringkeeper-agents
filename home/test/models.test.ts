@@ -40,7 +40,7 @@ describe("what can be chosen", () => {
     refused({ mainAi: "Codex", mainModel: "made-up-big" }, /from the list/);
     core.next(a, false, [], undefined, { models: { Codex: list("made-up-big"), Ollama: list("tiny:latest"), Claude: list("fable") } });
     const { models } = core.teamPage(1)!;
-    assert.deepEqual([models.Claude.map((m) => m.id), models.Codex, models.Ollama[0].id], [["opus", "haiku"], list("made-up-big"), "tiny:latest"]);
+    assert.deepEqual([models.Claude.map((m) => m.id), models.Codex, models.Ollama[0].id], [["opus", "sonnet", "haiku"], list("made-up-big"), "tiny:latest"]);
     for (const [ai, model] of [["Claude", "opus"], ["Codex", "made-up-big"], ["Ollama", "tiny:latest"]]) {
       choose({ mainAi: ai, mainModel: model });
       assert.deepEqual([lead().mainAi, lead().mainModel], [ai, model]);
@@ -60,11 +60,11 @@ describe("what can be chosen", () => {
     pair("Laptop A", ["Claude", "OpenRouter"]);
     choose({ mainAi: "Claude", mainModel: "opus", backupAi: "OpenRouter", backupModel: "maker/writer" });
     const v = lead();
-    assert.deepEqual([v.mainModel, v.backupModel], ["opus", "maker/writer"]);
+    assert.deepEqual([v.mainModel, v.backups[0].model], ["opus", "maker/writer"]);
     choose({ mainAi: "Claude", mainModel: "opus", backupAi: "OpenRouter", backupModel: "maker/writer" });
     assert.equal(lead().version, v.version);
     choose({ mainAi: "any", mainModel: "opus", backupModel: "maker/writer" });
-    assert.deepEqual([lead().mainModel, lead().backupModel], ["", ""]);
+    assert.deepEqual([lead().mainModel, lead().backups], ["", []]);
   });
 
   test("a chosen one stays when no computer has it any more, so the rest can still be changed", () => {
@@ -140,20 +140,20 @@ describe("who gets the work", () => {
     core.giveBack(a, { job: j.id, handover: j.handover, ai: "Claude", why: "limit", until: home.clock.now + 9e6, message: "" });
     const k = take(a)!;
     assert.deepEqual([k.ai, k.model], ["Codex", "made-up-big"]);
-    assert.match(core.runPage(run)!.events.map((e) => e.text).join("\n"), /It uses the backup, Codex \(made-up-big\), because Claude is out of capacity/);
+    assert.match(core.runPage(run)!.events.map((e) => e.text).join("\n"), /with Codex \(made-up-big\)\. It uses the backup, Codex, because Claude is out of capacity/);
   });
 
-  test("a model that can't be used isn't replaced by the backup: the work stops and says so", () => {
+  test("an answer that failed for another reason isn't made by the backup: the work stops and says so", () => {
     const a = pair("Laptop A", ["Claude", "Codex"]);
     choose({ mainAi: "Claude", mainModel: "opus", backupAi: "Codex" });
     const run = ask();
     for (let i = 0; i < 3; i++) {
       const j = take(a)!;
       assert.equal(j.ai, "Claude");
-      core.giveBack(a, { job: j.id, handover: j.handover, ai: "Claude", why: "failed", message: "Claude says your plan can't use the model opus." });
+      core.giveBack(a, { job: j.id, handover: j.handover, ai: "Claude", why: "failed", message: "Claude said nothing that can be used." });
     }
     assert.equal(take(a), null);
-    assert.match(core.runPage(run)!.note, /can't use the model opus/);
+    assert.match(core.runPage(run)!.note, /nothing that can be used/);
   });
 });
 
@@ -180,7 +180,7 @@ test("a home from before this keeps its agents, on the standard model", () => {
   for (const [t, c] of [["agents", "main_model"], ["agents", "backup_model"], ["helpers", "models"], ["helpers", "knows"]]) home.sql(`ALTER TABLE ${t} DROP COLUMN ${c}`);
   home.sql("UPDATE settings SET value = '7' WHERE key = 'version'");
   core = home.reopen();
-  assert.deepEqual([lead().mainModel, lead().backupModel], ["", ""]);
+  assert.deepEqual([lead().mainModel, lead().backups], ["", []]);
   const a = pair("Laptop A", ["Claude"]);
   choose({ mainAi: "Claude", mainModel: "opus" });
   ask();

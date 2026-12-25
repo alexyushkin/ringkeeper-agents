@@ -18,12 +18,14 @@ import { STARTERS } from "./starters.ts";
 import { KINDS, hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
-import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
+import { OPENROUTER } from "./shared/chat.ts";
 import type { Used } from "./shared/chat.ts";
-import { isModel, readModels, withModel } from "./shared/models.ts";
-import type { Model } from "./shared/models.ts";
+import { isEffort, isModel, readModels, withModel } from "./shared/models.ts";
+import type { Effort, Model } from "./shared/models.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
+import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, order, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
+import type { Out, Pick, Stop } from "./switching.ts";
 import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
@@ -71,7 +73,7 @@ export type ItemState = "new" | "back" | "user" | "ok" | "dropped";
 
 /** Every version of every result. No helper and no AI means the user wrote it. */
 const PROGRESS = `(task_id INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, state TEXT NOT NULL, handover INTEGER NOT NULL,
-    helper_id INTEGER, ai TEXT, item TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (task_id, n, version)) WITHOUT ROWID`;
+    helper_id INTEGER, ai TEXT, item TEXT NOT NULL, saved_at INTEGER NOT NULL, why TEXT NOT NULL DEFAULT '', PRIMARY KEY (task_id, n, version)) WITHOUT ROWID`;
 
 // WITHOUT ROWID where the key is the order we read in: each insert is then one written row, which is what
 // Cloudflare's free plan counts. Every row about work belongs to one run, and a run to one team: docs/TABLES.md.
@@ -84,20 +86,23 @@ const TABLES = [
   // A client or project. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
-    removed INTEGER NOT NULL DEFAULT 0)`,
+    removed INTEGER NOT NULL DEFAULT 0, ais TEXT)`,
   // An agent keeps its id for good and belongs to one team. Each change of its instructions is a new version.
   `CREATE TABLE IF NOT EXISTS agents (id INTEGER NOT NULL, version INTEGER NOT NULL, team_id INTEGER NOT NULL, name TEXT NOT NULL,
     role TEXT NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT,
-    main_model TEXT NOT NULL DEFAULT '', backup_model TEXT NOT NULL DEFAULT '', PRIMARY KEY (id, version)) WITHOUT ROWID`,
+    main_model TEXT NOT NULL DEFAULT '', backup_model TEXT NOT NULL DEFAULT '',
+    main_effort TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT 'standard', backups TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (id, version)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
-    ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0)`,
+    ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0,
+    urgent INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, agent_id INTEGER NOT NULL,
     agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
     items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0,
     hold_until INTEGER, failures INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, ended_at INTEGER,
     failed_on TEXT NOT NULL DEFAULT '[]', others_until INTEGER, given_back INTEGER NOT NULL DEFAULT 0, gets TEXT NOT NULL DEFAULT '{}',
-    waits_for TEXT NOT NULL DEFAULT '[]', ai TEXT, checks INTEGER)`,
+    waits_for TEXT NOT NULL DEFAULT '[]', ai TEXT, checks INTEGER, model TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '')`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
   `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
   // The user is asked about these all the time, so they are found without reading every job there ever was.
@@ -105,7 +110,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS progress ${PROGRESS}`,
   // What was said about one version of a result: by code, the reviewer (agent_id) or the user. n is 0 for the lead's answer.
   `CREATE TABLE IF NOT EXISTS checks (task_id INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, k INTEGER NOT NULL,
-    by_whom TEXT NOT NULL, agent_id INTEGER, verdict TEXT NOT NULL, notes TEXT NOT NULL, made_at INTEGER NOT NULL,
+    by_whom TEXT NOT NULL, agent_id INTEGER, verdict TEXT NOT NULL, notes TEXT NOT NULL, made_at INTEGER NOT NULL, ai TEXT,
     PRIMARY KEY (task_id, n, version, k)) WITHOUT ROWID`,
   // No helper and no AI means the user made this version, by editing the one before.
   // Which actions a job used, how often, and what the filter kept from the AI: how many of which kind, never the thing itself.
@@ -155,7 +160,7 @@ const TO_VERSION_5 = [
   "ALTER TABLE tasks ADD COLUMN checks INTEGER",
   "ALTER TABLE progress RENAME TO progress_before",
   `CREATE TABLE progress ${PROGRESS}`,
-  `INSERT INTO progress SELECT p.task_id, p.n, 1, CASE t.status WHEN 'done' THEN 'ok' ELSE 'new' END, p.handover, p.helper_id, p.ai, p.item, p.saved_at
+  `INSERT INTO progress (task_id, n, version, state, handover, helper_id, ai, item, saved_at) SELECT p.task_id, p.n, 1, CASE t.status WHEN 'done' THEN 'ok' ELSE 'new' END, p.handover, p.helper_id, p.ai, p.item, p.saved_at
    FROM progress_before p JOIN tasks t ON t.id = p.task_id`,
   "DROP TABLE progress_before",
 ];
@@ -168,17 +173,17 @@ const TO_VERSION_8 = [
   "ALTER TABLE agents ADD COLUMN backup_model TEXT NOT NULL DEFAULT ''",
 ];
 
+/** From version 9: an agent had one backup and no level, and nothing said why another AI did a job. A table that was just
+ * made has them already. */
+const TO_VERSION_10 = [
+  ["runs", "urgent", "INTEGER NOT NULL DEFAULT 0"], ["teams", "ais", "TEXT"], ["checks", "ai", "TEXT"], ["progress", "why", "TEXT NOT NULL DEFAULT ''"],
+  ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
+  ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
+];
+
+const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
 const oneLine = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
 const list = (v: Value | undefined) => JSON.parse(String(v)) as number[];
-const troubles = (h: Row) => JSON.parse(String(h.trouble)) as Record<string, Trouble>;
-/** The AIs of a computer that can be used now. */
-const usable = (h: Row) => (JSON.parse(String(h.ais)) as string[]).filter((a) => !Object.hasOwn(troubles(h), a));
-/** The models each AI of a computer has, as far as that computer said. */
-const modelsOf = (h: Row) => JSON.parse(String(h.models)) as Record<string, Model[]>;
-/** Until when each AI that ran out of capacity rests. The helper's resting_until is the first of these. */
-const restsOf = (h: Row) => JSON.parse(String(h.rests)) as Record<string, number>;
-/** The AIs of a computer that can work right now. */
-const free = (h: Row, now: number) => usable(h).filter((a) => !(restsOf(h)[a] > now));
 /** How long, roughly, in words. */
 const about = (ms: number) => {
   const [n, unit] = ms < 90 * MINUTE ? [ms / MINUTE, "minute"] : ms < 2 * DAY ? [ms / 60 / MINUTE, "hour"] : [ms / DAY, "day"];
@@ -186,8 +191,6 @@ const about = (ms: number) => {
   return `about ${whole} ${unit}${whole === 1 ? "" : "s"}`;
 };
 const cleanAis = (ais: string[]) => [...new Set(ais.slice(0, 10).map((a) => oneLine(a, 40)).filter(Boolean))];
-/** For an agent that may use any AI: a plan first, then what costs money for each question, then the local model. */
-const order = (ai: string) => [OPENROUTER, OLLAMA].indexOf(ai);
 const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};
@@ -289,6 +292,10 @@ export interface ShownItem extends DoneItem {
   why: string;
   /** Whether the user can change it now, without having been asked. */
   canEdit: boolean;
+  /** Why it wasn't the agent's main AI at its own level. Empty if it was. */
+  switched: string;
+  /** The AI that both wrote and checked it, if it was the same one. */
+  sameAi: string;
   asks: ShownChange[];
 }
 
@@ -299,6 +306,8 @@ export interface ItemVersion {
   text: string;
   /** Who made it, where and on which AI. */
   by: string;
+  switched: string;
+  sameAi: string;
   savedAt: number;
   said: { by: string; verdict: string; notes: string; at: number }[];
 }
@@ -311,6 +320,8 @@ export interface RunPage {
   /** Only for a team thought up from a description. team: null until it is ready. saved: the team the user made of it. */
   proposal: { client: number; team: TeamPlan | null; saved: number | null } | null;
   request: string;
+  /** Marked by the user: a backup goes on at once. */
+  urgent: boolean;
   /** What came with the event that started it, if one did. */
   event: { details: string; at: number; after: string | null } | null;
   status: RunStatus;
@@ -395,6 +406,9 @@ export class Core {
     const version = this.setting("version");
     if (version === String(DATA)) return;
     if (version && !/\bknows\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'helpers'")[0].sql))) for (const change of TO_VERSION_8) this.sql(change);
+    if (version) for (const [table, column, kind] of TO_VERSION_10) {
+      if (!new RegExp(`\\b${column}\\b`).test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = ?", table)[0].sql))) this.sql(`ALTER TABLE ${table} ADD COLUMN ${column} ${kind}`);
+    }
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
     if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
     if (version === "1" || version === "2" || version === "3") for (const change of TO_VERSION_4) this.sql(change);
@@ -402,8 +416,9 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8"].includes(String(version))) {
-      this.teams.hearAll();
+    if (["6", "7", "8", "9"].includes(String(version))) {
+      if (version !== "9") this.teams.hearAll();
+      this.teams.allowBefore(true);
       return this.set("version", String(DATA));
     }
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
@@ -633,6 +648,7 @@ export class Core {
         "UPDATE helpers SET name = ?, status = 'paired', code_hash = NULL, code_until = NULL, key_hash = ?, ais = ?, paired_at = ?, seen_at = ? WHERE id = ?",
         clean, keyHash, JSON.stringify(cleanAis(ais)), this.now(), this.now(), Number(row.id),
       );
+      this.teams.allowBefore();
       this.event(0, `${clean} was added.`, { helper: Number(row.id) });
       this.signals.news = true;
       return { id: Number(row.id), name: clean };
@@ -649,7 +665,7 @@ export class Core {
 
   /** An older version of the helper says nothing, and gets no work that it couldn't do right. */
   private knowsNow(id: number, knows: string[]): void {
-    const now = JSON.stringify(knows.filter((k) => k === "events" || k === "models"));
+    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort"].includes(k)));
     if (this.sql("SELECT knows FROM helpers WHERE id = ?", id)[0].knows !== now) this.sql("UPDATE helpers SET knows = ? WHERE id = ?", now, id);
   }
 
@@ -667,6 +683,7 @@ export class Core {
     const h = this.sql("SELECT * FROM helpers WHERE id = ?", id)[0];
     if (!ais.length || h.ais === JSON.stringify(ais)) return;
     this.sql("UPDATE helpers SET ais = ? WHERE id = ?", JSON.stringify(ais), id);
+    this.teams.allowBefore();
     this.rest(h, Object.fromEntries(Object.entries(restsOf(h)).filter(([a]) => ais.includes(a))));
     this.event(0, `${h.name} now has ${and(ais)}.`, { helper: id });
     this.signals.news = true;
@@ -824,11 +841,11 @@ export class Core {
 
   /** Why the home doesn't do this itself, for a job that no computer can do now. */
   private ownWhy(t: Row, h: Row): string {
-    const [ai] = this.aisFor(t) ?? [];
+    const ways = this.waysFor(t).ways;
     if (this.toolsOf(t).length) return "Your home can't do it by itself, because it may need the web or a client's tools.";
     if (this.linksToCheck(t)) return "Your home can't do it by itself, because it can't open the links that have to be checked.";
     if (!this.reaches(Number(h.id), t)) return "";
-    if (ai && ai !== OPENROUTER) return `Your home can't do it by itself, because it only has ${OPENROUTER}.`;
+    if (!ways.some((w) => w.ai === OPENROUTER)) return this.agentOf(t).main_ai === "any" ? "" : `Your home can't do it by itself, because it only has ${OPENROUTER}.`;
     const wrong = this.problemOf(h);
     if (wrong) return `Your home can't do it either. ${wrong}`;
     if (!free(h, this.now()).length) return `The ${OPENROUTER} key of your home is used up or has to wait. ${this.triedAgain([h], OPENROUTER)}`;
@@ -858,7 +875,7 @@ export class Core {
   }
 
   private clearTrouble(h: Row): void {
-    if (!Object.keys(troubles(h)).length) return;
+    if (h.trouble === "{}") return;
     this.sql("UPDATE helpers SET trouble = '{}' WHERE id = ?", h.id);
     h.trouble = "{}";
     this.signals = { look: true, news: true };
@@ -867,7 +884,7 @@ export class Core {
   // ---------- The user: ask, stop ----------
 
   /** Starts a run. The same `once` again gives the first run back, so a double tap doesn't start two. */
-  ask(teamId: number, request: string, once: string): { id: number } {
+  ask(teamId: number, request: string, once: string, urgent = false): { id: number } {
     const goal = hideSecrets(String(request ?? "")).trim();
     if (!goal) throw new Problem("Write what you want the team to do.");
     if (goal.length > MAX_REQUEST) throw new Problem(`That's too long (${goal.length} characters, at most ${MAX_REQUEST}).`);
@@ -877,8 +894,23 @@ export class Core {
       if (before) return { id: Number(before.id) };
       const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
-      const id = this.startRun(team, goal, once, "You asked the team.");
+      const id = this.startRun(team, goal, once, urgent ? "You asked the team, as urgent work." : "You asked the team.");
+      if (urgent) this.sql("UPDATE runs SET urgent = 1 WHERE id = ?", id);
       this.learn(id, goal, "request");
+      return { id };
+    });
+  }
+
+  /** Urgent work switches to a backup at once. The user can change their mind while it goes on. */
+  setUrgent(id: number, on: boolean): { id: number } {
+    return this.tx(() => {
+      const run = this.sql("SELECT urgent FROM runs WHERE id = ? AND status = 'working'", id)[0];
+      if (!run) throw new Problem("This work is over already. Reload the page.");
+      if (!!run.urgent !== on) {
+        this.sql("UPDATE runs SET urgent = ? WHERE id = ?", on ? 1 : 0, id);
+        this.event(id, on ? "You marked this work as urgent." : "You took the urgent mark away.");
+        this.signals = { look: true, news: true };
+      }
       return { id };
     });
   }
@@ -1244,39 +1276,51 @@ export class Core {
       }
       if (can.full) return { status: "nothing" };
       const own = helperId === this.own()?.id;
-      const able = usable(h);
       const ais = free(h, now);
-      if (able.length && !ais.length) return { status: "resting", until: Math.min(...able.map((a) => restsOf(h)[a])) };
+      const back = [...Object.values(restsOf(h)), ...Object.values(wrongsOf(h)).map((w) => w.next ?? 0)].filter((at) => at > now);
+      if (!ais.length && back.length) return { status: "resting", until: Math.min(...back) };
       const mine = this.sql("SELECT t.*, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'working' AND t.helper_id = ? ORDER BY t.id", helperId);
-      const aiFor = (t: Row): string | undefined => {
+      // The first kind that has room, and of that whichever has the least to do here.
+      const busy = (t: Row, a: string) => mine.filter((m) => m.ai === a && m.id !== t.id).length;
+      const wayFor = (t: Row): { way: Pick; outs: Out[] } | undefined => {
         if (!this.reaches(helperId, t)) return undefined;
         if (own && t.status === "waiting" && this.othersOn(t, online)) return undefined;
-        const need = this.aisFor(t, online);
-        if (need) return need.find((a) => ais.includes(a) && this.hasModel(h, t, a));
-        // The first kind that has room, and of that whichever has the least to do here.
-        const busy = (a: string) => mine.filter((m) => m.ai === a && m.id !== t.id).length;
-        return ais.toSorted((a, b) => order(a) - order(b) || busy(a) - busy(b))[0];
+        const { ways, outs } = this.waysFor(t, online);
+        const [way] = ways.filter((w) => canUse(h, w, now)).toSorted((a, b) => Number(!!a.lower) - Number(!!b.lower) || a.at - b.at || order(a.ai) - order(b.ai) || busy(t, a.ai) - busy(t, b.ai));
+        return way && { way, outs };
       };
       const t =
         // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
-        mine.find((m) => !holding.includes(Number(m.id)) && aiFor(m) && this.hasKey(m)) ??
+        mine.find((m) => !holding.includes(Number(m.id)) && wayFor(m) && this.hasKey(m)) ??
         // One computer works for one team at a time, so no AI ever works next to another team's files.
         this.sql(
           `SELECT t.*, r.limits FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting' AND (? IS NULL OR r.team_id = ?)
            AND NOT (t.helper_id IS ? AND t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
           mine[0]?.team_id ?? null, mine[0]?.team_id ?? null, helperId, JSON.stringify(holding),
-        ).find((w) => aiFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online) && this.hasKey(w));
+        ).find((w) => wayFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online) && this.hasKey(w));
       if (!t) return { status: "nothing" };
-      const ai = aiFor(t)!;
+      const { way, outs } = wayFor(t)!;
+      const ai = way.ai;
       const from = num(t.helper_id);
-      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai });
+      const why = this.whySwitched(t, way, outs);
+      // An older computer would only leave out what is the usual anyway.
+      const effort = own || String(h.knows).includes('"effort"') ? way.effort : "";
+      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai, model: way.model, effort, why });
       const job = this.jobFor(Number(t.id));
       const moved = from !== null && from !== helperId;
       const again = job.fix?.length ? `, with ${job.fix.length} to do again` : "";
       const carriesOn = job.done.length ? `, carrying on after ${job.done.length} finished` : "";
-      const main = this.agentOf(t).main_ai, used = withModel(ai, this.modelFor(t, ai));
-      const backup = main !== "any" && ai !== main ? ` It uses the backup, ${used}, because ${main} is out of capacity.` : "";
-      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}" with ${used}${carriesOn}${again}.${backup}`, { task: Number(t.id), helper: helperId, ai });
+      // The work goes on, but the user has to hear once what to put right.
+      const fix = why && way.at ? outs.find((o) => o.pick.at < way.at && o.what !== "limit" && o.what !== "down") : undefined;
+      if (fix) {
+        const all = wrongsOf(fix.computer), key = fix.what === "model" ? modelKey(fix.pick.ai, fix.pick.model) : fix.pick.ai;
+        if (all[key]) this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...all, [key]: { ...all[key], told: true } }), fix.computer.id);
+        if (!all[key]?.told) this.alerts.once(`fix:${fix.computer.id}:${key}`, { title: this.teamOf(t.run_id), body: `${sentence(whyOut(fix))}. ${ai} goes on, and that needs you.`, to: `/#/work/${t.run_id}` });
+      }
+      // Trying again whether it works by now is no news.
+      if (!wrongsOf(h)[ai] && !wrongsOf(h)[modelKey(ai, way.model)]) {
+        this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}" with ${withModel(ai, way.model, way.exact ? effort : "")}${carriesOn}${again}.${why && ` ${why}`}`, { task: Number(t.id), helper: helperId, ai });
+      }
       return { status: "job", job };
     });
   }
@@ -1310,9 +1354,10 @@ export class Core {
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) item = { ...item, title: straighten(item.title), text: straighten(item.text), points: item.points.map((p) => ({ ...p, text: straighten(p.text) })) };
-      const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model);
+      const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model, sent.effort);
+      this.works(helperId, t);
       const version = Number(before?.version ?? 0) + 1;
-      this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item);
+      this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item, String(t.why));
       this.planChanges(t, n, helperId, wanted);
       this.addUses(t, sent.used);
       // Checked right here, one result at a time, so no single request has a lot to do.
@@ -1352,7 +1397,8 @@ export class Core {
         this.jobTo(t, "working", {});
         t = this.task(sent.job)!;
       }
-      const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model);
+      const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model, sent.effort);
+      this.works(helperId, t);
       // One that is refused comes again as given back, with the same list.
       const noted = (a: SaveAnswer) => (a.status === "saved" && this.addUses(t!, sent.used), a);
       if (t.kind === "lead") return noted(this.leadTurn(t, helperId, ai, sent.move));
@@ -1424,6 +1470,14 @@ export class Core {
       return [{ tool: w.tool, input: w.input, why: hideSecrets(w.why), from: tool.from, ...look }];
     });
     this.changes.plan(t, n, client, good);
+    // Once another AI went on, it can't always tell from the results what was changed already. Neither can the main one after it.
+    const switched = t.why || this.sql("SELECT 1 FROM progress p JOIN tasks x ON x.id = p.task_id WHERE x.run_id = ? AND p.why <> '' LIMIT 1", t.run_id).length > 0;
+    if (switched) for (const a of this.changes.ofJob(t)) {
+      const how = a.n === n && a.status === "planned" ? this.changes.isIn(a) : null;
+      if (!how) continue;
+      this.changes.to(a, "dropped", { note: `It was already ${how} in this work, so it isn't made twice.` });
+      this.event(Number(t.run_id), `A change that result ${n} of "${t.title}" asked for was already ${how} in this work, so it isn't made twice. ${changeName(a)}.`, { task: Number(t.id) });
+    }
     const left = wanted.length - good.length;
     if (left) this.event(Number(t.run_id), `${left === 1 ? "A change" : `${left} changes`} that result ${n} of "${t.title}" asked for ${left === 1 ? "was" : "were"} left out: ${this.memberName(t)} may not ask for ${left === 1 ? "it" : "them"}, or ${left === 1 ? "it" : "one"} held a key.`, { task: Number(t.id) });
   }
@@ -1651,9 +1705,9 @@ export class Core {
     this.jobTo(t, "done", {});
     for (const p of items) {
       const v = verdicts.find((x) => x.n === p.n)!;
-      if (!v.ok) this.sendBack(job, run, v.n, Number(p.version), "reviewer", Number(t.agent_id), v.notes);
+      if (!v.ok) this.sendBack(job, run, v.n, Number(p.version), "reviewer", Number(t.agent_id), v.notes, ai);
       else {
-        this.say(job, v.n, Number(p.version), "reviewer", Number(t.agent_id), "ok", "");
+        this.say(job, v.n, Number(p.version), "reviewer", Number(t.agent_id), "ok", "", ai);
         this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND n = ? AND version = ?", job.id, v.n, p.version);
       }
     }
@@ -1664,8 +1718,8 @@ export class Core {
   }
 
   /** Sends one version back, or asks the user when that happened too often. */
-  private sendBack(t: Row, run: Row, n: number, version: number, by: "code" | "reviewer", agent: number | null, why: string): void {
-    this.say(t, n, version, by, agent, "back", why);
+  private sendBack(t: Row, run: Row, n: number, version: number, by: "code" | "reviewer", agent: number | null, why: string, ai: string | null = null): void {
+    this.say(t, n, version, by, agent, "back", why, ai);
     const state: ItemState = this.timesBack(t, n) > limitsOf(run).sendBacks ? "user" : "back";
     this.sql("UPDATE progress SET state = ? WHERE task_id = ? AND n = ? AND version = ?", state, t.id, n, version);
     if (by === "code") this.event(Number(run.id), `The home checked result ${n} of "${t.title}": ${oneLine(why, 200)}`, { task: Number(t.id) });
@@ -1675,9 +1729,9 @@ export class Core {
     return Number(this.sql("SELECT COUNT(*) AS n FROM checks WHERE task_id = ? AND n = ? AND verdict = 'back'", t.id, n)[0].n);
   }
 
-  private say(t: Row, n: number, version: number, by: "code" | "reviewer" | "user", agent: number | null, verdict: string, notes: string): void {
-    this.sql("INSERT INTO checks (task_id, n, version, k, by_whom, agent_id, verdict, notes, made_at) SELECT ?, ?, ?, COALESCE(MAX(k), 0) + 1, ?, ?, ?, ?, ? FROM checks WHERE task_id = ? AND n = ? AND version = ?",
-      t.id, n, version, by, agent, verdict, this.google.lock(t.run_id, notes), this.now(), t.id, n, version);
+  private say(t: Row, n: number, version: number, by: "code" | "reviewer" | "user", agent: number | null, verdict: string, notes: string, ai: string | null = null): void {
+    this.sql("INSERT INTO checks (task_id, n, version, k, by_whom, agent_id, verdict, notes, made_at, ai) SELECT ?, ?, ?, COALESCE(MAX(k), 0) + 1, ?, ?, ?, ?, ?, ? FROM checks WHERE task_id = ? AND n = ? AND version = ?",
+      t.id, n, version, by, agent, verdict, this.google.lock(t.run_id, notes), this.now(), ai, t.id, n, version);
   }
 
   /** A passed result can be changed at any time, and once the work is over also one that nobody got to check.
@@ -1799,7 +1853,7 @@ export class Core {
       const item = JSON.parse(String(p.item)) as Item;
       return {
         version: Number(p.version), title: item.title, text: item.text, savedAt: Number(p.saved_at),
-        by: p.helper_id === null ? "You" : `${this.memberName(t)} · ${p.helper} · ${p.ai}`,
+        by: p.helper_id === null ? "You" : `${this.memberName(t)} · ${p.helper} · ${p.ai}`, ...this.madeHow(t, p),
         said: said.filter((c) => c.version === p.version).map((c) => ({
           by: c.by_whom === "user" ? "You" : c.by_whom === "code" ? "The home" : String(c.name), verdict: String(c.verdict), notes: String(c.notes), at: Number(c.made_at),
         })),
@@ -1807,9 +1861,9 @@ export class Core {
     });
   }
 
-  private addVersion(t: Row, n: number, version: number, state: ItemState, handover: number, helper: number | null, ai: string | null, item: Item): void {
-    this.sql("INSERT INTO progress (task_id, n, version, state, handover, helper_id, ai, item, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      t.id, n, version, state, handover, helper, ai, this.google.lock(t.run_id, JSON.stringify(item)), this.now());
+  private addVersion(t: Row, n: number, version: number, state: ItemState, handover: number, helper: number | null, ai: string | null, item: Item, why = ""): void {
+    this.sql("INSERT INTO progress (task_id, n, version, state, handover, helper_id, ai, item, saved_at, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      t.id, n, version, state, handover, helper, ai, this.google.lock(t.run_id, JSON.stringify(item)), this.now(), why);
   }
 
   /** The newest version of each result, by number. */
@@ -1909,18 +1963,21 @@ export class Core {
       this.addUses(t, sent.used);
       if (t.status === "waiting") this.jobTo(t, "working", {});
       const held = this.task(sent.job)!;
-      if (sent.why === "limit") {
+      // A service that doesn't answer comes as a limit, and a model that can't be started as a failure: an older home knows no more.
+      const wrong: Stop | null = sent.what === "down" && sent.why === "limit" ? "down" : sent.what === "model" && sent.why === "failed" ? "model" : sent.why === "trouble" && isTrouble(sent.what) ? sent.what : null;
+      if (wrong) {
+        // The computer's problem, not the job's: no failure is counted. One that was taken away since isn't its problem any more.
+        const all = wrongsOf(h), key = wrong === "model" ? modelKey(ai, String(t.model)) : ai, was = all[key];
+        if (aisOf(h).includes(ai)) this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...all, [key]: wrongAgain(was, wrong, this.now()) }), helperId);
+        const text = this.wrongText(h, key, wrong);
+        this.jobTo(held, "waiting", { note: `${text}.`, givenBack: true });
+        // It is tried again a few times. That is said once.
+        if (was?.what !== wrong) this.event(Number(t.run_id), `${text}. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
+      } else if (sent.why === "limit") {
         const until = Math.min(Math.max(Number(sent.until) || 0, this.now() + MINUTE), this.now() + 7 * DAY);
         this.rest(h, { ...restsOf(h), [ai]: until });
         this.jobTo(held, "waiting", { note: `${ai} on ${h.name} is out of capacity for now.`, givenBack: true });
         this.event(Number(t.run_id), `${ai} on ${h.name} reached its limit. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
-      } else if (sent.why === "trouble" && isTrouble(sent.what)) {
-        // The computer's problem, not the job's: no failure is counted, and this AI gets nothing here until it is fixed.
-        // One that was taken away since isn't the computer's problem any more.
-        if ((JSON.parse(String(h.ais)) as string[]).includes(ai)) this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...troubles(h), [ai]: sent.what }), helperId);
-        const text = this.troubleOf(h, ai, sent.what);
-        this.jobTo(held, "waiting", { note: `${text}. Any other computer can carry on.`, givenBack: true });
-        this.event(Number(t.run_id), `${text}. "${t.title}" can go to another computer.`, { task: Number(t.id), helper: helperId, ai });
       } else if (sent.why === "tools" && (this.teams.linksFrom(helperId, sent.report), !this.reaches(helperId, t))) {
         // Not the job's failure either. It waits for a computer that reaches what it needs.
         this.jobTo(held, "waiting", { note: `${h.name} can't look up what this job needs now. Another computer that can may carry on.`, givenBack: true });
@@ -1983,7 +2040,7 @@ export class Core {
       this.now(), this.now(),
     )[0];
     // Cloudflare's SQLite puts at most 5 SELECTs together.
-    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.teams.starts.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
+    const all = [num(r.at), this.triesAgain(this.now())[0] ?? null, this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.teams.starts.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
     return all.length ? Math.min(...all) : null;
   }
 
@@ -2018,6 +2075,9 @@ export class Core {
       this.rest(h, restsOf(h));
       this.signals.look = true;
     }
+    // Something that was wrong is tried again, or a backup may go on now. Said once for each such time.
+    if (this.triesAgain(this.looked).some((at) => at <= now)) this.signals.look = true;
+    this.looked = now;
     // Last, so work that has just ended doesn't hold up the next.
     const started = this.teams.schedules.startDue((team, request, once, missed) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once,
       `Started by its schedule.${missed ? " This one also makes up for the times that were missed before." : ""}`));
@@ -2072,35 +2132,49 @@ export class Core {
   /** Which AI and model a job's agent uses. That is the user's choice of now, also for a job given out before: a wrong one
    * could otherwise never be put right. Its instructions stay those the job started with. */
   private agentOf(t: Row): Row {
-    return this.sql("SELECT main_ai, backup_ai, main_model, backup_model FROM agents WHERE id = ? ORDER BY current DESC, version = ? DESC LIMIT 1", t.agent_id, t.agent_version)[0];
+    return this.sql("SELECT main_ai, backup_ai, main_model, backup_model, main_effort, level, backups FROM agents WHERE id = ? ORDER BY current DESC, version = ? DESC LIMIT 1", t.agent_id, t.agent_version)[0];
   }
 
-  /** The model the user chose for this job's agent on this AI. Empty: the AI's standard one. */
-  private modelFor(t: Row, ai: unknown): string {
-    const a = this.agentOf(t);
-    return String(ai === a.main_ai ? a.main_model : ai === a.backup_ai ? a.backup_model : "");
+  /** The ways this job may be done now, the best first, and why the ones before are out. The rule is in switching.ts.
+   * held: a backup could go on, but it isn't clear whether a change of this work was made. Nobody goes on until it is. */
+  private waysFor(t: Row, online?: number[]): { ways: Pick[]; outs: Out[]; all: Pick[]; held: boolean } {
+    const a = this.agentOf(t), run = this.sql("SELECT team_id, urgent FROM runs WHERE id = ?", t.run_id)[0];
+    const may = a.main_ai === "any" ? this.teams.connected().filter(this.teams.mayUse(Number(run.team_id))) : [];
+    const all = waysOf(a, may), less = run.urgent ? below(a.level) : null;
+    const computers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => this.reaches(Number(h.id), t));
+    const { ways, outs } = choose(all, less ? waysOf(a, may, less).map((w) => ({ ...w, lower: less })) : [], { now: this.now(), urgent: !!run.urgent, since: Number(t.created_at), computers, on: (h) => this.isOn(h, online) });
+    const others = ways.filter((w) => this.switches(t, w));
+    const held = others.length > 0 && this.sql("SELECT 1 FROM actions WHERE run_id = ? AND status IN ('started', 'unsure') LIMIT 1", t.run_id).length > 0;
+    return { ways: held ? ways.filter((w) => !others.includes(w)) : ways, outs, all, held };
   }
 
-  /** Whether this computer's AI has the model chosen for the job. One that said nothing may have it: then trying shows it. */
-  private hasModel(h: Row, t: Row, ai: string): boolean {
-    const model = this.modelFor(t, ai), has = modelsOf(h)[ai];
-    return !model || !has?.length || has.some((m) => m.id === model);
+  /** Whether another AI than the one before, or than the main one, would do this. */
+  private switches(t: Row, w: Pick): boolean {
+    return w.at > 0 || (this.agentOf(t).main_ai === "any" && t.ai !== null && t.ai !== w.ai);
   }
 
-  /** The AIs this job may use now, the main one first. Null: any. The backup is among them only while the main one is
-   * out of capacity. A main AI that is signed out, missing or refused, or a job that failed, never lets it in. */
-  private aisFor(t: Row, online?: number[]): string[] | null {
-    const a = this.agentOf(t);
-    if (a.main_ai === "any") return null;
-    return [String(a.main_ai), ...(a.backup_ai && this.outOfCapacity(String(a.main_ai), t, online) ? [String(a.backup_ai)] : [])];
+  /** Why this isn't the main AI at the agent's own level, for the result and the history. Empty if it is. */
+  private whySwitched(t: Row, way: Pick, outs: Out[]): string {
+    const before = way.at ? outs.filter((o) => o.pick.at < way.at) : outs.filter((o) => o.pick.ai === t.ai && o.pick.ai !== way.ai);
+    const other = this.switches(t, way) && before.length ? `It uses ${way.at ? "the backup, " : ""}${way.ai}, because ${and(before.map(whyOut))}.` : "";
+    return [other, way.lower ? `It works one level lower, ${LEVEL_NAMES[way.lower]}, because nothing could be used at its own level and the work is urgent.` : ""].filter(Boolean).join(" ");
   }
 
-  /** Out of capacity for this job: it rests on at least one computer, and no computer that is on could use it right now.
-   * Only computers that can look up what the job needs count. */
-  private outOfCapacity(ai: string, t: Row, online?: number[]): boolean {
-    const has = this.sql("SELECT * FROM helpers WHERE status = 'paired'").filter((h) => usable(h).includes(ai) && this.reaches(Number(h.id), t) && this.hasModel(h, t, ai));
-    const ready = has.filter((h) => free(h, this.now()).includes(ai));
-    return ready.length < has.length && !ready.some((h) => this.isOn(h, online));
+  /** An AI that finished something works. */
+  private works(helperId: number, t: Row): void {
+    const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
+    const { [String(t.ai)]: a, [modelKey(String(t.ai), String(t.model))]: m, ...left } = wrongsOf(h);
+    if (a || m) this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify(left), helperId);
+  }
+
+  private looked = 0;
+  /** When something that is wrong is tried again, and when a backup may go on instead: the times after this one, the next
+   * first. Without waiting work there is nothing to try. */
+  private triesAgain(after: number): number[] {
+    const all = this.sql("SELECT trouble FROM helpers WHERE status = 'paired' AND trouble <> '{}'").flatMap((h) => Object.values(wrongsOf(h))).flatMap((w) => [w.next ?? 0, w.since + PATIENCE]);
+    const waits = this.sql("SELECT t.created_at, a.backups, a.backup_ai FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.current = 1 WHERE t.status = 'waiting'");
+    // A model that no computer has counts from when the job was given out.
+    return waits.length ? [...all, ...waits.filter((t) => t.backup_ai || t.backups !== "[]").map((t) => Number(t.created_at) + PATIENCE)].filter((at) => at > after).toSorted((x, y) => x - y) : [];
   }
 
   /** The tools a job may use now, to look things up and to ask for changes. */
@@ -2135,9 +2209,9 @@ export class Core {
     return needs.some((n) => !knows.includes(`"${n}"`));
   }
 
-  private needsNew(t: Row): ("events" | "models")[] {
-    const a = this.agentOf(t);
-    return [...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(a.main_model || a.backup_model ? ["models" as const] : [])];
+  private needsNew(t: Row): ("events" | "models" | "effort")[] {
+    const ways = waysOf(this.agentOf(t), this.teams.connected());
+    return [...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
   }
 
   private clientOf(run: Value): number {
@@ -2156,8 +2230,7 @@ export class Core {
   /** Whether this computer could do the job right now. */
   private can(h: Row, t: Row, online?: number[]): boolean {
     if (!this.reaches(Number(h.id), t)) return false;
-    const need = this.aisFor(t, online);
-    return free(h, this.now()).some((a) => !need || (need.includes(a) && this.hasModel(h, t, a)));
+    return this.waysFor(t, online).ways.some((w) => canUse(h, w, this.now()));
   }
 
   // ---------- What the pages show ----------
@@ -2284,7 +2357,7 @@ export class Core {
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
-      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
+      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null ? null : readPlan(JSON.parse(String(proposal.data))), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
@@ -2318,8 +2391,15 @@ export class Core {
     const wanted = this.changes.ofJob(t);
     return [...this.newest(t).values()].map((p) => {
       const { changes: _, ...item } = this.doneItem(t, p);
-      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), why: said.get(`${p.n}/${p.version}`) ?? "" };
+      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), ...this.madeHow(t, p), why: said.get(`${p.n}/${p.version}`) ?? "" };
     });
+  }
+
+  private madeHow(t: Row, p: Row): { switched: string; sameAi: string } {
+    // With a service that has many, another model is another AI.
+    const which = (ai: Value) => String(ai ?? "").replace(/^(?!OpenRouter|Ollama)(.*?) \(.*$/, "$1").replace(/(?:, )?[a-z ]+ effort\)$/, ")").replace(" ()", "").replace("()", "");
+    const checked = p.helper_id === null ? undefined : this.sql("SELECT ai FROM checks WHERE task_id = ? AND n = ? AND version = ? AND by_whom = 'reviewer' AND ai IS NOT NULL ORDER BY k DESC LIMIT 1", t.id, p.n, p.version)[0];
+    return { switched: String(p.why), sameAi: checked && which(checked.ai) === which(p.ai) ? which(p.ai) : "" };
   }
 
   private troubleOf(h: Row, ai: string, what: Trouble): string {
@@ -2328,10 +2408,20 @@ export class Core {
     return `${own.said ? own.said.replace(/\.$/, "") : `${OPENROUTER} doesn't accept the key of your home`}. Fix that, or give your home another key`;
   }
 
+  /** What is wrong on a computer and what to do about it, for one kept by its AI, or by its AI and model. */
+  private wrongText(h: Row, key: string, what: Stop): string {
+    const [ai, model] = key.split("|");
+    const where = Number(h.id) === this.own()?.id ? "for your home" : `on ${h.name}`;
+    if (what === "down") return `${ai} doesn't answer ${where}`;
+    if (what === "model") return `${ai} can't start ${model ? `the model ${model}` : "its standard model"} ${where}. Choose another model for the agent on the team's page`;
+    return this.troubleOf(h, ai, what);
+  }
+
   /** What to fix on a computer, in words. */
   private problemOf(h: Row, ai = "any"): string {
-    const said = Object.entries(troubles(h)).filter(([a]) => ai === "any" || a === ai).map(([a, what]) => this.troubleOf(h, a, what));
-    return said.length ? `${said.join(". ")}, then press Try again.` : "";
+    const all = Object.entries(wrongsOf(h)).filter(([k]) => ai === "any" || k === ai || k.startsWith(`${ai}|`));
+    const fix = all.filter(([, w]) => w.what !== "down").map(([k, w]) => this.wrongText(h, k, w.what));
+    return [...(fix.length ? [`${fix.join(". ")}, then press Try again.`] : []), ...all.filter(([, w]) => w.what === "down").map(([k, w]) => `${this.wrongText(h, k, w.what)}. It is tried again by itself.`)].join(" ");
   }
 
   /** What a waiting job is waiting for, in words: other jobs, or which computer. */
@@ -2369,21 +2459,31 @@ export class Core {
     if (!helpers.length) return [`${this.waitingForTools(t)}${only}`, { key: `tools:${this.clientOf(t.run_id)}`, what: "a computer that reaches its tools" }];
     // The key is made only once a computer could start, so before that it isn't what the job waits for.
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
-    const { main_ai: main, backup_ai: backup } = this.agentOf(t);
-    const ai = String(main);
-    if (backup && this.outOfCapacity(ai, t, online)) return `${this.waitingForBackup(ai, String(backup), helpers, online, !!only)}${only}`;
-    const any = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
-    const able = any.filter((h) => this.hasModel(h, t, ai));
-    if (any.length && !able.length) {
-      const model = this.modelFor(t, ai);
-      return [`${or(any.map((h) => String(h.name)))} ${any.length > 1 ? "don't" : "doesn't"} have the model ${model} for ${ai}. Choose another one for ${this.memberName(t)} on the team's page, under Change.${only}`, { key: `model:${ai} ${model}`, what: `the model ${model}, which no computer has` }];
+    const { outs, all: chosen, held } = this.waysFor(t, online);
+    const main = String(this.agentOf(t).main_ai), ai = main;
+    const off = main === "any" ? this.teams.connected().filter((x) => !chosen.some((w) => w.ai === x)) : [];
+    const more = off.length ? ` ${and(off)} ${off.length > 1 ? "aren't" : "isn't"} allowed for this team. You can allow ${off.length > 1 ? "them" : "it"} on the team's page, under Change name, limits and AIs.` : "";
+    if (held) return `${this.outWords(outs, helpers)} Before another AI goes on, it has to be clear whether a change of this work was made. Look there and say so, under "Needs you".${only}`;
+    if (outs.some((o) => !o.pick.at) && chosen.some((w) => w.at)) return this.waitingForBackup(t, outs, chosen, helpers, online, only);
+    const trying = helpers.flatMap((h) => (online.includes(Number(h.id)) ? chosen.filter((w) => w.ai === main).flatMap((w) => { const x = wrongsOf(h)[w.ai] ?? wrongsOf(h)[modelKey(w.ai, w.model)]; return x && x.what !== "unsafe" && this.now() - x.since < PATIENCE ? [h] : []; }) : []));
+    if (trying.length && !helpers.some((h) => this.can(h, t, online))) {
+      const h = trying[0], fixed = Object.entries(wrongsOf(h)).find(([k]) => k.split("|")[0] === main)!;
+      return [`${this.wrongText(h, ...([fixed[0], fixed[1].what] as const))}. It is tried again every 2 minutes for 10 minutes.${chosen.some((w) => w.at) ? ` Then the backup, ${chosen[1].ai}, goes on. Urgent work doesn't wait for that.` : ""}${only}`, { key: `trouble:${h.id}`, what: `${h.name}, which needs attention` }];
     }
-    const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
+    if (!chosen.length && more) return [`Waiting for an AI.${more}${only}`, { key: `allow:${t.run_id}`, what: "an AI you allow for this team" }];
+    const mine = chosen.filter((w) => !w.at);
+    const any = helpers.filter((h) => usable(h).some((a) => mine.some((w) => w.ai === a)));
+    const able = any.filter((h) => mine.some((w) => usable(h).includes(w.ai) && !wrongsOf(h)[modelKey(w.ai, w.model)] && (!w.model || !modelsOf(h)[w.ai]?.length || modelsOf(h)[w.ai].some((m) => m.id === w.model))));
+    if (any.length && !able.length && !any.some((h) => this.problemOf(h, ai))) {
+      const { model } = chosen[0];
+      return [`${or(any.map((h) => String(h.name)))} ${any.length > 1 ? "don't" : "doesn't"} have the model ${model} for ${chosen[0].ai}. Choose another one for ${this.memberName(t)} on the team's page, under Change.${only}`, { key: `model:${ai} ${model}`, what: `the model ${model}, which no computer has` }];
+    }
+    const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ") + more;
     if (!able.length && fix) {
-      const h = helpers.find((x) => this.problemOf(x, ai))!;
-      return [`${fix}${only}`, { key: `trouble:${h.id}`, what: `${h.name}, which needs attention` }];
+      const h = helpers.find((x) => this.problemOf(x, ai));
+      if (h) return [`${fix}${only}`, { key: `trouble:${h.id}`, what: `${h.name}, which needs attention` }];
     }
-    if (!able.length) return [`Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.${only}`, { key: `ai:${ai}`, what: `a computer that has ${ai === "any" ? "an AI" : ai}` }];
+    if (!able.length) return [`Waiting for a computer that has ${ai === "any" ? "an AI" : ai}.${more}${only}`, { key: `ai:${ai}`, what: `a computer that has ${ai === "any" ? "an AI" : ai}` }];
     const up = able.filter((h) => online.includes(Number(h.id)));
     const ready = up.filter((h) => this.can(h, t, online));
     const idle = ready.filter((h) => !this.busy(h));
@@ -2462,19 +2562,35 @@ export class Core {
     return Number.isFinite(until) ? `It is tried again in ${about(until - this.now())}.` : "";
   }
 
-  /** The same, for a job whose main AI is out of capacity and that has a backup. */
-  private waitingForBackup(main: string, backup: string, helpers: Row[], online: number[], tied: boolean): string {
-    const out = `${main} is out of capacity. ${this.triedAgain(helpers, main)}`;
-    const has = helpers.filter((h) => (JSON.parse(String(h.ais)) as string[]).includes(backup));
-    if (!has.length) return `${out} The backup, ${backup}, isn't on ${tied ? or(helpers.map((h) => String(h.name))) : "any of your computers"}.`;
-    const able = has.filter((h) => usable(h).includes(backup));
-    if (!able.length) return `${out} The backup can't be used either: ${this.problemOf(has[0], backup)}`;
-    const ready = able.filter((h) => free(h, this.now()).includes(backup));
-    if (!ready.length) return `${out} So is the backup, ${backup}.`;
-    const up = ready.filter((h) => online.includes(Number(h.id)));
-    if (!up.length) return `${out} The backup, ${backup}, is on ${ready[0].name}, which is offline. Turn it on to go on sooner.`;
-    const idle = up.find((h) => !this.busy(h));
-    return `${out} Until then the backup, ${backup}, goes on. Waiting for ${(idle ?? up[0]).name}${idle ? " to pick it up" : ", which is busy with other work"}.`;
+  /** What is wrong with the AIs that are out, and what to do or when they are tried again. */
+  private outWords(outs: Out[], helpers: Row[]): string {
+    return [...new Set(outs.map(({ pick: { ai, model }, what, computer }) => {
+      if (what === "limit") return `${ai} is out of capacity. ${this.triedAgain(helpers, ai)}`;
+      if (what === "down") return `${this.wrongText(computer, ai, what)}. It is tried again by itself.`;
+      return `${this.wrongText(computer, what === "model" ? modelKey(ai, model) : ai, what)}${wrongsOf(computer)[what === "model" ? modelKey(ai, model) : ai] ? ", then press Try again" : ""}.`;
+    }))].join(" ");
+  }
+
+  /** The same, for a job whose main AI is out and that has backups. */
+  private waitingForBackup(t: Row, outs: Out[], chosen: Pick[], helpers: Row[], online: number[], only: string): string | [string, Cause] {
+    const now = this.now(), backups = chosen.filter((w) => w.at), outs0 = outs.filter((o) => !o.pick.at);
+    const said = this.outWords(outs0, helpers), one = backups.length === 1;
+    const { ways } = this.waysFor(t, online);
+    const goes = ways.filter((w) => w.at || w.lower).flatMap((w) => helpers.filter((h) => online.includes(Number(h.id)) && canUse(h, w, now)).map((h) => ({ w, h })));
+    const up = goes.find((g) => !this.busy(g.h)) ?? goes[0];
+    if (up) return `${said} Until then ${up.w.lower && !up.w.at ? up.w.ai : `the backup, ${up.w.ai},`} goes on${up.w.lower ? ` one level lower, ${LEVEL_NAMES[up.w.lower]}` : ""}. Waiting for ${up.h.name}${this.busy(up.h) ? ", which is busy with other work" : " to pick it up"}.${only}`;
+    const off = backups.flatMap((w) => helpers.filter((h) => !online.includes(Number(h.id)) && canUse(h, w, now)).map((h) => ({ w, h })))[0];
+    if (off) return `${said} The backup, ${off.w.ai}, is on ${off.h.name}, which is offline. Turn it on to go on sooner.${only}`;
+    const each = backups.map((w) => {
+      const has = helpers.filter((h) => aisOf(h).includes(w.ai));
+      if (!has.length) return `${one ? "The backup, " : ""}${w.ai}, isn't on ${only ? or(helpers.map((h) => String(h.name))) : "any of your computers"}.`.replace(/^([^,]+), isn't/, one ? "$1, isn't" : "$1 isn't");
+      if (has.some((h) => restsOf(h)[w.ai] > now)) return one ? `So is the backup, ${w.ai}.` : `${w.ai} is out of capacity. ${this.triedAgain(has, w.ai)}`;
+      const problem = has.map((h) => this.problemOf(h, w.ai)).find(Boolean) ?? `${has[0].name} doesn't have the model ${w.model} for ${w.ai}.`;
+      return one ? `The backup can't be used either: ${problem}` : problem;
+    });
+    const first = outs0.find((o) => o.what !== "limit" && o.what !== "down");
+    const text = `${said}${one ? "" : " No backup can be used either."} ${each.join(" ")}${only}`;
+    return first ? [text, { key: `trouble:${first.computer.id}`, what: `${first.computer.name}, which needs attention` }] : text;
   }
 
   // ---------- Inside ----------
@@ -2523,16 +2639,16 @@ export class Core {
   }
 
   /** The only place a job's status changes. */
-  private jobTo(t: Row, to: JobStatus, set: { helper?: number; handover?: number; note?: string; failures?: number; failedOn?: number[]; givenBack?: boolean; ai?: string }): void {
+  private jobTo(t: Row, to: JobStatus, set: { helper?: number; handover?: number; note?: string; failures?: number; failedOn?: number[]; givenBack?: boolean; ai?: string; model?: string; effort?: string; why?: string }): void {
     const from = t.status as JobStatus;
     if (!JOB_CHANGES[from].includes(to)) throw new Error(`A job can't go from ${from} to ${to}.`);
     this.countBefore(t, to === "working");
     const over = to === "done" || to === "stopped" || to === "stuck";
     const changed = this.sql(
-      "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ?, failed_on = ?, others_until = ?, given_back = ?, ai = ? WHERE id = ? AND status = ? RETURNING id",
+      "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ?, failed_on = ?, others_until = ?, given_back = ?, ai = ?, model = ?, effort = ?, why = ? WHERE id = ? AND status = ? RETURNING id",
       to, set.helper ?? t.helper_id, set.handover ?? t.handover, this.google.lock(t.run_id, set.note ?? ""), set.failures ?? t.failures,
       to === "working" ? this.now() + this.hold : null, over ? this.now() : null,
-      set.failedOn ? JSON.stringify(set.failedOn) : t.failed_on, set.failedOn ? this.now() + OTHERS_FIRST : null, set.givenBack ? t.handover : t.given_back, set.ai ?? t.ai, t.id, from,
+      set.failedOn ? JSON.stringify(set.failedOn) : t.failed_on, set.failedOn ? this.now() + OTHERS_FIRST : null, set.givenBack ? t.handover : t.given_back, set.ai ?? t.ai, set.model ?? t.model, set.effort ?? t.effort, set.why ?? t.why, t.id, from,
     );
     if (!changed.length) throw new Error("The job changed at the same time.");
     this.signals.news = true;
@@ -2672,9 +2788,8 @@ export class Core {
   }
 
   /** Everything a helper needs to do the job, or to carry on where another one stopped. */
-  private chosen(t: Row): { model?: string } {
-    const model = this.modelFor(t, t.ai);
-    return model ? { model } : {};
+  private chosen(t: Row): { model?: string; effort?: Effort } {
+    return { ...(t.model ? { model: String(t.model) } : {}), ...(isEffort(t.effort) ? { effort: t.effort } : {}) };
   }
 
   private jobFor(taskId: number): Job {

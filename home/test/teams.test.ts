@@ -148,7 +148,7 @@ describe("agents", () => {
 
   test("main and backup AI come from the list and differ", () => {
     edit("save-agent", mia({ mainAi: "Claude", backupAi: "Codex" }));
-    assert.deepEqual([agent(1, "Mia").mainAi, agent(1, "Mia").backupAi], ["Claude", "Codex"]);
+    assert.deepEqual([agent(1, "Mia").mainAi, agent(1, "Mia").backups.map((b) => b.ai)], ["Claude", ["Codex"]]);
     assert.deepEqual(core.overview().ais, ["Claude", "Codex", "ai-one"]);
     for (const v of [{ mainAi: "Claude", backupAi: "Claude" }, { mainAi: "Other" }, { mainAi: "any", backupAi: "Codex" }, { mainAi: "Claude", backupAi: "Other" }]) refused("save-agent", mia({ version: 2, ...v }), /AI/);
   });
@@ -293,7 +293,7 @@ describe("teams are kept apart", () => {
     const id = edit("copy-agent", { team: a, id: mia, to: b });
     const copy = core.agentPage(b, id)!;
     assert.deepEqual({ ...copy, id: 0 }, {
-      id: 0, name: "Mia (2)", role: "member", version: 1, instructions: "The newest way", mainAi: "any", backupAi: null, mainModel: "", backupModel: "", skills: [{ id: 1, version: 1, title: "Compare prices", text: "Per kilo" }],
+      id: 0, name: "Mia (2)", role: "member", version: 1, instructions: "The newest way", level: "standard", mainAi: "any", mainModel: "", mainEffort: "", backups: [], skills: [{ id: 1, version: 1, title: "Compare prices", text: "Per kilo" }],
     });
     // From now on they are two: a change to one leaves the other alone.
     edit("save-skill", { team: b, agent: id, id: 1, version: 1, title: "Compare prices", text: "Per box" });
