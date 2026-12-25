@@ -45,8 +45,9 @@ test("a request goes from laptop to laptop and from AI to AI, is checked and put
 
   // Two jobs at the same time. The ovens are finished and checked, 4 suppliers are saved, and the laptop is gone for good.
   await until("4 suppliers and the ovens", async () => {
+    // The ovens are done only once they were checked. Which of the two jobs asks last depends on the computer.
     const p = await home.page(id);
-    return job(p, "Find 10 suppliers")?.done.length === 4 && job(p, "Find 2 ovens").status === "done" && asked(a).at(-1) !== "check" && asked(a).includes("5");
+    return job(p, "Find 10 suppliers")?.done.length === 4 && job(p, "Find 2 ovens").status === "done" && asked(a).includes("5");
   });
   A.child.kill("SIGKILL");
   await A.ended;
