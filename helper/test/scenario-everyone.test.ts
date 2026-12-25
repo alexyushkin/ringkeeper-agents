@@ -20,7 +20,7 @@ import { SimulatedHome } from "./simulated-home.ts";
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const OLD = "0.0.1", FILES = ["package.json", "package-lock.json", "wrangler.jsonc", "tsconfig.json", "src", "public", "release"];
 const work = newFolder(), apps: DeskApp[] = [], homes: SimulatedHome[] = [];
-let router: FakeServices, address = "", published = "", builds = 0;
+let router: FakeServices, address = "", published = "", builds = 0, called = 0;
 let building: Promise<void> | null = null, failed = "";
 let deploy: (code: { folder: string; settings: string }) => Promise<void> = async () => {};
 
@@ -46,6 +46,7 @@ async function build(): Promise<{ folder: string; settings: string }> {
 }
 const place = createServer((req, res) => {
   if (req.method === "POST" && req.url === "/build-link-0123") {
+    called++;
     building ??= build().then((code) => deploy(code)).catch((e: Error) => void (failed = e.message));
     return void res.end("{}");
   }
@@ -117,7 +118,7 @@ test("a home from the nearly empty copy works, is updated in the middle of work,
   assert.equal(failed, "");
   t.diagnostic(`From pressing Update to the new version: ${Math.round((Date.now() - pressed) / 1000)} seconds`);
   assert.deepEqual(await updates(), { version: VERSION, newest: null, linked: true, doing: "" });
-  assert.equal(builds, 2, "pressed twice is one build");
+  assert.deepEqual([called, builds], [1, 2], "pressed twice is one build");
   const during = await home.page(long.id);
   assert.ok(during.status !== "done" && during.jobs.some((j) => j.done.length), "the update came in the middle");
   setPractice(laptop, { slow: 5 });
