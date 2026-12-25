@@ -12,7 +12,7 @@ import { practiceAi } from "../src/ai.ts";
 import { HomeClient } from "../src/client.ts";
 import { invent } from "../src/invent.ts";
 import { Helper } from "../src/helper.ts";
-import type { Timing } from "../src/helper.ts";
+import type { HelperParts, Timing } from "../src/helper.ts";
 import { Store } from "../src/store.ts";
 import type { Settings } from "../src/store.ts";
 
@@ -96,11 +96,11 @@ export class World {
   }
 
   /** Starts a helper inside this test. */
-  start(folder: string, which: "one" | "two", ais: Ai[] = [practiceAi(which, folder)], atOnce = 1): { helper: Helper; done: Promise<unknown>; lines: string[] } {
+  start(folder: string, which: "one" | "two", ais: Ai[] = [practiceAi(which, folder)], atOnce = 1, more: Partial<HelperParts> = {}): { helper: Helper; done: Promise<unknown>; lines: string[] } {
     const store = new Store(folder);
     const settings = store.settings()!;
     const lines: string[] = [];
-    const helper = new Helper({ store, client: new HomeClient(settings), key: settings.key, ais, atOnce, say: (l) => lines.push(l), timing: FAST });
+    const helper = new Helper({ store, client: new HomeClient(settings), key: settings.key, ais, atOnce, say: (l) => lines.push(l), timing: FAST, ...more });
     const done = helper.run().catch((e: unknown) => e);
     this.helpers.push({ helper, done });
     return { helper, done, lines };

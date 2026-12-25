@@ -147,6 +147,8 @@ export interface Job {
   /** The notes and files this job was given. For the lead: which ones there are to give. */
   reads?: Reading[];
   shelf?: Shelf[];
+  /** The names of the tools its agent may use for this job. The helper gives it no others. */
+  tools?: string[];
   /** What was sent back and has to be made again. */
   fix?: Fix[];
   /** For the reviewer: what to check, and the titles of the job's other results. */

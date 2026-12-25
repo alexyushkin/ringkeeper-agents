@@ -13,6 +13,8 @@ import type { HomeClient } from "./client.ts";
 import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
+import { toolsFor } from "./tools.ts";
+import type { Tool } from "./tools.ts";
 
 export interface Timing {
   /** How often to ask for work without the live connection. */
@@ -31,6 +33,8 @@ export interface HelperParts {
   store: Store;
   client: HomeClient;
   ais: Ai[];
+  /** The tools this computer has. A job gets only those on its own list. */
+  tools?: Tool[];
   /** How many jobs at the same time. */
   atOnce?: number;
   /** The helper's own key, so it can be hidden wherever it turns up. */
@@ -164,7 +168,7 @@ export class Helper {
     }
     const folder = this.parts.store.jobFolder(job);
     const alive = setInterval(() => void this.stillMine(job), this.timing.alive);
-    let a: Answer = await askAi(ai, briefFor(job), folder, stopped).finally(() => clearInterval(alive));
+    let a: Answer = await askAi(ai, briefFor(job), folder, stopped, toolsFor(job, this.parts.tools ?? []), [this.parts.key]).finally(() => clearInterval(alive));
     // Stopped, or the job moved on: whatever the AI said no longer counts.
     if (stopped.aborted || !this.state.jobs.includes(job)) return;
     if (a.status === "ok") {

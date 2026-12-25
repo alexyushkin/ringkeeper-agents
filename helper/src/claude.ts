@@ -7,6 +7,8 @@ import { runProgram } from "./program.ts";
 import { answerShape, mayAsk, question } from "./question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
+import { KEY_SETTING, SERVICE } from "./tools.ts";
+import type { Offer } from "./tools.ts";
 
 export const CLAUDE = "Claude";
 /** All it gets: files, and only in the job's folder. */
@@ -17,14 +19,35 @@ const ALLOWED = new Set([...FILE_TOOLS, "StructuredOutput"]);
 /** No update in the middle of a job, and nothing sent that the answer doesn't need. */
 export const CLAUDE_SETTINGS = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" };
 
-export const claudeArgs = (shape: object): string[] => [
+/** --safe-mode also switches off the job's own tools. With tools, --restricted keeps out the user's own instructions,
+ * memory, skills and settings, and these do it a second time. Each of the two was enough by itself in check/locks.ts. */
+export const claudeSettings = (offer?: Offer): Record<string, string> => (offer ? {
+  ...CLAUDE_SETTINGS, [KEY_SETTING]: offer.key,
+  CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1", CLAUDE_CODE_DISABLE_POLICY_SKILLS: "1",
+  CLAUDE_CODE_DISABLE_WORKFLOWS: "1", CLAUDE_CODE_DISABLE_ARTIFACT: "1", CLAUDE_CODE_DISABLE_ATTACHMENTS: "1", CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: "1",
+  ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+  // Past this many tokens Claude Code writes an answer to a file outside the job's folder. MAX_TOOL_TEXT can't reach it,
+  // however it counts.
+  MAX_MCP_OUTPUT_TOKENS: "200000",
+  // The AI sees the tools at once, instead of having to search for them.
+  ENABLE_TOOL_SEARCH: "false",
+} : CLAUDE_SETTINGS);
+
+const toolNames = (offer: Offer) => offer.names.map((n) => `mcp__${SERVICE}__${n}`);
+
+/** Exactly these tools, reached with a key that is not on the command line. */
+const withTools = (offer: Offer): string[] => [
+  "--setting-sources", "", "--mcp-config", JSON.stringify({ mcpServers: { [SERVICE]: { type: "http", url: offer.url, headers: { Authorization: `Bearer \${${KEY_SETTING}}` } } } }),
+];
+
+export const claudeArgs = (shape: object, offer?: Offer): string[] => [
   "-p",
   // File tools can't leave the working folder, and the settings files of the user and of the folder are ignored.
   "--restricted",
   // None of the user's own instructions, skills, hooks or added programs.
-  "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome",
+  ...(offer ? withTools(offer) : ["--safe-mode"]), "--strict-mcp-config", "--disable-slash-commands", "--no-chrome",
   // No command line: only these tools exist. Whatever would need a question is refused.
-  "--tools", FILE_TOOLS.join(","), "--allowedTools", ...FILE_TOOLS, "--disallowedTools", "mcp__*",
+  "--tools", FILE_TOOLS.join(","), "--allowedTools", ...FILE_TOOLS, ...(offer ? toolNames(offer) : ["--disallowedTools", "mcp__*"]),
   "--permission-mode", "dontAsk", "--permission-prompts", "none",
   "--no-session-persistence", "--model", "sonnet",
   "--output-format", "stream-json", "--verbose", "--json-schema", JSON.stringify(shape),
@@ -46,24 +69,28 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
   };
   return {
     name: CLAUDE, ready,
-    async ask(brief, folder, signal) {
+    async ask(brief, folder, signal, offer) {
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief)))], question(brief), folder, signal, { more: CLAUDE_SETTINGS });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief)), offer)], question(brief), folder, signal, { more: claudeSettings(offer) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
-      return readClaude(ran.out, settings, brief);
+      return readClaude(ran.out, settings, brief, offer);
     },
   };
 }
 
-function readClaude(out: string, settings: string, brief: Brief): Answer {
+function readClaude(out: string, settings: string, brief: Brief, offer?: Offer): Answer {
   const events = readLines(out);
   const start = events.find((e) => e.type === "system" && e.subtype === "init");
   const end = events.findLast((e) => e.type === "result");
   if (!end || !start) return unsafe("Claude Code didn't start the way the helper needs. Update it with: claude update.");
   // Checked every time, not only trusted: a new version could add something.
-  const extra = [...(start.tools ?? []), ...(start.mcp_servers ?? []).map((s: { name?: unknown }) => s.name)].filter((t) => !ALLOWED.has(t));
+  const tools = offer ? toolNames(offer) : [];
+  const mine = new Set([...ALLOWED, ...tools]);
+  const extra = [...(start.tools ?? []).filter((t: string) => !mine.has(t)), ...(start.mcp_servers ?? []).filter((s: { name?: unknown }) => !offer || s.name !== SERVICE)];
   if (extra.length || !Array.isArray(start.tools)) return unsafe("This version of Claude Code gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Claude here until the helper is updated.");
+  // Without them it would have to guess.
+  if (tools.some((t) => !start.tools.includes(t))) return { status: "failed", message: "Claude didn't get the tools for this job." };
   noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
     input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,
