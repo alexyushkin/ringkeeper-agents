@@ -156,7 +156,7 @@ export class Starts {
       const last = this.last(s), full = this.fullUntil(s);
       return {
         id: Number(s.id), request: String(s.request), after: s.from_team === null ? null : { id: Number(s.from_team), name: this.nameOf(s.from_team) }, handOver: !!s.hand_over, perDay: Number(s.per_day), paused: !!s.paused, hasLink: s.key_hash !== null, waiting: this.waiting(s), fullUntil: full > this.now() ? full : null,
-        last: last ? { run: Number(last.id), at: Number(last.started_at), status: String(last.status) } : null,
+        last: last && last.status !== "deleted" ? { run: Number(last.id), at: Number(last.started_at), status: String(last.status) } : null,
       };
     });
   }

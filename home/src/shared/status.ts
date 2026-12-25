@@ -1,7 +1,8 @@
 // Every status and the only changes allowed between them. Nothing else in the home sets a status.
 
 export type JobStatus = "waiting" | "working" | "checking" | "asking" | "changing" | "done" | "stopped" | "stuck";
-export type RunStatus = "working" | "done" | "stopped" | "limit" | "stuck";
+/** deleted: the user took it away. Only its number and what guards against doing something twice are left. */
+export type RunStatus = "working" | "done" | "stopped" | "limit" | "stuck" | "deleted";
 
 export const JOB_CHANGES: Record<JobStatus, readonly JobStatus[]> = {
   waiting: ["working", "stopped"],
@@ -40,8 +41,9 @@ export const CHANGE_CHANGES: Record<ChangeState, readonly ChangeState[]> = {
 
 export const RUN_CHANGES: Record<RunStatus, readonly RunStatus[]> = {
   working: ["done", "stopped", "limit", "stuck"],
-  done: [],
-  stopped: [],
-  limit: [],
-  stuck: [],
+  done: ["deleted"],
+  stopped: ["deleted"],
+  limit: ["deleted"],
+  stuck: ["deleted"],
+  deleted: [],
 };

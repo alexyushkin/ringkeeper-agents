@@ -318,6 +318,17 @@ describe("what Claude can do", () => {
     assert.equal(core.overview().runs.length, 3);
   });
 
+  test("work the user deleted is gone for Claude too, and can be asked for again", async () => {
+    const { access_token: k } = await connect([harbor]);
+    await said(k, "give_work", { team: orders, request: "Find shops" });
+    const [{ id }] = core.overview().runs;
+    core.stop(id);
+    core.deleteRun(id);
+    await refused(k, "see_work", { work: id }, /no such work/);
+    assert.equal(await said(k, "list_work"), "There is no work yet.");
+    assert.match(await said(k, "give_work", { team: orders, request: "Find shops" }), new RegExp(`as work ${id + 1}\\.`));
+  });
+
   test("not more in 24 hours than the user allows", async () => {
     const { access_token: k, refresh_token } = await connect([harbor], { perDay: "2" });
     for (const request of ["One", "Two"]) await said(k, "give_work", { team: orders, request });

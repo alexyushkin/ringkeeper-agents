@@ -134,7 +134,7 @@ export const APP_JS = String.raw`
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
 const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", changing: "Making a change", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
-let shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
+let workAt = 1, shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
 function el(tag, props, ...kids) {
@@ -172,10 +172,12 @@ function runRow(r) {
   return el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
-    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
+    el("div", { class: "row" }, el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
+      r.status === "working" ? null : el("button", { class: "quiet", "aria-label": "Delete this work: " + r.request.slice(0, 60), onclick: ask(DELETE_WORK, () => api("runs/" + r.id + "/delete", {})) }, "Delete")),
     r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
     r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
+const DELETE_WORK = "Delete this work for good? Its results, answer and history go too, and it can't be undone. Rules and notes your team kept from it stay.";
 const needYou = (n) => n === 1 ? "One result needs your decision." : n + " results need your decision.";
 const needChange = (n) => n === 1 ? "One change needs your decision." : n + " changes need your decision.";
 
@@ -1135,7 +1137,8 @@ function workPage(r) {
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
         r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
-        r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
+        r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop")
+          : el("div", { class: "buttons" }, el("button", { class: "quiet", onclick: ask(DELETE_WORK, async () => { await api("runs/" + r.id + "/delete", {}); location.hash = "#/"; }) }, "Delete this work"))),
       learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "", proposalBox(r) || "",
       r.proposal || (r.google && r.google.gone) ? "" : el("div", { class: "buttons" }, button("#/work/" + r.id + "/next", "Say what to do next time")),
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
@@ -1221,7 +1224,7 @@ function restoreBox(o) {
 function homeFilePage(o) {
   main.className = "form";
   if (o.restoring) { main.replaceChildren(restoreBox(o)); return; }
-  const open = o.runs.filter((r) => r.status === "working").length, save = withBar(saveHome);
+  const open = o.work.open, save = withBar(saveHome);
   const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open."); go.disabled = false; } }, "Save this home");
   main.replaceChildren(el("section", {}, el("h1", {}, "Save or restore this home"), el("h2", {}, "Save this home"),
     el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, private links without their addresses, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
@@ -1249,10 +1252,17 @@ function restoredPage(r) {
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
 }
 
+/** The list of work, a page at a time. The heading comes back into view, because the pages aren't equally long. */
+function pages(w) {
+  if (w.page === 1 && !w.more) return null;
+  const go = (to) => async () => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); };
+  return el("div", { class: "row" }, el("button", { disabled: w.page === 1, onclick: go(w.page - 1) }, "Newer"), el("span", { class: "soft" }, "Page " + w.page), el("button", { disabled: !w.more, onclick: go(w.page + 1) }, "Older"));
+}
+
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
-  const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
+  const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
   const waits = JSON.stringify([o.needs, o.learned, o.updates]);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), learnedBox(o.learned, "What your teams learned", true));
@@ -1321,7 +1331,12 @@ function pageFor(hash) {
   if (hash === "#/phone") return { form: true, load: async () => null, draw: phonePage };
   if (hash === "#/with-ai") return { form: true, load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: withAiPage };
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
-  return { load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: homeView };
+  return { load: async () => {
+    const at = workAt, [o, updates] = await Promise.all([api("overview?work=" + at), api("updates")]);
+    // The last one on this page was deleted. Two loads can find that out at the same time, and go back only one page.
+    if (at > 1 && !o.runs.length) { workAt = at - 1; return pageFor(hash).load(); }
+    return { ...o, updates };
+  }, draw: homeView };
 }
 
 let showing = 0, openForm = "", fromHome = false, lastHash = location.hash;

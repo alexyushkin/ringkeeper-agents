@@ -114,7 +114,7 @@ export class Google {
 
   /** What a tool said, or a computer found, for this run. It can come in after everything was deleted, and then it isn't kept. */
   lockLate<T extends string | null>(run: Value, text: T): T | "" {
-    return this.ever(run)?.gone_at ? "" : this.lock(run, text);
+    return this.ever(run)?.gone_at || this.raw("SELECT 1 FROM runs WHERE id = ? AND status = 'deleted'", run).length ? "" : this.lock(run, text);
   }
 
   private unlock(stored: string): string {

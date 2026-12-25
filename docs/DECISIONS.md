@@ -565,6 +565,15 @@ The first work given from Claude asked for five subject lines, and the lead made
 - **What it costs:** a line can't be sent back, dropped or changed by itself any more. The whole list is made again, and the member is told to keep the rest.
 - **The lead decides, no code does.** Code can't tell a short list from ten things to look up. Tested with made-up AIs, which can't show whether a real one keeps to it.
 
+## Deleting work, and the list a page at a time
+
+- **Delete is for work that is over.** Work that goes on is stopped first. Work with a change that may have gone through can't be deleted until the user has said whether it happened.
+- **What goes:** the request, jobs, results, answer, questions, history, what came with the event that started it, and suggestions from it that nobody answered. What it read from Google goes with its key.
+- **What stays:** rules and notes the team kept, without saying where they're from. Files the user saved earlier still hold the work.
+- **The numbers of the work and its jobs stay taken**, with nothing readable left in them. Otherwise the next work could get the same number, and a result that a computer sends late would end up in it.
+- **That a change was made stays known**, without its details, so the user is still told if the same one is asked for again. The change itself isn't undone.
+- **The list shows 10 at a time, the newest first.** It only looks whether there is an older page. Counting all the work there ever was would use up the day's free limit in a home with a lot of it.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

@@ -260,6 +260,8 @@ export interface Overview {
   runs: { id: number; team: string; request: string; scheduled: boolean; /** What started it, in words, if an event, another team or Claude did. */ byEvent: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
+  /** Which page of the work this is, the newest first, and whether an older one follows. open: how many aren't over, on all pages. */
+  work: { page: number; more: boolean; open: number };
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
     /** Its clients in Ringkeeper Connect. */
     links: { client: string; as: string; tools: number; problem: string }[] }[];
@@ -481,7 +483,7 @@ export class Core {
     this.sql("DELETE FROM settings WHERE key = 'restoring'");
     this.event(0, "This home was restored from a file.");
     const count = (q: string) => Number(this.sql(`SELECT COUNT(*) AS n FROM ${q}`)[0].n);
-    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs"), stopped: open.length, schedules: count("schedules"), starts: count("starts WHERE removed = 0 AND from_team IS NULL"), after: count("starts WHERE removed = 0 AND from_team IS NOT NULL"), tied: count("ties"), google: count("google") };
+    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs WHERE status <> 'deleted'"), stopped: open.length, schedules: count("schedules"), starts: count("starts WHERE removed = 0 AND from_team IS NULL"), after: count("starts WHERE removed = 0 AND from_team IS NOT NULL"), tied: count("ties"), google: count("google WHERE run_id IN (SELECT id FROM runs WHERE status <> 'deleted')") };
   }
 
   // ---------- What came from Google ----------
@@ -936,6 +938,36 @@ export class Core {
       if (!run) return false;
       this.endRun(run, "stopped", "You stopped this. Everything finished before that is kept.");
       return true;
+    });
+  }
+
+  /** The user's button: takes a piece of work away for good. Its number stays taken, and so do its jobs' numbers, so nothing
+   * that arrives late can end up in other work. What is left of a change says only that it was made, so the same one isn't
+   * made twice by mistake. Rules and notes belong to the team, and stay. */
+  deleteRun(id: number): { id: number } {
+    return this.tx(() => {
+      // Only what no key is needed for: work whose key is lost can be deleted too.
+      const run = this.sql("SELECT status FROM runs WHERE id = ? AND status <> 'deleted'", id)[0];
+      if (!run) throw new Problem("This work was deleted already. Reload the page.");
+      if (run.status === "working") throw new Problem("This work is still going on. Open it and stop it first, then delete it.");
+      const open = this.sql("SELECT status FROM actions WHERE run_id = ? AND status IN ('asked', 'approved', 'started', 'unsure')", id);
+      if (open.some((a) => a.status === "started")) throw new Problem("A change from this work is being made right now. Wait until it's known whether it worked, then delete it.");
+      if (open.length) throw new Problem("Nobody knows yet whether a change from this work was made. Open the work and say whether it happened, then delete it.");
+      if (!RUN_CHANGES[run.status as RunStatus].includes("deleted")) throw new Error(`A run can't go from ${run.status} to deleted.`);
+      // Its key goes too.
+      if (this.google.of(id)) this.google.wipe(id);
+      const jobs = "(SELECT id FROM tasks WHERE run_id = ?)";
+      for (const t of ["progress", "checks", "results"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
+      for (const t of ["questions", "events", "proposals"]) this.sql(`DELETE FROM ${t} WHERE run_id = ?`, id);
+      this.sql("DELETE FROM looks WHERE action_id IN (SELECT id FROM actions WHERE run_id = ?)", id);
+      this.sql("UPDATE actions SET details = '{}', why = '', note = '', said = '' WHERE run_id = ?", id);
+      this.sql("UPDATE tasks SET title = 'Deleted', instructions = '', note = '', gets = '{}' WHERE run_id = ?", id);
+      // What came with the event that started it. That it came stays, so the same one doesn't start it again.
+      this.sql("UPDATE arrivals SET details = '' WHERE run_id = ?", id);
+      this.teams.runDeleted(id);
+      this.sql("UPDATE runs SET status = 'deleted', request = '', note = '', answer = NULL WHERE id = ?", id);
+      this.signals.news = true;
+      return { id };
     });
   }
 
@@ -2114,12 +2146,14 @@ export class Core {
 
   // ---------- What the pages show ----------
 
-  overview(online: number[] = []): Overview {
-    const now = this.now();
+  overview(online: number[] = [], page = 1): Overview {
+    const now = this.now(), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), 10_000) : 1;
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], helpers: [], own: null, phones: [], claude: [], learned: [] };
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, phones: [], claude: [], learned: [] };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
+    // One more than is shown says whether there is another page, without counting all the work there ever was.
+    const found = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.status <> 'deleted' ORDER BY r.id DESC LIMIT ? OFFSET ?", WORK_SHOWN + 1, (at - 1) * WORK_SHOWN);
     return {
       now, restoring: null, needs, ais: this.teams.ais(),
       clients: this.sql("SELECT * FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
@@ -2127,7 +2161,8 @@ export class Core {
         id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
       })),
-      runs: this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id ORDER BY r.id DESC LIMIT 20").map((r) => {
+      work: { page: at, more: found.length > WORK_SHOWN, open: Number(this.sql("SELECT COUNT(*) AS n FROM (SELECT run_id FROM tasks WHERE status IN ('waiting', 'working') UNION SELECT run_id FROM tasks WHERE status IN ('asking', 'changing'))")[0].n) },
+      runs: found.slice(0, WORK_SHOWN).map((r) => {
         const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? ORDER BY id", r.id);
         const mine = jobs.filter((j) => j.kind === "member");
         const states = mine.length ? this.sql("SELECT state, COUNT(*) AS n FROM progress WHERE state <> 'back' AND task_id IN (SELECT id FROM tasks WHERE run_id = ?) GROUP BY state", r.id) : [];
@@ -2222,7 +2257,7 @@ export class Core {
   }
 
   runPage(id: number, online: number[] = []): RunPage | null {
-    const r = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.id = ?", id)[0];
+    const r = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.id = ? AND r.status <> 'deleted'", id)[0];
     if (!r) return null;
     // The time since the last count isn't stored yet.
     const since = r.status === "working" ? Math.max(this.now() - Number(r.counted_to), 0) : 0;
@@ -2686,6 +2721,8 @@ export class Core {
   }
 
   private event(runId: number, text: string, about: { task?: number; helper?: number | null; ai?: string } = {}): void {
+    // Something can still come in late.
+    if (this.sql("SELECT 1 FROM runs WHERE id = ? AND status = 'deleted'", runId).length) return;
     this.sql("INSERT INTO events (run_id, n, at, task_id, helper_id, ai, text) SELECT ?, COALESCE(MAX(n), 0) + 1, ?, ?, ?, ?, ? FROM events WHERE run_id = ?",
       runId, this.now(), about.task ?? null, about.helper ?? null, about.ai ?? null, this.google.lock(runId, text), runId);
   }
@@ -2703,6 +2740,8 @@ export class Core {
 const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do === "answer";
 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
+/** So many pieces of work are on one page of the list. */
+export const WORK_SHOWN = 10;
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
 const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
 

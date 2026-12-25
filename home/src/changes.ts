@@ -86,7 +86,7 @@ export class Changes {
 
   /** For changes that came without marks: from before there were any, or from a file. Without details it stays empty. */
   markAll(): void {
-    for (const a of this.sql("SELECT id, client_id, tool, details FROM actions WHERE run_id NOT IN (SELECT run_id FROM google WHERE gone_at IS NOT NULL)")) this.sql("UPDATE actions SET mark = ? WHERE id = ?", this.mark(a.client_id, a.tool, a.details), a.id);
+    for (const a of this.sql("SELECT id, client_id, tool, details FROM actions WHERE run_id NOT IN (SELECT run_id FROM google WHERE gone_at IS NOT NULL) AND run_id NOT IN (SELECT id FROM runs WHERE status = 'deleted')")) this.sql("UPDATE actions SET mark = ? WHERE id = ?", this.mark(a.client_id, a.tool, a.details), a.id);
   }
 
   /** Keeps what a result asks for. Nobody is asked before the result has passed. */
