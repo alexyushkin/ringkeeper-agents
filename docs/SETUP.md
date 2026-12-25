@@ -54,6 +54,8 @@ Your home has a team to start with. Write what it should do and press **Ask the 
   4. Send a test from there. The work shows on your home's first page.
 
   Whoever has the link can start that team, but can't see or approve anything. What comes through it is information for the team, never an instruction. If the link got into the wrong hands, press **New link**: the old one stops at once.
+
+  **Start after another team** starts it when another team of the same client is done, such as a team that writes after one that researches. You choose whether that team's answer goes along.
 - **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
 
 ## On your phone

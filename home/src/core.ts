@@ -223,6 +223,8 @@ export interface Restored {
   schedules: number;
   /** Private links that need to be made anew. */
   starts: number;
+  /** Teams that start after another one, paused now. */
+  after: number;
   /** Agents and connections that only certain computers may work for. Those computers aren't here. */
   tied: number;
   /** Pieces of work that read from Google. Their texts aren't in the file. */
@@ -242,7 +244,7 @@ export interface Overview {
   ais: string[];
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
-  runs: { id: number; team: string; request: string; scheduled: boolean; /** Something from outside started it. */ byEvent: boolean; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
+  runs: { id: number; team: string; request: string; scheduled: boolean; /** What started it, in words, if an event or another team did. */ byEvent: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
@@ -286,7 +288,7 @@ export interface RunPage {
   proposal: { client: number; team: TeamPlan | null; saved: number | null } | null;
   request: string;
   /** What came with the event that started it, if one did. */
-  event: { details: string; at: number } | null;
+  event: { details: string; at: number; after: string | null } | null;
   status: RunStatus;
   note: string;
   answer: string | null;
@@ -458,7 +460,7 @@ export class Core {
     this.sql("DELETE FROM settings WHERE key = 'restoring'");
     this.event(0, "This home was restored from a file.");
     const count = (q: string) => Number(this.sql(`SELECT COUNT(*) AS n FROM ${q}`)[0].n);
-    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs"), stopped: open.length, schedules: count("schedules"), starts: count("starts WHERE removed = 0"), tied: count("ties"), google: count("google") };
+    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs"), stopped: open.length, schedules: count("schedules"), starts: count("starts WHERE removed = 0 AND from_team IS NULL"), after: count("starts WHERE removed = 0 AND from_team IS NOT NULL"), tied: count("ties"), google: count("google") };
   }
 
   // ---------- What came from Google ----------
@@ -919,8 +921,13 @@ export class Core {
     });
   }
 
+  private startedBy(run: Row): string {
+    const e = this.teams.starts.eventOf(run.once);
+    return !e ? "" : e.after === null ? "by an event" : `after ${e.after}`;
+  }
+
   private startEvents(): void {
-    const started = this.teams.starts.startDue((team, request, once) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once, "Started by an event, through its private link."));
+    const started = this.teams.starts.startDue((team, request, once, after) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once, after === null ? "Started by an event, through its private link." : `Started because ${after} was done.`));
     if (started) this.signals.news = true;
   }
 
@@ -2043,7 +2050,7 @@ export class Core {
         const count = (...of: ItemState[]) => states.filter((x) => of.includes(x.state as ItemState)).reduce((n, x) => n + Number(x.n), 0);
         const waiting = jobs.find((j) => j.status === "waiting" || j.status === "changing");
         return {
-          id: Number(r.id), team: String(r.team), request: String(r.request), scheduled: /^schedule:/.test(String(r.once)), byEvent: /^event:/.test(String(r.once)), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
+          id: Number(r.id), team: String(r.team), request: String(r.request), scheduled: /^schedule:/.test(String(r.once)), byEvent: this.startedBy(r), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
           itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"),
           asksYou: r.status === "working" && jobs.some((j) => j.kind === "lead" && j.status === "asking"),
           needsYou: r.status === "working" ? jobs.filter((j) => j.status === "asking").reduce((n, j) => n + [...this.newest(j).values()].filter((p) => p.state === "user").length, 0) : 0,
@@ -2394,6 +2401,15 @@ export class Core {
     // Stopped by the user is no news to the user.
     if (to === "stuck" || to === "limit") this.alerts.once(`end:${run.id}`, { title: this.teamOf(run.id), body: to === "stuck" ? "Stopped because of a problem. It needs you." : "Reached its limit and stopped.", to: `/#/work/${run.id}` });
     this.signals = { look: true, news: true };
+    if (to === "done") this.startNext(run);
+  }
+
+  /** Other teams of the client can start when this one is done, if the user set that up. */
+  private startNext(run: Row): void {
+    // What was written from Google stays with that work: its key and its 30 days hold for nothing else.
+    const answer = this.google.ever(run.id) ? null : String(this.sql("SELECT answer FROM runs WHERE id = ?", run.id)[0].answer ?? "");
+    for (const said of this.teams.starts.teamDone(Number(run.team_id), Number(run.id), String(run.request), answer)) this.event(Number(run.id), said);
+    this.startEvents();
   }
 
   /** What a run that ends early has, in numbers. */

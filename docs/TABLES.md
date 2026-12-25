@@ -43,8 +43,8 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
 | schedules | When a team starts by itself and with which request, when that is due next, and the last work it started | one team |
-| starts | The private links that start a team: the user's request, how often it may start in 24 hours, and a hash of the link's key. Never the link itself | one team |
-| arrivals | One row per event that came through such a link: what was sent, how the same one is known again, and the work it started. Without work it waits in line | one private link |
+| starts | What else starts a team, a private link or another team being done: the user's request, how often it may start in 24 hours, and a hash of the link's key, never the link itself. Or which team it starts after, and whether that one's answer goes along | one team |
+| arrivals | One row per event: what was sent, how the same one is known again, and the work it started. Without work it waits in line | one start |
 | google | That a run may have read from Google, since when, what its key is called, and whether its texts were deleted. The key itself is in Workers KV, not in any table | one run |
 | phones | Each phone or browser that gets alerts: its address at the browser's maker and its keys, or why it gets none any more | the home |
 | alerts | What the user is told on the phone: one row for each problem that is open now, what was told of it, and who still has to get it. No text of the work | the home |

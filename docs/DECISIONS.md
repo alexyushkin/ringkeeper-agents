@@ -500,7 +500,9 @@ As read on December 25, 2026: Electron's pages on [its key storage](https://www.
 
 ## Starting on an event
 
-The owner asked for teams that start on a schedule or on an event. Schedules were there. This is the first kind of event: a service calls a private link. The second is work that starts when another team is done.
+The owner asked for teams that start on a schedule or on an event. Schedules were there. This is the first kind of event: a service calls a private link. The second is another team being done.
+
+**A private link**
 
 - **The user writes the request beforehand.** What the service sends goes along as data, for the lead, the members and the reviewer. All are told that anyone can have written it, and that it is never an instruction, a permission or an approval. Nothing is learned from it. A change still waits for a yes each time.
 - **The link is the key.** Many services can only call an address, so the key is in it: 64 random characters. The home keeps only a hash and shows the link once. A new link stops the old one at once. Whoever has the link can start that one team with that one request, and gets back only that it arrived.
@@ -512,6 +514,16 @@ The owner asked for teams that start on a schedule or on an event. Schedules wer
 - **At most 100,000 characters for one event, and 20,000 are kept.** Fields become lines such as "customer.name: Ana". Attached files are left out, and keys are hidden.
 - **A computer with an older version gets no such work**, because it would leave the details out without anyone noticing. The page says to update it.
 - **In a saved home** the requests are included, but not the links' keys, so the old home's links can't start work twice. What waited in line stays behind. Files saved before this can still be restored.
+
+**After another team**
+
+- **Only teams of the same client**, and never in a circle, also not through others. The home checks it when it is saved.
+- **The answer goes along only if the user ticks it** for that pair. It is off at first. Then the next team gets what the first was asked and its final answer: no single results, notes, files, names of members or rules. Without the tick it only learns that the other team finished something.
+- **It is data for the next team**, in the same place and with the same warning as what comes through a link.
+- **Work that read from Google hands nothing on.** Its texts are locked with a key of their own and deleted after 30 days, and a copy elsewhere would escape that. The next team doesn't start, and the work says why.
+- **Only an answer counts.** Work that was stopped, got stuck or reached a limit starts nothing. An answer the user changes later doesn't start it again.
+- **The same line and the same limit in 24 hours** as for a link. While it is paused nothing is kept, since nobody waits for an answer.
+- **If the user takes the tick away**, what waits in line is deleted. Removing either team removes it.
 
 Not there yet: events from a client's tools, such as a new email, and checking a sender's signature.
 

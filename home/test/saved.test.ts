@@ -127,10 +127,15 @@ describe("a restored home", () => {
     const hash = createHash("sha256").update(key!).digest("hex");
     assert.equal(core.arrive(hash, { same: "one" }, "EVENT-ONE"), "taken");
     assert.equal(core.arrive(hash, { same: "two" }, "EVENT-TWO"), "taken");
-    const run = core.overview().runs[0].id, f = saved();
+    const run = core.overview().runs[0].id;
+    const next = core.edit("add-team", { name: "Next one", client }).id;
+    core.edit("save-start", { team: next, request: "Go on", perDay: 5, after: team, handOver: true });
+    const f = saved();
     assert.ok(!JSON.stringify(f).includes(hash));
     const there = restore(f);
-    assert.equal(there.did.starts, 1);
+    assert.deepEqual([there.did.starts, there.did.after], [1, 1]);
+    const [after] = there.core.teamPage(next)!.starts;
+    assert.deepEqual([after.after!.id, after.handOver, after.paused], [team, true, true]);
     assert.equal(there.core.runPage(run)!.event!.details, "EVENT-ONE");
     const [s] = there.core.teamPage(team)!.starts;
     assert.deepEqual([s.request, s.perDay, s.paused, s.hasLink, s.waiting, s.last!.run], ["Answer it", 5, true, false, 0, run]);

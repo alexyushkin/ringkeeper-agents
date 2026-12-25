@@ -160,6 +160,9 @@ export interface TeamPage extends TeamDocuments {
   writing: Writing;
   schedules: ShownSchedule[];
   starts: ShownStart[];
+  /** The client's other teams, and which of them start after this one. */
+  sisters: { id: number; name: string }[];
+  following: { id: number; name: string; handOver: boolean; paused: boolean }[];
 }
 
 export interface AgentPage {
@@ -414,7 +417,7 @@ export class Teams {
       rules: this.rules(id).map(shownRule),
       lessons: this.agents(id).flatMap((a) => this.lessons(id, Number(a.id)).map((r) => ({ ...shownRule(r), agent: { id: Number(a.id), name: String(a.name) } }))),
       asked: this.shownLearned(this.sql("SELECT * FROM rules WHERE team_id = ? AND status = 'asked' ORDER BY id", id)),
-      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id), starts: this.starts.shown(id),
+      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id), starts: this.starts.shown(id), sisters: this.starts.sisters(id), following: this.starts.following(id),
     };
   }
 

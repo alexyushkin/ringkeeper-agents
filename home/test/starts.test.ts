@@ -48,14 +48,14 @@ describe("the private link", () => {
     assert.equal(r.headers.get("Access-Control-Allow-Origin"), null);
     assert.deepEqual(core.takeSignals(), { look: true, news: true });
     const [run] = runs();
-    assert.deepEqual([run.request, run.byEvent, run.scheduled, run.status], [REQUEST, true, false, "working"]);
+    assert.deepEqual([run.request, run.byEvent, run.scheduled, run.status], [REQUEST, "by an event", false, "working"]);
     const page = core.runPage(run.id)!;
-    assert.deepEqual(page.event, { details: "customer.name: Ana\nwants.1: oven\nwants.2: shelf", at: t.clock.now });
+    assert.deepEqual(page.event, { details: "customer.name: Ana\nwants.1: oven\nwants.2: shelf", at: t.clock.now, after: null });
     assert.match(page.events[0].text, /Started by an event/);
     const job = take();
     assert.deepEqual([job.goal, job.event], [REQUEST, page.event!.details]);
     core.ask(1, "By hand", "once-by-hand");
-    assert.deepEqual([runs()[1].byEvent, core.runPage(runs()[1].id)!.event], [false, null]);
+    assert.deepEqual([runs()[1].byEvent, core.runPage(runs()[1].id)!.event], ["", null]);
   });
 
   test("the home keeps no copy of it, and shows it only once", async () => {
@@ -148,10 +148,13 @@ describe("many events", () => {
     core.tick();
     assert.equal(runs().length, 2, "that was the work asked for by hand");
     finishLead();
-    assert.ok(core.nextWake()! <= t.clock.now, "the home wakes up for the next one by itself");
+    assert.equal(runs().length, 3, "done: the next one starts at once");
     core.tick();
+    assert.equal(shown()[0].waiting, 1);
+    core.stop(runs()[2].id);
+    assert.ok(core.nextWake()! <= t.clock.now, "stopped: the home wakes up for the next one by itself");
     core.tick();
-    assert.deepEqual(runs().map((r) => core.runPage(r.id)!.event?.details ?? null), [null, "i: 1", "i: 2"]);
+    assert.deepEqual(runs().map((r) => core.runPage(r.id)!.event?.details ?? null), [null, "i: 1", "i: 2", "i: 3"]);
   });
 
   test("a full line refuses more, so a service can send it again later", async () => {
@@ -254,5 +257,115 @@ describe("the work", () => {
     assert.deepEqual([job.goal, job.event], ["By hand", undefined]);
     core.next(helper, true, [job.id], undefined, KNOWS);
     assert.equal(((core.next(helper, false, [job.id]) as { job: Job }).job).event, "a: 1");
+  });
+});
+
+describe("after another team", () => {
+  let second: number;
+  beforeEach(() => {
+    second = edit("add-team", { name: "Writers", client: core.teamPage(1)!.client.id }).id;
+  });
+  const follow = (more: object = {}, team = second) => edit("save-start", { team, request: "Write a post from it", perDay: 10, after: 1, handOver: true, ...more });
+  const refused = (sent: object, why: RegExp) => {
+    const before = JSON.stringify(t.sql("SELECT * FROM starts"));
+    assert.throws(() => follow(sent), (e) => e instanceof Problem && why.test(e.message), JSON.stringify(sent));
+    assert.equal(JSON.stringify(t.sql("SELECT * FROM starts")), before);
+  };
+  const byHand = (what: string, team = 1) => core.ask(team, what, `once-${what}`.replace(/\W/g, "-").padEnd(12, "x")).id;
+
+  test("it starts when that team gives its answer, once, and gets the request and the answer as data", () => {
+    assert.equal(follow().key, undefined);
+    const run = byHand("Find a topic");
+    assert.equal(runs().length, 1);
+    finishLead();
+    const [, next] = runs();
+    assert.deepEqual([next.team, next.request, next.byEvent], ["Writers", "Write a post from it", "after First team"]);
+    const page = core.runPage(next.id)!;
+    assert.equal(page.event!.details, 'The team "First team" is done with this: Find a topic\n\nIts answer:\nDrafted.');
+    assert.equal(page.events[0].text, "Started because First team was done.");
+    core.tick();
+    assert.equal(runs().length, 2);
+    const job = take();
+    assert.deepEqual([job.goal, job.event], ["Write a post from it", page.event!.details]);
+    assert.deepEqual([core.teamPage(1)!.following, core.teamPage(second)!.starts[0].after], [[{ id: second, name: "Writers", handOver: true, paused: false }], { id: 1, name: "First team" }]);
+    assert.equal(core.runPage(run)!.status, "done");
+  });
+
+  test("without the user's tick, not a word of the other team's work goes along", () => {
+    follow({ handOver: undefined });
+    byHand("SECRET-REQUEST");
+    finishLead();
+    const job = take();
+    assert.equal(job.event, 'The team "First team" finished a piece of work.');
+    assert.doesNotMatch(JSON.stringify(job), /SECRET-REQUEST|Drafted/);
+  });
+
+  test("work that was stopped starts nothing, and neither does a paused or removed one", () => {
+    const { id } = follow();
+    core.stop(byHand("Stopped"));
+    edit("pause-start", { team: second, id, paused: true });
+    byHand("While paused");
+    finishLead();
+    edit("pause-start", { team: second, id, paused: false });
+    core.tick();
+    edit("remove-start", { team: second, id });
+    byHand("After removing");
+    finishLead();
+    assert.equal(runs().length, 3);
+  });
+
+  test("only a team of the same client, never itself, and never in a circle", () => {
+    const garage = edit("add-team", { name: "Garage", newClient: "Garage Meyer" }).id, third = edit("add-team", { name: "Shop", client: core.teamPage(1)!.client.id }).id;
+    for (const after of [garage, second, 999, "x", null]) refused({ after }, /another team of the same client/);
+    follow();
+    follow({ after: second }, third);
+    assert.throws(() => follow({ after: third }, 1), /start each other again and again/);
+    assert.throws(() => follow({ after: second }, 1), /start each other again and again/);
+    const own = follow({ after: 1 }, third);
+    assert.throws(() => edit("new-link", { team: third, id: own.id }), /has no link/);
+    assert.deepEqual(core.teamPage(second)!.sisters.map((s) => s.name), ["First team", "Shop"]);
+  });
+
+  test("three teams one after the other", () => {
+    const third = edit("add-team", { name: "Shop", client: core.teamPage(1)!.client.id }).id;
+    follow();
+    follow({ after: second, request: "Check it" }, third);
+    byHand("Find a topic");
+    for (let i = 0; i < 3; i++) finishLead();
+    assert.deepEqual(runs().map((r) => [r.team, r.status]), [["First team", "done"], ["Writers", "done"], ["Shop", "done"]]);
+  });
+
+  test("when the user no longer lets the answer through, one that waits in line is deleted", () => {
+    const { id } = follow();
+    byHand("One");
+    finishLead();
+    byHand("Two");
+    const writers = take();
+    assert.equal(writers.goal, "Write a post from it");
+    core.addPairing("code-b");
+    const b = core.pair("code-b", "key-b", "Laptop B", ["ai-one"])!.id;
+    const job = (core.next(b, true, [], undefined, KNOWS) as { job: Job }).job;
+    core.finish(b, { job: job.id, handover: job.handover, ai: "ai-one", move: { do: "answer", text: "SECOND-ANSWER" } } as never);
+    assert.equal(core.teamPage(second)!.starts[0].waiting, 1);
+    follow({ id, handOver: false });
+    assert.equal(core.teamPage(second)!.starts[0].waiting, 0);
+    assert.doesNotMatch(JSON.stringify(t.sql("SELECT * FROM arrivals")), /SECOND-ANSWER/);
+  });
+
+  test("an answer written from Google goes nowhere, and the work says why", () => {
+    follow();
+    const run = byHand("Read the inbox"), job = take();
+    // As after its texts were deleted: the mark of the work stays.
+    t.sql("INSERT INTO google (run_id, client_id, since, key, gone_at, dropped) VALUES (?, 1, ?, 'made-up', ?, 1)", run, t.clock.now, t.clock.now);
+    finishLead(job);
+    assert.equal(runs().length, 1);
+    assert.equal(t.sql("SELECT COUNT(*) AS n FROM arrivals")[0].n, 0);
+    assert.ok(core.runPage(run)!.events.some((e) => /Writers didn't start after this, because this work read from Google/.test(e.text)));
+  });
+
+  test("it goes when the team before it is removed", () => {
+    follow();
+    edit("remove-team", { team: 1 });
+    assert.deepEqual(core.teamPage(second)!.starts, []);
   });
 });
