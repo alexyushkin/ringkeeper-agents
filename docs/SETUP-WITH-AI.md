@@ -76,7 +76,7 @@ The home's address isn't secret, but don't send it to anyone.
 
 **Done when** the person sees their home after signing in with the password. They should bookmark it, and can open it on their phone later, see step 4.
 
-If the home says "Set a password first": in Cloudflare open Workers & Pages, the home, **Settings**, **Variables and Secrets**. The person adds a secret named `HOME_PASSWORD` there. If the build failed, open **Deployments** and the newest build, read why, and press **Retry build**.
+If the home says "Set a password first": in Cloudflare open Workers & Pages, the home, **Settings**, **Variables and Secrets**. The person adds a secret named `HOME_PASSWORD` there. If the build failed, open **Deployments**, press **Build** next to the newest one and read why. **Retry build** there may be refused for the very first build. Then on GitHub, in the person's own copy, add a word to README.md and commit it: that starts a new build. Never change the other files there.
 
 ## Step 2: a computer that does the work
 

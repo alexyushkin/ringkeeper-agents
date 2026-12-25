@@ -93,7 +93,7 @@ Give out work, answer your teams and get alerts on your phone. A computer still 
 
 **Your home** says when a new version is ready. It looks twice a day while its page is open. Press **Look for a newer version** to look at once. To update with one button, make a private build link once: in Cloudflare open **Workers & Pages**, choose your home, then **Settings**, **Builds**, **Deploy Hooks**. Press **Add**, give it any name, choose the branch **main**, press **Save** and copy the link. In your home open **Updates** and paste it. It can only build your home again.
 
-Without a link: in Cloudflare open your home, then **Deployments**, open the newest build and press **Retry build**.
+Without a link: on GitHub open your own copy of the home, open **README.md**, press the pencil, add a word and press **Commit changes**. Cloudflare then builds your home again, with the newest version. Leave the other files as they are: the name of your home and its store are in them. Cloudflare's own **Retry build** doesn't work on the first build of a home.
 
 **The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**. An app on a Mac that isn't signed can't do that: it says so and links to the new one.
 
@@ -109,7 +109,7 @@ In your home, press **Save or restore**. The file has your teams, work, notes an
 - **"Can't reach your home"**: check the internet there. Finished work is kept, and sent once the connection is back.
 - **An AI is signed out, or its key is refused**: the app and your home say which one, and what to do.
 - **You forgot the password**: in Cloudflare open your home, then **Settings**, **Variables and Secrets**, and give HOME_PASSWORD a new value. Everybody has to sign in again, and Claude has to be connected again.
-- **Your home shows an error after an update**: your data is safe. In Cloudflare open your home, then **Deployments**, to see why, and press **Retry build**.
+- **Your home shows an error after an update**: your data is safe. In Cloudflare open your home, then **Deployments**, and press **Build** next to the newest one to see why. Then press **Retry build** there.
 - **Removing the app** leaves what the helper kept, in the folder .ringkeeper-agents in your user folder. Press **Leave this home** in the app first if you want its keys gone.
 
 ## On a server

@@ -37,8 +37,26 @@ export async function inTheWay(ai: Ai): Promise<string> {
     const a = await ai.ready();
     return a ? (a.detail ?? `${troubleText(a.what, ai.name, "this computer")}.`) : "";
   } catch (e) {
-    return e instanceof NotStarted ? `${troubleText("missing", ai.name, "this computer")}.` : `${ai.name} couldn't be checked on this computer. Try again.`;
+    return e instanceof NotStarted ? `${troubleText("missing", ai.name, "this computer")}.` : `${ai.name}${NOT_KNOWN}`;
   }
+}
+
+/** Its program gave no answer in time, such as right after the computer was started. That says nothing about the AI itself. */
+const NOT_KNOWN = " couldn't be checked on this computer. It is looked at again every minute.";
+
+/** Tells what stands in the way of each AI, and looks again until that is known. It would otherwise be said long after it was true. */
+export function lookUntilKnown(look: () => Promise<string[]>, tell: (wrong: string[]) => void, wait = 60_000): { first: Promise<void>; stop: () => void } {
+  let over = false, timer: NodeJS.Timeout | undefined;
+  const again = async () => {
+    const wrong = await look();
+    if (over) return;
+    tell(wrong);
+    if (wrong.some((w) => w.endsWith(NOT_KNOWN))) timer = setTimeout(() => void again().catch(() => {}), wait);
+  };
+  return { first: again(), stop: () => {
+    over = true;
+    clearTimeout(timer);
+  } };
 }
 
 /** The keys that must never come out of this computer. */
