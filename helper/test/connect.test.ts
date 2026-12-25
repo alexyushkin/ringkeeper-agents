@@ -109,6 +109,7 @@ describe("what is offered", () => {
     Object.assign(fake.clients[1].tools[1], { kind: "change" });
     const [l] = (await connect.report()).links;
     assert.deepEqual(l.tools.filter((t) => t.changes).map((t) => t.name).slice(0, 2), ["airtable__list_orders", "airtable__get_order"]);
+    assert.deepEqual(l.tools.filter((t) => t.unsure).map((t) => t.name), ["airtable__list_orders", "airtable__get_order"], "the page says why these wait for a yes");
     await assert.rejects(one(), NoTools);
   });
 

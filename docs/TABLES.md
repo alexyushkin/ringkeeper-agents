@@ -37,7 +37,9 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | Table | Holds | Belongs to |
 |---|---|---|
 | links | What one computer can reach for one client in Ringkeeper Connect, as it last said: what the client is called there, the names of the tools, and what is wrong | one computer and one client |
-| agent_tools | The tools the user ticked for an agent, or only "web" for one that reads the web | one agent |
+| agent_tools | Tools the user ticked one by one for an agent, before 0.1.5, or only "web" for one that reads the web | one agent |
+| agent_accounts | The accounts the user ticked for an agent, and what is switched off in each | one agent |
+| accounts | What each account can do, as last seen, and what the user hasn't been told yet | one client |
 | agent_asks | The tools with which an agent may ask the user for a change | one agent |
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 | uses | Which tools a job used, how often, how often that failed, and how many keys or passwords of which kind were hidden from the AI | one job |
@@ -60,7 +62,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 32, eighteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 34, twenty more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -68,6 +70,7 @@ That is 32, eighteen more than in the step 0 report. "rules" takes the place of 
 - **documents**, because notes outlast a run and belong to the whole team. Files are kept, listed on jobs and shared in the same way, so both are in one table.
 - **questions**, because the work waits for each one until it is answered.
 - **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
+- **agent_accounts** and **accounts**, because one tick stands for whatever an account can look up, and the home can only tell what is new if it knows what was there.
 - **agent_asks**, apart from agent_tools, so that nothing ticked for asking can ever be used without asking.
 - **actions**, because a change to a live service has to be known for certain, whatever becomes of the job. The details in a row are never changed: other details are another row, with a question of their own.
 - **looks**, apart from actions, because a row there is the change itself and never holds how it is checked.

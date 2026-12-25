@@ -16,7 +16,7 @@ import { claudeAi } from "../src/claude.ts";
 import { HomeClient } from "../src/client.ts";
 import { codexAi } from "../src/codex.ts";
 import { question } from "../../home/src/shared/question.ts";
-import { MAX_TOOL_TEXT, MAX_USES, ToolSays, offerTools, toolsFor } from "../src/tools.ts";
+import { FIND, MAX_TOOLS_LISTED, MAX_TOOL_TEXT, MAX_USES, ToolSays, USE, fewer, offerTools, toolsFor } from "../src/tools.ts";
 import type { Offer, Tool } from "../src/tools.ts";
 import type { FakeSetting } from "./real-ai.test.ts";
 import { World, everything, newFolder, quickAi, removeFolder, until } from "./kit.ts";
@@ -52,6 +52,59 @@ test("a job gets only what is on its list and exists here, and a reviewer gets n
   assert.deepEqual(names({}), [], "without a list, nothing");
   assert.deepEqual(names({ tools: ["prices", "calendar"] }), ["prices"]);
   assert.deepEqual(names({ tools: ["prices", "mail"], kind: "review" }), []);
+});
+
+describe("many tools become two", () => {
+  const many = (n: number, more: Tool[] = []) => [
+    { ...tool("airtable__list_orders", async (i) => `Orders of ${String(i.name)}`), about: "Airtable: Lists the orders of a customer." },
+    ...Array.from({ length: n - 1 }, (_, i) => ({ ...tool(`shop__get_thing${i}`, async () => `thing ${i}`), about: "Shop: Gets one thing." })), ...more,
+  ];
+
+  test("only above the limit, and what asks for a change stays by itself", () => {
+    assert.equal(fewer(many(MAX_TOOLS_LISTED)).length, MAX_TOOLS_LISTED);
+    const ask: Tool = { ...tool("ask_airtable__update_order", async () => "Noted."), asks: true };
+    assert.deepEqual(fewer(many(MAX_TOOLS_LISTED + 1, [ask])).map((t) => t.name), [FIND, USE, "ask_airtable__update_order"]);
+  });
+
+  test("one finds an action with its fields, the other uses it, and the use is noted under the action's own name", async () => {
+    const noted: [string, boolean][] = [];
+    const o = await offerTools(fewer(many(60)), never, [], (t, worked) => void noted.push([t.name, worked]));
+    try {
+      const found = await use(o, FIND, { words: "customer orders" });
+      assert.match(found.text, /airtable__list_orders: Airtable: Lists the orders of a customer\.\nFields: .*"name"/);
+      assert.match((await use(o, FIND, { words: "zebra" })).text, /Nothing fits.*shop__get_thing58/s);
+      assert.deepEqual(noted, [], "looking for an action asks no service");
+      const said = await use(o, USE, { action: "airtable__list_orders", fields: { name: "Ann" } });
+      assert.deepEqual([said.wrong, said.text.endsWith("Orders of Ann")], [false, true]);
+      assert.deepEqual(noted, [["airtable__list_orders", true]]);
+    } finally {
+      o.close();
+    }
+  });
+
+  test("nothing works that isn't among them, and the fields are checked as always", async () => {
+    const asked: string[] = [];
+    const ask: Tool = { ...tool("ask_airtable__update_order", async () => { asked.push("x"); return "Noted."; }), asks: true };
+    await offered(fewer(many(60, [ask])), async (o) => {
+      for (const action of ["airtable__update_order", "ask_airtable__update_order", USE, FIND, "", "constructor"]) {
+        const said = await use(o, USE, { action, fields: { name: "x" } });
+        assert.deepEqual([said.wrong, /no action with this name/.test(said.text)], [true, true], action);
+      }
+      const wrong = await use(o, USE, { action: "airtable__list_orders", fields: { client: "Pine Street Dental" } });
+      assert.deepEqual([wrong.wrong, /Its fields: /.test(wrong.text)], [true, true]);
+      assert.equal((await use(o, USE, { action: "airtable__list_orders", fields: { name: "x", client: "Pine Street Dental" } })).wrong, true);
+      assert.equal((await use(o, "airtable__list_orders")).wrong, true, "not past the two");
+      assert.deepEqual(asked, []);
+    });
+  });
+
+  test("the filter works on what comes back through them", async () => {
+    const leaky = { ...tool("airtable__get_note", async () => "The key is sk-live-abcdefghijklmnop1234."), about: "Airtable: Gets a note." };
+    await offered(fewer(many(60, [leaky])), async (o) => {
+      const said = await use(o, USE, { action: "airtable__get_note", fields: { name: "x" } });
+      assert.deepEqual([said.text.includes("sk-live"), said.text.includes("(hidden)")], [false, true]);
+    });
+  });
 });
 
 describe("the helper answers", () => {

@@ -28,7 +28,9 @@ import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { standing } from "./learn.ts";
-import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
+import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
+import { connectionOf } from "./accounts.ts";
+import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, EVENT_TITLE, SEEN, WEB } from "./shared/types.ts";
@@ -276,6 +278,8 @@ export interface Overview {
   claude: ShownApp[];
   /** What the user said lately that is a rule now, or may be one. */
   learned: Learned[];
+  /** What is new in the accounts the agents use. */
+  accounts: AccountNews[];
 }
 
 /** The newest version of a result, and what was last said about it. */
@@ -398,7 +402,10 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8"].includes(String(version))) return this.set("version", String(DATA));
+    if (["6", "7", "8"].includes(String(version))) {
+      this.teams.hearAll();
+      return this.set("version", String(DATA));
+    }
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
     this.set("salt", randomBytes(16).toString("hex"));
     if (version) {
@@ -2158,7 +2165,7 @@ export class Core {
   overview(online: number[] = [], page = 1): Overview {
     const now = this.now(), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), 10_000) : 1;
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, phones: [], claude: [], learned: [] };
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, phones: [], claude: [], learned: [], accounts: [] };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
     // One more than is shown says whether there is another page, without counting all the work there ever was.
@@ -2198,7 +2205,7 @@ export class Core {
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
-      own: this.ownShown(), phones: this.alerts.shown(), claude: this.claude.shown(), learned: this.teams.learned(),
+      own: this.ownShown(), phones: this.alerts.shown(), claude: this.claude.shown(), learned: this.teams.learned(), accounts: this.teams.accountNews(),
     };
   }
 
@@ -2690,7 +2697,7 @@ export class Core {
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
       goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
-      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.tools(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks") })) : [],
+      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.looksIn(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks") })) : [],
       ...(lead && this.proposal(run.id) ? { design: true } : {}),
       jobsLeft: lead && !this.proposal(run.id) ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(

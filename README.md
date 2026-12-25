@@ -100,7 +100,7 @@ With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) ope
 
 1. `npm run helper -- link` shows your clients in the home and in Connect.
 2. `npm run helper -- link "Harbor Bakery" "Harbor"` says that they are the same client. The team can never reach another one.
-3. In the home, open the team, press **What it can use** on an agent, choose **The client's tools** and tick what it needs.
+3. In the home, open the team, press **What it can use** on an agent, choose **The client's tools** and tick the accounts it needs, such as Airtable.
 
 When an agent asks for a change, it waits under **Needs you** at the top of the home's first page, with exactly what will be sent and why. One computer makes it once after you press **Approve**. If no clear answer comes back, nobody repeats it. A computer looks whether it is there, and settles it only when that is certain. Otherwise you see what was found, and say whether it happened.
 

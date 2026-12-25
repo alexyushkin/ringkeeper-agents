@@ -353,6 +353,8 @@ export interface ToolOffer {
   shared?: true;
   /** It can change something, so an agent can only ask the user for it. */
   changes?: true;
+  /** Its name sounds as if it only looks, but it doesn't say so clearly, so it counts as a change. */
+  unsure?: true;
   /** One of Google's own tools. What it finds is kept for 30 days at most. */
   google?: true;
 }
@@ -375,7 +377,9 @@ export interface ToolReport {
   links: ToolLink[];
 }
 
-export const MAX_TOOLS_SHOWN = 400;
+/** For one client. All of a computer's clients together have to fit into one message. */
+export const MAX_TOOLS_SHOWN = 800;
+export const MAX_TOOLS_TOLD = 2_500;
 
 export interface Limits {
   jobs: number;
