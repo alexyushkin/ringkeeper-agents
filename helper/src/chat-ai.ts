@@ -7,7 +7,7 @@ import { OLLAMA, OPENROUTER, OPENROUTER_URL, chat, look } from "../../home/src/s
 import type { ChatTool, Send, Service } from "../../home/src/shared/chat.ts";
 import { stepName } from "./ai.ts";
 import type { Ai } from "./ai.ts";
-import { question, shapeFor } from "./question.ts";
+import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { noteUse } from "./real-ai.ts";
 import type { Offer } from "./tools.ts";
 

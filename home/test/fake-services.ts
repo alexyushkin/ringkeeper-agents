@@ -109,6 +109,9 @@ export function answerFor(body: Json): Json {
       ? { do: "give_work", jobs: [{ member: /"name": "([^"]+)"/.exec(text)![1], title: "Find suppliers", instructions: "Made up", items: 3, after: [], reads: [] }], text: "" }
       : { do: "answer", jobs: [], text: "Here are the made-up results." };
   }
+  if (text.includes('Say about every result: "n" is its number')) {
+    return { verdicts: [...new Set([...text.split("Say about every result")[1].matchAll(/^\s*"n": (\d+)/gm)].map((m) => Number(m[1])))].map((k) => ({ n: k, ok: true, notes: "" })) };
+  }
   const n = /Do only result (\d+) now/.exec(text)?.[1];
   return { title: `Result ${n}`, text: "Made up", points: [{ text: "A guess", basis: "assumed", source: null }], sources: [], decisions: [], questions: [], notes: [] };
 }

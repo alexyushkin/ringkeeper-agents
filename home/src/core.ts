@@ -17,6 +17,7 @@ import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
+import type { Used } from "./shared/chat.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
@@ -38,6 +39,12 @@ export const HOLD = 5 * MINUTE;
 export const CODE_LASTS = 10 * MINUTE;
 /** A job that fails this many times in a row, with nothing saved in between, stops and asks for the user. */
 export const MAX_FAILURES = 3;
+/** How long every computer that could do a job has to be off before the home does it itself, with the user's money. */
+export const ALONE = MINUTE;
+/** How long the home works by itself in one day at most. All day would use up most of what Cloudflare gives an account
+ * for free, and the account may hold more than this home. */
+export const OWN_DAY = 6 * 60 * MINUTE;
+const OWN_NAME = "Your home";
 const WRONG_LIMIT = 10;
 const WRONG_WINDOW = 10 * MINUTE;
 /** How long a job that failed on one computer is kept for another one that has nothing to do. */
@@ -234,6 +241,8 @@ export interface Overview {
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
     /** Its clients in Ringkeeper Connect. */
     links: { client: string; as: string; tools: number; problem: string }[] }[];
+  /** The home's own work, if the user added a key for it. unknown: how many of the questions have no known price. */
+  own: { id: number; model: string; doing: string; problem: string; questions: number; dollars: number; unknown: number } | null;
   /** The phones and browsers that get alerts. */
   phones: ShownPhone[];
   /** What the user said lately that is a rule now, or may be one. */
@@ -315,6 +324,8 @@ export class Core {
   /** Runs with a job that may read from Google, and no key yet. */
   private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
+  /** Since when no computer that could do a waiting job is on. */
+  private alone: number | null = null;
 
   constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD, key: (run: number) => Uint8Array | undefined = () => undefined, toldAfter = WAITS_FOR_COMPUTER) {
     this.google = new Google(sql, now, key);
@@ -410,6 +421,7 @@ export class Core {
       return { next: now.next };
     }
     if (this.sql("SELECT 1 FROM runs LIMIT 1").length) throw new Problem("This home already has work in it, and restoring would replace it. Restore into a new home.");
+    if (this.own()) throw new Problem("Take the OpenRouter key away from this home first. After restoring, add it again.");
     if (this.sql("SELECT 1 FROM helpers WHERE status = 'paired' LIMIT 1").length) throw new Problem("Remove the computers from this home first. After restoring, add them again.");
     this.saved.empty();
     this.set("restoring", JSON.stringify({ id: head.id, next: 0, parts: v.parts, savedAt: head.savedAt }));
@@ -564,10 +576,7 @@ export class Core {
     return this.tx(() => {
       const row = this.sql("SELECT id FROM helpers WHERE status = 'pairing' AND code_hash = ? AND code_until > ?", codeHash, this.now())[0];
       if (!row) return null;
-      const wanted = oneLine(name, 60) || "Computer";
-      const taken = new Set(this.sql("SELECT name FROM helpers WHERE status = 'paired'").map((r) => String(r.name)));
-      let clean = wanted;
-      for (let i = 2; taken.has(clean); i++) clean = `${wanted} (${i})`;
+      const clean = this.freeName(oneLine(name, 60) || "Computer");
       this.sql(
         "UPDATE helpers SET name = ?, status = 'paired', code_hash = NULL, code_until = NULL, key_hash = ?, ais = ?, paired_at = ?, seen_at = ? WHERE id = ?",
         clean, keyHash, JSON.stringify(cleanAis(ais)), this.now(), this.now(), Number(row.id),
@@ -576,6 +585,14 @@ export class Core {
       this.signals.news = true;
       return { id: Number(row.id), name: clean };
     });
+  }
+
+  private freeName(wanted: string, own = false): string {
+    const taken = new Set(this.sql("SELECT name FROM helpers WHERE status = 'paired'").map((r) => String(r.name)));
+    let name = wanted;
+    // The home's own name isn't for a computer, so nobody mixes up the two.
+    for (let i = 2; taken.has(name) || (!own && name === OWN_NAME); i++) name = `${wanted} (${i})`;
+    return name;
   }
 
   /** The user added an AI on that computer, or took one away. */
@@ -595,21 +612,164 @@ export class Core {
   }
 
   removeHelper(id: number): boolean {
+    // The home itself stops through ownOff, which also gives up its key.
+    return id !== this.own()?.id && this.tx(() => this.removeNow(id, "was removed"));
+  }
+
+  private removeNow(id: number, what: string): boolean {
+    const h = this.sql("SELECT name FROM helpers WHERE id = ? AND status = 'paired'", id)[0];
+    if (!h) return false;
+    this.sql("UPDATE helpers SET status = 'removed', key_hash = NULL WHERE id = ?", id);
+    this.sql("DELETE FROM links WHERE helper_id = ?", id);
+    this.forgetDue();
+    this.event(0, `${h.name} ${what}.`, { helper: id });
+    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ?", id)) {
+      this.jobTo(t, "waiting", { note: `${h.name} ${what}. The job goes to the next computer.` });
+      this.event(Number(t.run_id), `${h.name} ${what}, so "${t.title}" goes to another computer.`, { task: Number(t.id), helper: id });
+    }
+    for (const a of this.openChanges("started")) if (num(a.helper_id) === id) this.maybeMade(a, `${h.name} was removed in the middle of it`);
+    this.signals = { look: true, news: true };
+    return true;
+  }
+
+  // ---------- The home's own work, with a key the user added for it ----------
+
+  /** To every rule about computers the home is one more of them, with nothing but OpenRouter. The key is locked, and what
+   * opens it isn't in this storage. `said`: what is wrong, in our own words. */
+  private own(): { id: number; model: string; sealed: string; said?: string } | null {
+    return JSON.parse(this.setting("own") ?? "null");
+  }
+
+  ownIs(): { id: number; model: string } | null {
+    const own = this.own();
+    return own && { id: own.id, model: own.model };
+  }
+
+  ownKey(): string | null {
+    return this.own()?.sealed ?? null;
+  }
+
+  /** A key the user added or changed. Gives back the locked one it replaces. */
+  ownOn(model: string, sealed: string): string | null {
     return this.tx(() => {
-      const h = this.sql("SELECT name FROM helpers WHERE id = ? AND status = 'paired'", id)[0];
-      if (!h) return false;
-      this.sql("UPDATE helpers SET status = 'removed', key_hash = NULL WHERE id = ?", id);
-      this.sql("DELETE FROM links WHERE helper_id = ?", id);
-      this.forgetDue();
-      this.event(0, `${h.name} was removed.`, { helper: id });
-      for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ?", id)) {
-        this.jobTo(t, "waiting", { note: `${h.name} was removed. The job goes to the next computer.` });
-        this.event(Number(t.run_id), `${h.name} was removed, so "${t.title}" goes to another computer.`, { task: Number(t.id), helper: id });
-      }
-      for (const a of this.openChanges("started")) if (num(a.helper_id) === id) this.maybeMade(a, `${h.name} was removed in the middle of it`);
-      this.signals = { look: true, news: true };
-      return true;
+      const was = this.own();
+      const id = was?.id ?? Number(this.sql("INSERT INTO helpers (name, status, ais, paired_at, seen_at) VALUES (?, 'paired', ?, ?, ?) RETURNING id", this.freeName(OWN_NAME, true), JSON.stringify([OPENROUTER]), this.now(), this.now())[0].id);
+      this.ownSet({ id, model, sealed });
+      this.event(0, was ? `Your home has another ${OPENROUTER} key now.` : `Your home can work by itself now, with ${OPENROUTER}.`, { helper: id });
+      return was?.sealed ?? null;
     });
+  }
+
+  ownModel(model: string): void {
+    this.tx(() => {
+      const own = this.own();
+      if (!own) throw new Problem("Your home has no key any more. Add it again.");
+      this.ownSet({ id: own.id, sealed: own.sealed, model });
+    });
+  }
+
+  private ownSet(own: { id: number; model: string; sealed: string }): void {
+    this.set("own", JSON.stringify(own));
+    this.sql("UPDATE helpers SET trouble = '{}', rests = '{}', resting_until = NULL WHERE id = ?", own.id);
+    this.signals = { look: true, news: true };
+  }
+
+  /** Gives back the locked key, whose lock has to go too. */
+  ownOff(): string | null {
+    return this.tx(() => {
+      const own = this.own();
+      if (!own) return null;
+      this.sql("DELETE FROM settings WHERE key = 'own'");
+      this.removeNow(own.id, "doesn't work by itself any more");
+      return own.sealed;
+    });
+  }
+
+  private ownRow(): Row | undefined {
+    const own = this.own();
+    return own ? this.sql("SELECT * FROM helpers WHERE id = ?", own.id)[0] : undefined;
+  }
+
+  /** Whether a computer that is on could do this job. Then the home leaves it alone, busy or not: the user pays for each of the home's questions. */
+  private othersOn(t: Row, online?: number[]): boolean {
+    const own = this.own()?.id;
+    return this.sql("SELECT * FROM helpers WHERE status = 'paired'").some((h) => Number(h.id) !== own && this.isOn(h, online) && this.can(h, t, online));
+  }
+
+  /** When the home should do something itself: now, a moment later, or null for nothing. */
+  ownDue(online: number[] = []): number | null {
+    const h = this.restoring() ? undefined : this.ownRow();
+    if (!h || !free(h, this.now()).length) return null;
+    const tomorrow = this.ownTired();
+    if (this.busy(h)) return tomorrow ?? this.now();
+    const jobs = this.sql("SELECT t.*, r.limits FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting' ORDER BY t.id").filter((t) => this.canStart(t) && this.can(h, t, online));
+    if (!jobs.length) return null;
+    if (jobs.every((t) => this.othersOn(t, online))) {
+      this.alone = null;
+      return null;
+    }
+    if (tomorrow) return tomorrow;
+    // A connection that is gone for a moment is no reason to spend money.
+    if (this.sql("SELECT 1 FROM helpers WHERE status = 'paired' AND id <> ? LIMIT 1", h.id).length) return (this.alone ??= this.now()) + ALONE;
+    return this.now();
+  }
+
+  ownNext(online: number[] = []): NextAnswer {
+    const own = this.own(), due = this.ownDue(online);
+    return own && due !== null && due <= this.now() ? this.next(own.id, false, [], online) : { status: "nothing" };
+  }
+
+  /** `detail`: what is wrong, from our own code, never from the service. */
+  ownGivesBack(sent: GiveBack, detail?: string): SaveAnswer {
+    return this.tx(() => {
+      const own = this.own();
+      if (!own) return { status: "moved", message: MOVED };
+      if (sent.why === "trouble") this.set("own", JSON.stringify({ id: own.id, model: own.model, sealed: own.sealed, ...(detail ? { said: detail } : {}) }));
+      return this.giveBack(own.id, sent);
+    });
+  }
+
+  private ownUse(): { day: string; ms: number; month: string; questions: number; dollars: number; unknown: number } {
+    const day = new Date(this.now()).toISOString().slice(0, 10), month = day.slice(0, 7);
+    const was = JSON.parse(this.setting("own_use") ?? "{}");
+    return { day, ms: was.day === day ? was.ms : 0, ...(was.month === month ? { month, questions: was.questions, dollars: was.dollars, unknown: was.unknown } : { month, questions: 0, dollars: 0, unknown: 0 }) };
+  }
+
+  /** What one question took. A price nobody told is counted as unknown, never as nothing. */
+  ownUsed(ms: number, used?: Used): void {
+    const u = this.ownUse();
+    this.set("own_use", JSON.stringify({ ...u, ms: u.ms + ms, ...(used ? { questions: u.questions + 1, dollars: u.dollars + (used.cost ?? 0), unknown: u.unknown + (used.cost === undefined ? 1 : 0) } : {}) }));
+    this.signals.news = true;
+  }
+
+  /** After a day's work: when the next day begins, by Cloudflare's clock. */
+  private ownTired(): number | null {
+    return this.ownUse().ms < OWN_DAY ? null : (Math.floor(this.now() / DAY) + 1) * DAY;
+  }
+
+  /** Why the home doesn't do this itself, for a job that no computer can do now. */
+  private ownWhy(t: Row, h: Row): string {
+    const [ai] = this.aisFor(t) ?? [];
+    if (this.toolsOf(t).length) return "Your home can't do it by itself, because it may need the web or a client's tools.";
+    if (this.linksToCheck(t)) return "Your home can't do it by itself, because it can't open the links that have to be checked.";
+    if (!this.reaches(Number(h.id), t)) return "";
+    if (ai && ai !== OPENROUTER) return `Your home can't do it by itself, because it only has ${OPENROUTER}.`;
+    const wrong = this.problemOf(h);
+    if (wrong) return `Your home can't do it either. ${wrong}`;
+    if (!free(h, this.now()).length) return `The ${OPENROUTER} key of your home is used up or has to wait. ${this.triedAgain([h], OPENROUTER)}`;
+    return this.ownTired() ? `Your home did its ${OWN_DAY / 60 / MINUTE} hours for today. It goes on tomorrow.` : "";
+  }
+
+  private ownShown(): Overview["own"] {
+    const own = this.own(), h = this.ownRow();
+    if (!own || !h) return null;
+    const { questions, dollars, unknown } = this.ownUse();
+    const job = this.sql("SELECT title FROM tasks WHERE status = 'working' AND helper_id = ?", own.id)[0];
+    const rests = !free(h, this.now()).length && usable(h).length;
+    return {
+      id: own.id, model: own.model, problem: this.problemOf(h), questions, dollars, unknown,
+      doing: job ? `Working on "${job.title}"` : rests ? `The key is used up or has to wait. ${this.triedAgain([h], OPENROUTER)}` : this.ownTired() ? `Your home did its ${OWN_DAY / 60 / MINUTE} hours for today. It goes on tomorrow.` : "",
+    };
   }
 
   /** The user fixed what was wrong on a computer: its AIs may be tried again. */
@@ -923,12 +1083,14 @@ export class Core {
         if (change) return { status: "change", id: Number(change.id), ...(look ? { look } : {}) };
       }
       if (can.full) return { status: "nothing" };
+      const own = helperId === this.own()?.id;
       const able = usable(h);
       const ais = free(h, now);
       if (able.length && !ais.length) return { status: "resting", until: Math.min(...able.map((a) => restsOf(h)[a])) };
       const mine = this.sql("SELECT t.*, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'working' AND t.helper_id = ? ORDER BY t.id", helperId);
       const aiFor = (t: Row): string | undefined => {
         if (!this.reaches(helperId, t)) return undefined;
+        if (own && t.status === "waiting" && this.othersOn(t, online)) return undefined;
         const need = this.aisFor(t, online);
         if (need) return need.find((a) => ais.includes(a));
         // The first kind that has room, and of that whichever has the least to do here.
@@ -1313,6 +1475,10 @@ export class Core {
     return [...this.newest(t).values()].filter((p) => p.state === "new").filter((p, i) => (size += String(p.item).length) <= CHECK_AT_ONCE || i === 0);
   }
 
+  private linksToCheck(t: Row): boolean {
+    return t.kind === "review" && this.toCheck(this.task(t.checks)!).some((p) => this.doneItem(t, p).sources.some((s) => s.url));
+  }
+
   private reviewed(t: Row, helperId: number, ai: string, sent: unknown): SaveAnswer {
     const job = this.task(t.checks)!;
     const items = this.toCheck(job);
@@ -1588,7 +1754,7 @@ export class Core {
         // The computer's problem, not the job's: no failure is counted, and this AI gets nothing here until it is fixed.
         // One that was taken away since isn't the computer's problem any more.
         if ((JSON.parse(String(h.ais)) as string[]).includes(ai)) this.sql("UPDATE helpers SET trouble = ? WHERE id = ?", JSON.stringify({ ...troubles(h), [ai]: sent.what }), helperId);
-        const text = troubleText(sent.what, ai, String(h.name));
+        const text = this.troubleOf(h, ai, sent.what);
         this.jobTo(held, "waiting", { note: `${text}. Any other computer can carry on.`, givenBack: true });
         this.event(Number(t.run_id), `${text}. "${t.title}" can go to another computer.`, { task: Number(t.id), helper: helperId, ai });
       } else if (sent.why === "tools" && (this.teams.linksFrom(helperId, sent.report), !this.reaches(helperId, t))) {
@@ -1731,7 +1897,8 @@ export class Core {
     const failed = list(t.failed_on);
     if (!failed.includes(helperId)) return false;
     return this.sql("SELECT * FROM helpers WHERE status = 'paired'").some((h) => {
-      if (failed.includes(Number(h.id)) || !this.can(h, t, online)) return false;
+      // The home only takes what no computer could do.
+      if (failed.includes(Number(h.id)) || Number(h.id) === this.own()?.id || !this.can(h, t, online)) return false;
       if (this.sql("SELECT 1 FROM tasks WHERE status = 'working' AND helper_id = ? LIMIT 1", h.id).length) return true;
       return Number(t.others_until) > this.now() && this.now() - Number(h.seen_at) < AROUND;
     });
@@ -1770,6 +1937,8 @@ export class Core {
   /** Whether the user lets this computer have the job, and it has everything the job may use, for the job's own client. */
   private reaches(helper: number, t: Row): boolean {
     if (!allowed(this.tiesOf(t), helper)) return false;
+    // The home has no tools at all. Whoever checks a result with links should be able to open them.
+    if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t);
     // Every computer reaches the web by itself.
     const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind).filter((n) => n !== WEB));
     if (!look.length && !ask.length) return true;
@@ -1783,7 +1952,7 @@ export class Core {
 
   /** Whether a computer is on, as far as the home can tell: at work, or here a short while ago and still connected. */
   private isOn(h: Row, online?: number[]): boolean {
-    return this.busy(h) || (this.now() - Number(h.seen_at) < AROUND && (!online || online.includes(Number(h.id))));
+    return this.busy(h) || Number(h.id) === this.own()?.id || (this.now() - Number(h.seen_at) < AROUND && (!online || online.includes(Number(h.id))));
   }
 
   private busy(h: Row): boolean {
@@ -1802,8 +1971,8 @@ export class Core {
   overview(online: number[] = []): Overview {
     const now = this.now();
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], helpers: [], phones: [], learned: [] };
-    const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id");
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], helpers: [], own: null, phones: [], learned: [] };
+    const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
     return {
       now, restoring: null, needs, ais: this.teams.ais(),
@@ -1839,7 +2008,7 @@ export class Core {
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
-      phones: this.alerts.shown(), learned: this.teams.learned(),
+      own: this.ownShown(), phones: this.alerts.shown(), learned: this.teams.learned(),
     };
   }
 
@@ -1955,9 +2124,15 @@ export class Core {
     });
   }
 
+  private troubleOf(h: Row, ai: string, what: Trouble): string {
+    const own = this.own();
+    if (Number(h.id) !== own?.id) return troubleText(what, ai, String(h.name));
+    return `${own.said ? own.said.replace(/\.$/, "") : `${OPENROUTER} doesn't accept the key of your home`}. Fix that, or give your home another key`;
+  }
+
   /** What to fix on a computer, in words. */
   private problemOf(h: Row, ai = "any"): string {
-    const said = Object.entries(troubles(h)).filter(([a]) => ai === "any" || a === ai).map(([a, what]) => troubleText(what, a, String(h.name)));
+    const said = Object.entries(troubles(h)).filter(([a]) => ai === "any" || a === ai).map(([a, what]) => this.troubleOf(h, a, what));
     return said.length ? `${said.join(". ")}, then press Try again.` : "";
   }
 
@@ -1969,12 +2144,20 @@ export class Core {
 
   /** The same, and why, if that is a computer which is off or needs attention. */
   private waits(t: Row, online: number[]): string | [string, Cause] {
+    const h = t.status === "waiting" && !this.waitsFor(t).length && !this.fullUp(t, limitsOf(t).atOnce) && !this.othersOn(t, online) ? this.ownRow() : undefined;
+    if (h && this.can(h, t, online) && !this.ownTired()) return this.busy(h) ? "Waiting for your home, which does other work now." : "Your home does this by itself in a moment, because no computer that could is on.";
+    const w = this.waitsForComputer(t, online), why = h && this.ownWhy(t, h);
+    return !why ? w : typeof w === "string" ? `${w} ${why}` : [`${w[0]} ${why}`, w[1]];
+  }
+
+  private waitsForComputer(t: Row, online: number[]): string | [string, Cause] {
     if (t.status === "changing") return this.waitingForChange(t, online);
     const first = this.waitsFor(t).map((w) => `"${w.title}"`);
     if (first.length) return `Starts when ${and(first)} ${first.length > 1 ? "are" : "is"} finished.`;
     const { atOnce } = limitsOf(t);
     if (this.fullUp(t, atOnce)) return `Starts when another job is finished. This team does ${atOnce === 1 ? "one job" : `${atOnce} jobs`} at a time.`;
-    const all = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
+    const own = this.own()?.id;
+    const all = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC").filter((h) => Number(h.id) !== own);
     if (!all.length) return ["No computer is added yet. Add one to start.", { key: "none", what: "a computer, and none is added" }];
     // One that can't look up what the job needs is no help, whatever AI it has.
     const helpers = all.filter((h) => this.reaches(Number(h.id), t));

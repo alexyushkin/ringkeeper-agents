@@ -7,7 +7,7 @@ import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
-import { question, shapeFor } from "./question.ts";
+import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";

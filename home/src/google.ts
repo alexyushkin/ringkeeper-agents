@@ -171,8 +171,8 @@ export const markOf = (salt: string, ...parts: Value[]) => createHash("sha256").
 /** Where the keys are, outside the home's own storage. On Cloudflare: Workers KV, which has no history to restore. */
 export interface KeyStore {
   get(name: string): Promise<string | null>;
-  /** It destroys the key by itself after this many seconds, even if the home never runs again. */
-  put(name: string, value: string, how: { expirationTtl: number }): Promise<void>;
+  /** With `how` it destroys the key by itself after this many seconds, even if the home never runs again. */
+  put(name: string, value: string, how?: { expirationTtl: number }): Promise<void>;
   delete(name: string): Promise<void>;
 }
 

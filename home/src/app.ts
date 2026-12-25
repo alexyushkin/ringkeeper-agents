@@ -3,6 +3,7 @@ import type { Core } from "./core.ts";
 import { knownService, newAlertKey } from "./push.ts";
 import { ALERTS_JS, APP_CSS, APP_JS, homePage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
+import type { OwnAsk } from "./own.ts";
 import { Problem } from "./shared/check.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
@@ -15,6 +16,8 @@ export type CallName =
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
   call<K extends CallName>(name: K, ...args: Parameters<Core[K]>): Promise<{ value: ReturnType<Core[K]> } | { problem: string }>;
+  /** The key for the home's own work. */
+  own(ask: OwnAsk): Promise<{ value: unknown } | { problem: string }>;
   /** Opens the live connection: "page", or "helper:<id>". */
   live(request: Request, who: string): Promise<Response>;
 }
@@ -152,6 +155,11 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const address = String(b.endpoint ?? "");
     if (!knownService(address, settings.alertsTo)) return problem("The home can't send alerts to this browser. Use Chrome, Edge, Firefox or Safari.");
     return json(await call("addPhone", { address, key: keys.p256dh, auth: keys.auth, name: b.name, before: b.before }, new URL(request.url).origin));
+  }
+  if (at === "POST /api/own" || at === "POST /api/own/off") {
+    const b = at.endsWith("off") ? null : await body(request);
+    const r = await home.own(b ? { do: "on", key: String(b.key ?? ""), model: String(b.model ?? "") } : { do: "off" });
+    return "problem" in r ? problem(r.problem) : json({ saved: true });
   }
   const alerts = /^\/api\/alerts\/(\d{1,12})\/(off|test)$/.exec(pathname);
   if (alerts && request.method === "POST") return json(await call(alerts[2] === "off" ? "removePhone" : "testAlert", Number(alerts[1])));

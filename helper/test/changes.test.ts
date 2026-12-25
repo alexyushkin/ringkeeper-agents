@@ -8,7 +8,7 @@ import { Maker, askingFor } from "../src/changes.ts";
 import { NoAnswer } from "../src/client.ts";
 import { Connect, NoTools } from "../src/connect.ts";
 import type { Link } from "../src/connect.ts";
-import { question } from "../src/question.ts";
+import { question } from "../../home/src/shared/question.ts";
 import { Store } from "../src/store.ts";
 import { ToolSays } from "../src/tools.ts";
 import type { Tool } from "../src/tools.ts";

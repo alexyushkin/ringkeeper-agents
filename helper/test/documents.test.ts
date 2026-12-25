@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import type { Ai, Brief } from "../src/ai.ts";
 import { codexArgs } from "../src/codex.ts";
-import { answerShape, question } from "../src/question.ts";
+import { answerShape, question } from "../../home/src/shared/question.ts";
 import { World, everything, quickAi, until } from "./kit.ts";
 
 let w: World;

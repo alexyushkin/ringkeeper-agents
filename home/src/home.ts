@@ -5,6 +5,8 @@ import type { CallName } from "./app.ts";
 import { Core, HOLD } from "./core.ts";
 import type { Row } from "./core.ts";
 import { KeyRing } from "./google.ts";
+import { OwnWork } from "./own.ts";
+import type { OwnAsk } from "./own.ts";
 import { sendAlerts } from "./push.ts";
 import { Problem } from "./shared/check.ts";
 
@@ -21,11 +23,14 @@ export interface Env {
   TEST_TOLD_SECONDS?: string;
   /** For tests only: a made-up place that takes alerts. */
   TEST_ALERTS_TO?: string;
+  /** For tests only: a made-up OpenRouter on the same computer. */
+  TEST_OPENROUTER?: string;
 }
 
 export class HomeObject extends DurableObject<Env> {
   private readonly core: Core;
   private readonly keys: KeyRing;
+  private readonly own: OwnWork;
   private wake: number | null | undefined;
   private readonly measured = { calls: 0, rowsRead: 0, rowsWritten: 0, timers: 0 };
 
@@ -41,6 +46,7 @@ export class HomeObject extends DurableObject<Env> {
     const hold = Number(env.TEST_HOLD_SECONDS) > 0 ? Number(env.TEST_HOLD_SECONDS) * 1000 : HOLD;
     this.keys = new KeyRing(env.KEYS);
     this.core = new Core(sql, Date.now, (fn) => ctx.storage.transactionSync(fn), hold, this.keys.get, Number(env.TEST_TOLD_SECONDS) > 0 ? Number(env.TEST_TOLD_SECONDS) * 1000 : undefined);
+    this.own = new OwnWork({ core: this.core, ring: this.keys, store: env.KEYS, online: () => this.online(), now: Date.now, url: env.TEST_OPENROUTER });
     // Answered by Cloudflare without waking this object, so quiet connections cost no running time.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -52,6 +58,18 @@ export class HomeObject extends DurableObject<Env> {
       const value = await this.keys.call(this.core, name, () => (this.core[name] as (...a: unknown[]) => unknown).apply(this.core, all));
       if (name === "removeHelper") for (const ws of this.ctx.getWebSockets(`helper:${args[0]}`)) ws.close(4001, "removed");
       return { value };
+    } catch (e) {
+      if (e instanceof Problem) return { problem: e.message };
+      throw e;
+    } finally {
+      await this.after();
+    }
+  }
+
+  /** The user adds, changes or takes away the key for the home's own work. */
+  async ownWork(ask: OwnAsk): Promise<{ value: unknown } | { problem: string }> {
+    try {
+      return { value: await this.own.set(ask) };
     } catch (e) {
       if (e instanceof Problem) return { problem: e.message };
       throw e;
@@ -93,6 +111,9 @@ export class HomeObject extends DurableObject<Env> {
     this.measured.timers++;
     this.wake = null;
     await this.keys.call(this.core, "tick", () => this.core.tick());
+    // Every step gets a timer of its own, because Cloudflare limits how much one of them may ask for.
+    // The timer doesn't wait for it, so whatever else is due isn't late. A step takes less than the 15 minutes it may.
+    if (((await this.own.due()) ?? Infinity) <= Date.now()) this.ctx.waitUntil(this.own.step().then(() => this.after(true)));
     await this.after(true);
   }
 
@@ -115,15 +136,18 @@ export class HomeObject extends DurableObject<Env> {
   private async after(changed = false): Promise<void> {
     const { look, news } = this.core.takeSignals();
     if (look) this.ring("helper");
+    if (look) this.ctx.waitUntil(this.own.glance());
     if (news) this.ring("page");
     await this.alerts(news || changed);
-    const due = this.core.nextWake();
-    if (due === null) return;
+    const all = [this.core.nextWake(), await this.own.due()].filter((at) => at !== null);
+    if (!all.length) return;
+    // What is overdue still gets a moment, so it is compared with that. Else every look at the page would push it back.
+    const due = Math.max(Math.min(...all), Date.now() + 1000);
     // Only moved earlier, never later: a timer that goes off too soon finds nothing to do and is set again.
     // Setting it costs a written row, and a working helper pushes the time back with every save.
     if (this.wake === undefined) this.wake = await this.ctx.storage.getAlarm();
     if (this.wake === null || due < this.wake) {
-      this.wake = Math.max(due, Date.now() + 1000);
+      this.wake = due;
       await this.ctx.storage.setAlarm(this.wake);
     }
   }

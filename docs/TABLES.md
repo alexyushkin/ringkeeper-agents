@@ -6,7 +6,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 
 | Table | Holds | Belongs to |
 |---|---|---|
-| settings | Version, sign-in protection | the home |
+| settings | Version, sign-in protection, the locked key for the home's own work and what that took | the home |
 | helpers | Each computer, its hashed key or pairing code, its AIs, what is wrong with them and which are out of capacity until when | the home |
 | clients | A client or project. The user's own work is one too | the home |
 | teams | Name and limits. A client can have several teams | one client |
@@ -53,7 +53,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 
-Saving a home to a file adds no table. How far restoring is, is one line in settings.
+Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
 That is 27, thirteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 

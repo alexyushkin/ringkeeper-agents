@@ -9,7 +9,7 @@ import type { Job } from "../../home/src/shared/types.ts";
 import type { Ai, Brief } from "../src/ai.ts";
 import { claudeArgs } from "../src/claude.ts";
 import { readHtml } from "../src/html.ts";
-import { question } from "../src/question.ts";
+import { question } from "../../home/src/shared/question.ts";
 import { MAX_TOOL_TEXT, ToolSays, offerTools } from "../src/tools.ts";
 import { INTERNET, OPEN, Web, isPublic, openPage } from "../src/web.ts";
 import type { Reach } from "../src/web.ts";
