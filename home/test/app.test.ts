@@ -282,6 +282,11 @@ describe("the page", () => {
     assert.deepEqual(said.split("\n").filter((l) => /error TS(2304|2552|2588|2451|2300|2448):/.test(l)), []);
   });
 
+  test("every link to a new name says whether it is the team's or the client's", () => {
+    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename the team "']) assert.ok(page.APP_JS.includes(t), t);
+    assert.ok(!page.APP_JS.includes('"Rename"'));
+  });
+
   test("uses plain words", () => {
     const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "").replace("Workers & Pages", "")
       // Names inside the part that reads PDFs. Nobody sees them.

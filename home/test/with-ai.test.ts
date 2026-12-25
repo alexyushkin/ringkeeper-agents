@@ -18,7 +18,7 @@ test("the guide is where the text says, and holds exactly the same text", () => 
 
 test("what the guide says to press is there, in the home or the app", () => {
   const all = page.APP_JS + page.noPasswordPage() + ["page.ts", "words.ts"].map((f) => read(`app/src/${f}`)).join("");
-  for (const b of ["Add a computer", "Add this computer", "Ask a team", "Ask the team", "New team", "Updates", "Alerts", "When no computer is on", "Add a key", "Choose clients", "Set a password first", "Set up with your AI app", "Approve", "Decline", "Practice AI", "A model on this computer", "Ready", "Online", "Code"]) {
+  for (const b of ["Add a computer", "Add this computer", "Ask a team", "Ask the team", "Clients and their teams", "Add a team", "New client or project", "Updates", "Alerts", "When no computer is on", "Add a key", "Choose clients", "Set a password first", "Set up with your AI app", "Approve", "Decline", "Practice AI", "A model on this computer", "Ready", "Online", "Code"]) {
     assert.ok(guide.includes(b), `the guide has ${b}`);
     assert.ok(all.includes(`"${b}`) || all.includes(`>${b}`), `${b} is on the screen`);
   }

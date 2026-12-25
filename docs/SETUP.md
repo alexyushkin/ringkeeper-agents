@@ -41,7 +41,7 @@ The app stays in the tray, or in the menu bar on a Mac, and starts when you sign
 
 ## 3. Your first team
 
-Your home has a team to start with. Write what it should do and press **Ask the team**. Under **New team** you can describe another one, choose a ready one, or start empty. Each team works for one client.
+Your home has a team to start with. Write what it should do and press **Ask the team**. A client or project can have several teams that work apart from each other. Under **Clients and their teams** press **Add a team**, or **New client or project**. There you can describe another one, choose a ready one, or start empty. Each team works for one client.
 
 ## 4. If you like
 
