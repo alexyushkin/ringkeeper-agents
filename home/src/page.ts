@@ -234,10 +234,21 @@ function needsBox(o) {
     groups.length ? el("ul", {}, groups.map((g) => el("li", {}, g.length > 1 ? el("p", { class: "soft" }, g.length + " similar changes. Each one is decided by itself.") : null, g.map(one)))) : el("p", {}, "Nothing right now."));
 }
 
+/** Copies a text that is shown. Where the browser doesn't allow that, the shown text is marked, so it can be copied by hand. */
+function copyButton(label, text, shown, kind) {
+  const b = el("button", { class: kind, "aria-live": "polite", onclick: async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+    catch { getSelection().selectAllChildren(shown); b.textContent = "Marked. Copy it yourself"; }
+    setTimeout(() => { b.textContent = label; }, 3000);
+  } }, label);
+  return b;
+}
+
 function computers(o) {
+  const address = el("pre", {}, location.origin), typed = el("p", { class: "code" }, pairing && pairing.code);
   const code = pairing && pairing.until > o.now ? el("div", {},
-    el("p", {}, "On the computer that should work for your teams, open the Ringkeeper Agents app and type these two:"),
-    el("p", { class: "soft" }, "Your home's address"), el("pre", {}, location.origin), el("p", { class: "soft" }, "Code"), el("p", { class: "code" }, pairing.code),
+    el("p", {}, "On the computer that should work for your teams, open the Ringkeeper Agents app and put in these two:"),
+    el("p", { class: "soft" }, "Your home's address"), address, copyButton("Copy the address", location.origin, address), el("p", { class: "soft" }, "Code"), typed, copyButton("Copy the code", pairing.code, typed),
     el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + "."),
     el("p", {}, el("a", { href: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest", target: "_blank", rel: "noreferrer" }, "Get the app"), " for Windows or Mac."),
     el("details", {}, el("summary", {}, "On a server, without the app"), el("pre", {}, "npm run helper -- pair " + location.origin + " " + pairing.code))) : null;
@@ -260,14 +271,10 @@ const AI_TEXT = ${JSON.stringify(textForAi("@"))};
 function withAiPage(o) {
   main.className = "form";
   const text = AI_TEXT.replace("@", "Help me go on with setting up Ringkeeper Agents. My home is ready, version " + o.updates.version + ". " + (o.helpers.length ? plural(o.helpers.length, "computer") + " added, " + o.helpers.filter((h) => h.online).length + " online now." : "No computer is added yet, so that is next."));
-  const shown = el("pre", { id: "for-ai" }, text), told = el("p", { role: "status" });
-  const copy = el("button", { class: "main", onclick: async () => {
-    try { await navigator.clipboard.writeText(text); told.textContent = "Copied. Paste it into your AI app."; }
-    catch { getSelection().selectAllChildren(shown); told.textContent = "This browser doesn't copy by itself. The text is marked: copy it yourself."; }
-  } }, "Copy the text");
+  const shown = el("pre", { id: "for-ai" }, text);
   main.replaceChildren(el("section", {}, el("h1", {}, "Set up with your AI app"),
     el("p", {}, "Claude, ChatGPT, Grok or another AI app can lead you through the setup: adding a computer, alerts, updates and the rest. Copy this text and paste it there."),
-    shown, el("div", { class: "buttons" }, copy, button("#/", "Back")), told,
+    shown, el("div", { class: "buttons" }, copyButton("Copy the text", text, shown, "main"), button("#/", "Back")),
     el("p", {}, el("strong", {}, "Never give it a password, a key, a code or a private link."), " It tells you where to copy each one and where to paste it."),
     el("p", { class: "soft" }, "If it can use your browser, it can also press buttons in your home. Whether a change is approved stays your decision."),
     el("p", {}, el("a", { href: "${AI_GUIDE}", target: "_blank", rel: "noreferrer" }, "Read the guide it gets"))));

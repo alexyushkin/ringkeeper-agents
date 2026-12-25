@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // One address is enough. Otherwise every version gets another public one.
+  "preview_urls": false,
   // Files anyone may load, without a sign-in: the logo and icons, and the open source part that reads PDFs in the browser.
   "assets": { "directory": "./public" },
   // The home's own storage: SQLite, on the free plan.
