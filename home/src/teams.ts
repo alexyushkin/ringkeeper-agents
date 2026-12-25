@@ -2,6 +2,8 @@
 // Skills are stored under their agent and rules under their team, so there is no way to read one without naming its
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
 import type { Row, Sql, Value } from "./core.ts";
+import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
+import type { ShownSchedule } from "./schedules.ts";
 import { DOCUMENT_TABLES, Documents } from "./documents.ts";
 import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
@@ -52,6 +54,7 @@ export const TEAM_TABLES = [
   `CREATE TABLE IF NOT EXISTS ties (what TEXT NOT NULL, id INTEGER NOT NULL, connection TEXT NOT NULL, helpers TEXT NOT NULL,
     PRIMARY KEY (what, id, connection)) WITHOUT ROWID`,
   ...DOCUMENT_TABLES,
+  ...SCHEDULE_TABLES,
 ];
 
 /** One rule about where something may run. who: whose it is, in words. */
@@ -95,6 +98,7 @@ export interface TeamPage extends TeamDocuments {
   /** code: the home checks it itself. */
   rules: { id: number; text: string; madeAt: number; code: boolean }[];
   writing: Writing;
+  schedules: ShownSchedule[];
 }
 
 export interface AgentPage {
@@ -125,11 +129,13 @@ export class Teams {
   private readonly sql: Sql;
   private readonly now: () => number;
   readonly documents: Documents;
+  readonly schedules: Schedules;
 
   constructor(sql: Sql, now: () => number) {
     this.sql = sql;
     this.now = now;
     this.documents = new Documents(sql, now);
+    this.schedules = new Schedules(sql, now);
   }
 
   /** The first team, so a new home can be used at once. */
@@ -339,7 +345,7 @@ export class Teams {
       computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
       rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
-      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id),
+      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id),
     };
   }
 
@@ -382,6 +388,9 @@ export class Teams {
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
       case "save-writing": return this.saveWriting(sent);
+      case "save-schedule": return this.schedules.save(Number(this.team(sent.team).id), sent);
+      case "pause-schedule": return this.schedules.pause(Number(this.team(sent.team).id), sent.id, sent.paused);
+      case "remove-schedule": return this.schedules.remove(Number(this.team(sent.team).id), sent.id);
       case "save-document": return this.documents.save(this.team(sent.team), sent);
       case "remove-document": return this.documents.remove(this.team(sent.team), sent.id);
       case "share": return this.documents.share(this.team(sent.team), sent.id, this.team(sent.to));
@@ -449,6 +458,7 @@ export class Teams {
     if (this.sql("SELECT 1 FROM runs WHERE team_id = ? AND status = 'working' LIMIT 1", id).length) throw new Problem("This team is still working. Stop its work first.");
     this.sql("UPDATE teams SET removed = 1 WHERE id = ?", id);
     this.documents.teamRemoved(id);
+    this.schedules.teamRemoved(id);
     return { id };
   }
 

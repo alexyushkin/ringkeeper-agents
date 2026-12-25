@@ -41,6 +41,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
+| schedules | When a team starts by itself and with which request, when that is due next, and the last work it started | one team |
 | google | That a run may have read from Google, since when, what its key is called, and whether its texts were deleted. The key itself is in Workers KV, not in any table | one run |
 
 ## Added later
@@ -48,9 +49,8 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
-| schedules | When a team runs by itself | one team | M4 |
 
-That is 24, ten more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 25, eleven more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.

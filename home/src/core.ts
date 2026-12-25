@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
+import { MAX_REQUEST } from "./schedules.ts";
 import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
@@ -28,7 +29,6 @@ export const HOLD = 5 * MINUTE;
 export const CODE_LASTS = 10 * MINUTE;
 /** A job that fails this many times in a row, with nothing saved in between, stops and asks for the user. */
 export const MAX_FAILURES = 3;
-const MAX_REQUEST = 10_000;
 const WRONG_LIMIT = 10;
 const WRONG_WINDOW = 10 * MINUTE;
 /** How long a job that failed on one computer is kept for another one that has nothing to do. */
@@ -194,7 +194,7 @@ export interface Overview {
   ais: string[];
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
-  runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
+  runs: { id: number; team: string; request: string; scheduled: boolean; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
@@ -500,16 +500,19 @@ export class Core {
       if (before) return { id: Number(before.id) };
       const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
-      const limits = limitsOf(team);
-      const now = this.now();
-      const id = Number(
-        this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
-          teamId, once, goal, JSON.stringify(limits), now, now)[0].id,
-      );
-      this.event(id, "You asked the team.");
-      this.addLeadJob(id, teamId, "Plan the work");
-      return { id };
+      return { id: this.startRun(team, goal, once, "You asked the team.") };
     });
+  }
+
+  private startRun(team: Row, request: string, once: string, how: string): number {
+    const now = this.now();
+    const id = Number(
+      this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
+        team.id, once, request, JSON.stringify(limitsOf(team)), now, now)[0].id,
+    );
+    this.event(id, how);
+    this.addLeadJob(id, Number(team.id), "Plan the work");
+    return id;
   }
 
   stop(runId: number): boolean {
@@ -1305,7 +1308,7 @@ export class Core {
       this.now(), this.now(),
     )[0];
     // Cloudflare's SQLite puts at most 5 SELECTs together.
-    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake()].filter((at) => at !== null);
+    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake()].filter((at) => at !== null);
     return all.length ? Math.min(...all) : null;
   }
 
@@ -1340,6 +1343,10 @@ export class Core {
       this.rest(h, restsOf(h));
       this.signals.look = true;
     }
+    // Last, so work that has just ended doesn't hold up the next.
+    const started = this.teams.schedules.startDue((team, request, once, missed) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once,
+      `Started by its schedule.${missed ? " This one also makes up for the times that were missed before." : ""}`));
+    if (started) this.signals.news = true;
   }
 
   /** Keeps which AIs of a computer rest, without those whose rest is over, and when to look again. */
@@ -1465,7 +1472,7 @@ export class Core {
         const count = (...of: ItemState[]) => states.filter((x) => of.includes(x.state as ItemState)).reduce((n, x) => n + Number(x.n), 0);
         const waiting = jobs.find((j) => j.status === "waiting" || j.status === "changing");
         return {
-          id: Number(r.id), team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
+          id: Number(r.id), team: String(r.team), request: String(r.request), scheduled: /^schedule:/.test(String(r.once)), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
           itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"),
           asksYou: r.status === "working" && jobs.some((j) => j.kind === "lead" && j.status === "asking"),
           needsYou: r.status === "working" ? jobs.filter((j) => j.status === "asking").reduce((n, j) => n + [...this.newest(j).values()].filter((p) => p.state === "user").length, 0) : 0,

@@ -60,6 +60,24 @@ With these choices:
 - **Connect isn't changed for M3**, unlike the plan from step 0. So deletes for a client with Connect's default setting are also asked on that computer's screen, and Google's sends and shares stay off.
 - **The logo and icons come from `brand/`** and are never redrawn or recolored. `home/public` has exact copies of what a browser needs, and a test compares them. Up to 48 px it is the icon without the ring, above that the one with it. `app.ico` and `app.icns` wait for the installer in M5.
 
+**M4, approved the same day**, with made-up AIs only. Six parts, each its own pull request:
+
+1. Schedules: daily, Monday to Friday, weekly, monthly or every few hours, in the user's time zone, with a pause switch.
+2. Alerts on the phone, sent by the home itself, with no extra account. One alert for each problem, also for work that has waited 15 minutes for a computer.
+3. Learning from the user: a standing rule the user states is saved at once, with "Learned: ..." and Undo.
+4. Lessons from agents: suggestions only, until the user accepts them.
+5. Teams as files, and from a description. Three starter teams. A team that comes from a file has its schedules paused.
+6. All of M4 in one test.
+
+With these choices:
+
+- **Missed times are made up for by one start**, not one for each. If the work before isn't finished, that time is skipped, and the page says so.
+- **Scheduled work gets no approval in advance.** Every change still asks.
+- **An alert names the team and what it needs, nothing more**, because it shows on a locked phone. Approving happens on the page, never in the alert.
+- **Clear words such as "always" or "from now on" make a comment a rule.** If it isn't clear, the home asks, with one tap to answer. No AI decides it.
+- **Work that read from Google suggests no lessons.** They would outlast the 30 days.
+- **Alerts can't be tried on a real phone** until the home is in the owner's Cloudflare account, which needs the owner's OK.
+
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
@@ -210,6 +228,17 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - **Notes for the team aren't kept from such a work.** They would go into later work, where nobody could tell any more what came from Google, and when.
 - **Of a change, the tool, the times and what became of it stay**, and a fingerprint of the details. The details can't be read from it. It only shows that another change is exactly the same, so nothing is made twice.
 - **The computer keeps its copies no longer than the home.** A helper that was off for a month deletes them when it starts, also without reaching the home. They go too when the client is unlinked or the computer is removed. The helper's window doesn't show the titles of such jobs.
+
+## Chosen while building M4
+
+**Schedules**
+
+- **A schedule holds what the user picked, not a line of code for a clock.** The choices and the way a clock time becomes a moment come from Ringkeeper. 4,000 made-up cases in 9 time zones gave the same moments as Ringkeeper's own code.
+- **A time that is skipped when the clocks go forward** comes as much later as they jump. One that comes twice in autumn runs once.
+- **Only its own work holds a schedule up.** Something the user asked the same team for doesn't, and neither does another schedule. Work that waits for the user counts as not finished.
+- **A pause makes up for nothing.** After it is turned on again, the next time counts. Changing a paused schedule leaves it paused.
+- **At most 10 schedules for a team, and at most one start an hour for each.** The limits of the team count for every start.
+- **Removing a team removes its schedules.** Removing a schedule leaves the work it started alone.
 
 ## Open
 
