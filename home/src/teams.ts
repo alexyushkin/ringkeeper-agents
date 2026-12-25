@@ -6,7 +6,9 @@ import { DOCUMENT_TABLES, Documents } from "./documents.ts";
 import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
-import type { Limits } from "./shared/types.ts";
+import { linkText } from "./shared/trouble.ts";
+import { MAX_TOOLS_SHOWN } from "./shared/types.ts";
+import type { Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
 import type { Writing } from "./shared/writing.ts";
 
 export const DEFAULT_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingDays: 7, sendBacks: 2 };
@@ -26,6 +28,8 @@ const MAX_SKILLS = 10;
 const MAX_SKILL_TEXT = 40_000;
 const MAX_RULES = 30;
 const MAX_RULE = 500;
+/** What each tool does goes along with every question to the AI, so an agent gets a few, not all. */
+const MAX_AGENT_TOOLS = 20;
 
 export const TEAM_TABLES = [
   // Each change is a new version. A removed skill has no current version, and jobs that used it keep theirs.
@@ -35,6 +39,12 @@ export const TEAM_TABLES = [
   // status: used, replaced or removed. agent_id is empty for a rule of the whole team. Lessons (M4) use the same table.
   `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
     source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+  // What each computer can reach for each client in Ringkeeper Connect, as that computer last said. The choice of the client
+  // in Connect is made and kept there: the home can't change it.
+  `CREATE TABLE IF NOT EXISTS links (helper_id INTEGER NOT NULL, client_id INTEGER NOT NULL, link TEXT NOT NULL, told_at INTEGER NOT NULL,
+    PRIMARY KEY (helper_id, client_id)) WITHOUT ROWID`,
+  // The names of the tools the user ticked for an agent. They hang on the agent's number, so a copied agent has none.
+  `CREATE TABLE IF NOT EXISTS agent_tools (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
   ...DOCUMENT_TABLES,
 ];
 
@@ -44,6 +54,7 @@ interface Gets {
   rules?: number[];
   /** For the lead: all there are to give, of which it sees only the beginning. */
   reads?: Listed[];
+  tools?: string[];
 }
 
 export interface TeamPage extends TeamDocuments {
@@ -51,7 +62,10 @@ export interface TeamPage extends TeamDocuments {
   name: string;
   client: { id: number; name: string };
   limits: Limits;
-  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[] }[];
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[]; tools: string[] }[];
+  /** What the client's connections are on each computer that has any, and all that can be ticked. */
+  links: { computer: string; as: string; tools: number; left: ToolLink["left"]; problem: string; note: string }[];
+  offers: (ToolOffer & { on: string[] })[];
   /** code: the home checks it itself. */
   rules: { id: number; text: string; madeAt: number; code: boolean }[];
   writing: Writing;
@@ -76,6 +90,8 @@ export function typed(v: unknown, what: string, max: number): string {
   if (hideSecrets(said) !== said) throw new Problem(`${what} seems to hold a key or password. Take it out: an agent never needs one.`);
   return said;
 }
+/** Text from a computer: short, on one line and without keys. */
+const told = (v: unknown, max: number) => hideSecrets(typeof v === "string" ? v : "").replace(/\s+/g, " ").trim().slice(0, max);
 const named = (v: unknown, what: string) => typed(typeof v === "string" ? v.replace(/\s+/g, " ") : v, what, MAX_NAME);
 const same = (a: Value, b: string) => String(a).toLowerCase() === b.toLowerCase();
 
@@ -103,7 +119,7 @@ export class Teams {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
-      reads,
+      reads, tools: this.tools(agentId),
     };
     return JSON.stringify(gets);
   }
@@ -123,6 +139,89 @@ export class Teams {
   /** The notes and files on a job's list. */
   reads(list: Value): Listed[] {
     return (JSON.parse(String(list)) as Gets).reads ?? [];
+  }
+
+  // ---------- Ringkeeper Connect ----------
+
+  /** What an agent may look up. */
+  tools(agentId: number): string[] {
+    const r = this.sql("SELECT tools FROM agent_tools WHERE agent_id = ?", agentId)[0];
+    return r ? (JSON.parse(String(r.tools)) as string[]) : [];
+  }
+
+  /** What was on a job's list. */
+  toolsListed(list: Value): string[] {
+    return (JSON.parse(String(list)) as Gets).tools ?? [];
+  }
+
+  /** What a job may look up: what was on its list from the start, less what the user has taken away since. */
+  jobTools(agentId: number, list: Value): string[] {
+    const listed = this.toolsListed(list);
+    if (!listed.length) return [];
+    const now = this.tools(agentId);
+    return listed.filter((n) => now.includes(n));
+  }
+
+  /** A list can be long, and every look for work and every page asks for it several times. So it is fetched once for each change. */
+  private readonly known = new Map<string, { at: number; link: ToolLink }>();
+
+  /** What a computer can reach for a client. */
+  linkOf(helper: number, client: number): ToolLink | null {
+    const at = this.sql("SELECT told_at FROM links WHERE helper_id = ? AND client_id = ?", helper, client)[0]?.told_at;
+    if (at === undefined) return null;
+    const key = `${helper}/${client}`;
+    let known = this.known.get(key);
+    if (known?.at !== Number(at)) {
+      const [r] = this.sql("SELECT link FROM links WHERE helper_id = ? AND client_id = ?", helper, client);
+      this.known.set(key, (known = { at: Number(at), link: JSON.parse(String(r.link)) as ToolLink }));
+    }
+    return known.link;
+  }
+
+  /** Keeps what a computer says it can reach, in place of what it said before. True if anything is different. */
+  linksFrom(helper: number, sent: ToolReport | undefined): boolean {
+    const all = Array.isArray(sent?.links) ? sent.links.slice(0, 100) : [];
+    const clients = new Set(this.sql("SELECT id FROM clients").map((c) => Number(c.id)));
+    const count = (v: unknown) => (typeof v === "number" && v > 0 ? Math.floor(v) : 0);
+    const now = new Map<number, string>();
+    for (const l of all) {
+      if (!l || typeof l !== "object" || !clients.has(l.client)) continue;
+      const tools = (Array.isArray(l.tools) ? l.tools : []).filter((t) => t && typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name)).slice(0, MAX_TOOLS_SHOWN)
+        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}) }));
+      const link: ToolLink = {
+        client: l.client, as: told(l.as, 100), tools, left: { changes: count(l.left?.changes), google: count(l.left?.google), web: count(l.left?.web) },
+        problem: l.problem === "closed" || l.problem === "client" ? l.problem : "", note: told(l.note, 300),
+      };
+      now.set(l.client, JSON.stringify(link));
+    }
+    let changed = false;
+    // Two changes never have the same time, so a kept list can't pass for a newer one.
+    let at = this.now();
+    for (const r of this.sql("SELECT client_id, link, told_at FROM links WHERE helper_id = ?", helper)) {
+      const id = Number(r.client_id);
+      at = Math.max(at, Number(r.told_at) + 1);
+      if (now.get(id) === r.link) now.delete(id);
+      else if (!now.has(id)) {
+        this.sql("DELETE FROM links WHERE helper_id = ? AND client_id = ?", helper, id);
+        this.known.delete(`${helper}/${id}`);
+        changed = true;
+      }
+    }
+    for (const [client, link] of now) {
+      this.sql("INSERT OR REPLACE INTO links (helper_id, client_id, link, told_at) VALUES (?, ?, ?, ?)", helper, client, link, at);
+      this.known.delete(`${helper}/${client}`);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /** Every computer's link to one client, with what is wrong there in words. */
+  links(client: number): { helper: number; computer: string; link: ToolLink; problem: string }[] {
+    return this.sql(`SELECT l.helper_id, h.name AS computer, c.name AS client FROM links l JOIN helpers h ON h.id = l.helper_id JOIN clients c ON c.id = l.client_id
+      WHERE l.client_id = ? AND h.status = 'paired' ORDER BY h.id`, client).map((r) => {
+      const link = this.linkOf(Number(r.helper_id), client)!;
+      return { helper: Number(r.helper_id), computer: String(r.computer), link, problem: link.problem ? linkText(link.problem, String(r.client), String(r.computer)) : "" };
+    });
   }
 
   /** What the home checks itself, of the rules on a job's list. */
@@ -146,11 +245,13 @@ export class Teams {
   teamPage(id: number): TeamPage | null {
     const t = this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ? AND t.removed = 0", id)[0];
     if (!t) return null;
+    const links = this.links(Number(t.client_id));
     return {
+      links: links.map((l) => ({ computer: l.computer, as: l.link.as, tools: l.link.tools.length, left: l.link.left, problem: l.problem, note: l.link.note })), offers: offers(links),
       id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
-        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)),
+        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)),
       })),
       rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
       writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id),
@@ -186,6 +287,7 @@ export class Teams {
       case "copy-agent": return this.copyAgent(sent);
       case "save-skill": return this.saveSkill(sent);
       case "remove-skill": return this.removeSkill(sent);
+      case "save-tools": return this.saveTools(sent);
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
       case "save-writing": return this.saveWriting(sent);
@@ -212,6 +314,7 @@ export class Teams {
     if (Number(this.sql("SELECT own FROM clients WHERE id = ?", id)[0].own)) throw new Problem("Your own work can't be removed.");
     // Removed teams count too: their finished work still belongs to this client.
     if (this.sql("SELECT 1 FROM teams WHERE client_id = ? LIMIT 1", id).length) throw new Problem("This client has or had a team, so it stays with that team's work.");
+    this.sql("DELETE FROM links WHERE client_id = ?", id);
     this.sql("DELETE FROM clients WHERE id = ?", id);
     return { id };
   }
@@ -332,6 +435,25 @@ export class Teams {
     return { id: Number(sent.id) };
   }
 
+  /** What an agent may look up, all of it. `before` is what the page showed, so an old page can't give back what was taken away. */
+  private saveTools(sent: Sent): { id: number } {
+    const team = this.team(sent.team);
+    const a = this.agent(Number(team.id), sent.agent);
+    const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n): n is string => typeof n === "string"))].toSorted() : []);
+    const now = this.tools(Number(a.id));
+    const want = names(sent.tools);
+    if (JSON.stringify(want) === JSON.stringify(now)) return { id: Number(a.id) };
+    if (JSON.stringify(names(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
+    if (a.role === "reviewer" && want.length) throw new Problem("A reviewer judges what is written, so it can't look things up.");
+    if (want.length > MAX_AGENT_TOOLS) throw new Problem(`An agent can have at most ${MAX_AGENT_TOOLS} of these. What each one does goes along with every question to the AI.`);
+    // Only what this team's own client has. One that is ticked already may stay while its computer is away.
+    const known = new Set([...offers(this.links(Number(team.client_id))).map((o) => o.name), ...now]);
+    if (want.some((n) => !known.has(n))) throw new Problem("One of these isn't there any more. Reload the page.");
+    if (want.length) this.sql("INSERT OR REPLACE INTO agent_tools (agent_id, tools) VALUES (?, ?)", a.id, JSON.stringify(want));
+    else this.sql("DELETE FROM agent_tools WHERE agent_id = ?", a.id);
+    return { id: Number(a.id) };
+  }
+
   /** A changed rule is a new one that replaces the old one, so a job can always show the rule it was given. */
   private saveRule(sent: Sent): { id: number } {
     const team = Number(this.team(sent.team).id);
@@ -432,6 +554,17 @@ export class Teams {
   private rules(team: number): Row[] {
     return this.sql("SELECT * FROM rules WHERE team_id = ? AND agent_id IS NULL AND status = 'used' ORDER BY id", team);
   }
+}
+
+/** Everything that can be ticked, once each, with the computers that have it. */
+function offers(links: ReturnType<Teams["links"]>): (ToolOffer & { on: string[] })[] {
+  const all = new Map<string, ToolOffer & { on: string[] }>();
+  for (const { computer, link } of links) for (const t of link.tools) {
+    const known = all.get(t.name);
+    if (known) known.on.push(computer);
+    else all.set(t.name, { ...t, on: [computer] });
+  }
+  return [...all.values()];
 }
 
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";

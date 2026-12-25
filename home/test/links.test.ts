@@ -1,0 +1,226 @@
+// The clients' tools: what each computer can reach, what the user ticks for each agent, and who gets a job that needs them.
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import type { Core } from "../src/core.ts";
+import { Problem } from "../src/shared/check.ts";
+import type { GiveBack, Job, ToolLink } from "../src/shared/types.ts";
+import { testHome } from "./memory.ts";
+import type { TestHome } from "./memory.ts";
+
+const HOUR = 3_600_000;
+let home: TestHome;
+let core: Core;
+let bakery: number;
+let client: number;
+beforeEach(() => {
+  home = testHome();
+  core = home.core;
+  bakery = core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery" }).id;
+  client = core.teamPage(bakery)!.client.id;
+});
+
+let codes = 0;
+const pair = (name: string, ...ais: string[]) => {
+  core.addPairing(`code-${++codes}`);
+  return core.pair(`code-${codes}`, `key-${codes}`, name, ais.length ? ais : ["ai-one"])!.id;
+};
+const link = (c: number, names: string[], more: Partial<ToolLink> = {}): ToolLink => ({
+  client: c, as: "Harbor Bakery", problem: "", note: "", left: { changes: 0, google: 0, web: 0 }, tools: names.map((name) => ({ name, from: "Airtable", about: "Looks." })), ...more,
+});
+const says = (helper: number, ...links: ToolLink[]) => core.linksFrom(helper, { links });
+const idOf = (team: number, name: string) => core.teamPage(team)!.agents.find((a) => a.name === name)!.id;
+const has = (team: number, name: string) => core.teamPage(team)!.agents.find((a) => a.name === name)!.tools;
+const tick = (tools: unknown, { team = bakery, name = "Mia", before = has(team, name) as unknown }: { team?: number; name?: string; before?: unknown } = {}) => core.edit("save-tools", { team, agent: idOf(team, name), before, tools });
+const refused = (why: RegExp, ...args: Parameters<typeof tick>) => {
+  const all = () => JSON.stringify(home.sql("SELECT * FROM agent_tools"));
+  const was = all();
+  assert.throws(() => tick(...args), (e) => e instanceof Problem && why.test(e.message));
+  assert.equal(all(), was);
+};
+const next = (helper: number): Job | null => {
+  const a = core.next(helper);
+  return a.status === "job" ? a.job : null;
+};
+let asked = 0;
+/** A question whose only job is now waiting for Mia. The lead's part is done by this computer. */
+const ask = (helper: number) => {
+  const id = core.ask(bakery, "Find the orders", `links-${++asked}`.padEnd(12, "x")).id;
+  const lead = next(helper)!;
+  assert.equal(core.finish(helper, { job: lead.id, handover: lead.handover, ai: lead.ai!, move: { do: "give_work", jobs: [{ member: "Mia", title: "Orders", instructions: "I", items: 1 }] } }).status, "saved");
+  return id;
+};
+const waits = (run: number, online?: number[]) => core.runPage(run, online)!.jobs.find((j) => j.kind === "member")!.waitingFor;
+const back = (helper: number, job: Job, how: Partial<GiveBack>) => core.giveBack(helper, { job: job.id, handover: job.handover, ai: job.ai!, why: "failed", message: "", ...how } as GiveBack);
+
+describe("what a computer says it can reach", () => {
+  test("only for clients the home has, short, and without keys", () => {
+    const a = pair("Laptop A");
+    says(a, link(99, ["airtable__list_orders"]), link(client, ["airtable__list_orders", "bad name", "x".repeat(70)], { as: `Harbor\n${"y".repeat(200)}`, note: "Shop refused sk-live-abcdefghijklmnop1234", problem: "nonsense" as "" }));
+    const t = core.teamPage(bakery)!;
+    assert.deepEqual([t.offers.map((o) => [o.name, o.on]), t.links.length], [[["airtable__list_orders", ["Laptop A"]]], 1]);
+    assert.deepEqual([t.links[0].as.length, t.links[0].note, t.links[0].problem], [100, "Shop refused (hidden)", ""]);
+    assert.equal(home.sql("SELECT * FROM links").length, 1);
+    core.linksFrom(a, {} as never);
+    assert.equal(core.teamPage(bakery)!.links.length, 0);
+  });
+
+  test("another client's team sees nothing of it, and a removed computer takes its list along", () => {
+    const a = pair("Laptop A");
+    const pine = core.edit("add-team", { name: "Orders", newClient: "Pine Street Dental" }).id;
+    says(a, link(client, ["airtable__list_orders"]));
+    assert.deepEqual([core.teamPage(pine)!.links, core.teamPage(pine)!.offers], [[], []]);
+    assert.deepEqual(core.overview().helpers[0].links, [{ client: "Harbor Bakery", as: "Harbor Bakery", tools: 1, problem: "" }]);
+    core.removeHelper(a);
+    assert.equal(home.sql("SELECT * FROM links").length, 0);
+  });
+});
+
+describe("ticking", () => {
+  test("an agent has nothing until the user ticks it, and only what its own client has", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]), link(1, ["notes__search"]));
+    assert.deepEqual(has(bakery, "Mia"), []);
+    refused(/isn't there any more/, ["notes__search"]);
+    refused(/isn't there any more/, ["airtable__delete_order"]);
+    tick(["airtable__list_orders", "airtable__list_orders", 7]);
+    assert.deepEqual([has(bakery, "Mia"), has(bakery, "Lead")], [["airtable__list_orders"], []]);
+  });
+
+  test("a reviewer gets none, nobody gets more than 20, and an old page changes nothing", () => {
+    const a = pair("Laptop A");
+    const many = Array.from({ length: 21 }, (_, i) => `airtable__list_${i}`);
+    says(a, link(client, many));
+    core.edit("add-reviewer", { team: bakery });
+    const reviewer = core.teamPage(bakery)!.agents.find((x) => x.role === "reviewer")!.name;
+    refused(/A reviewer/, [many[0]], { name: reviewer });
+    refused(/at most 20/, many);
+    tick([many[0]]);
+    tick([]);
+    refused(/changed/i, [many[0], many[1]], { before: [many[0]] });
+  });
+
+  test("what is ticked can stay while its computer is away", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    tick(["airtable__list_orders"]);
+    says(a, link(client, [], { problem: "closed" }));
+    refused(/isn't there any more/, ["airtable__list_orders", "airtable__get_order"]);
+    tick(["airtable__list_orders"]);
+    tick([]);
+    assert.deepEqual(has(bakery, "Mia"), []);
+  });
+
+  test("a copied agent has none, also in a team of the same client", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    const other = core.edit("add-team", { name: "Weekly report", client }).id;
+    core.edit("copy-agent", { team: bakery, id: idOf(bakery, "Mia"), to: other });
+    assert.deepEqual(has(other, "Mia (2)"), []);
+  });
+});
+
+describe("who gets the job", () => {
+  test("the job names its client and exactly the ticked tools; the lead sees who can look what up", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    tick(["airtable__list_orders"]);
+    core.ask(bakery, "Find the orders", "links-one-xx");
+    const lead = next(a)!;
+    assert.deepEqual([lead.clientId, lead.tools, lead.members.map((m) => [m.name, m.tools])], [client, [], [["Mia", ["airtable__list_orders"]]]]);
+    core.finish(a, { job: lead.id, handover: lead.handover, ai: lead.ai!, move: { do: "give_work", jobs: [{ member: "Mia", title: "T", instructions: "I", items: 1 }] } });
+    const job = next(a)!;
+    assert.deepEqual([job.clientId, job.tools], [client, ["airtable__list_orders"]]);
+  });
+
+  test("a tick taken away counts at once; a new one only for new jobs", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    tick(["airtable__list_orders"]);
+    ask(a);
+    tick(["airtable__get_order"]);
+    assert.deepEqual(next(a)!.tools, []);
+  });
+
+  test("only a computer that has all of it gets the job, and the page says what is missing", () => {
+    const a = pair("Laptop A"), b = pair("Office PC");
+    says(a, link(client, ["airtable__list_orders"]));
+    says(b, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    tick(["airtable__list_orders", "airtable__get_order"]);
+    const run = ask(a);
+    assert.equal(next(a), null);
+    assert.match(waits(run, [a]), /^Waiting for Office PC/);
+    says(b, link(client, ["airtable__get_order"]));
+    assert.match(waits(run), /No single computer has all of it/);
+    says(a, link(client, []));
+    assert.match(waits(run), /doesn't have this any more: airtable__list_orders/);
+    says(b, link(client, [], { problem: "closed" }));
+    assert.match(waits(run), /Ringkeeper Connect isn't open on Office PC/);
+    says(b, link(client, [], { problem: "client" }));
+    assert.match(waits(run), /doesn't let Harbor Bakery be used/);
+    says(a), says(b);
+    assert.match(waits(run), /no computer is connected for that/);
+    says(a, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    assert.ok(next(a));
+  });
+
+  test("the same tool for another client doesn't count", () => {
+    const a = pair("Laptop A"), b = pair("Office PC");
+    says(b, link(client, ["airtable__list_orders"]));
+    says(a, link(1, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    ask(a);
+    assert.equal(next(a), null);
+    assert.ok(next(b));
+  });
+
+  test("the backup AI takes over when the main one is out of capacity on every computer that has the tools", () => {
+    const a = pair("Laptop A", "Claude"), b = pair("Office PC", "Claude", "Codex");
+    says(b, link(client, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    core.edit("save-agent", { team: bakery, id: idOf(bakery, "Mia"), version: 1, name: "Mia", instructions: "Find.", mainAi: "Claude", backupAi: "Codex" });
+    core.edit("save-agent", { team: bakery, id: idOf(bakery, "Lead"), version: 1, name: "Lead", instructions: "Lead.", mainAi: "Claude", backupAi: "" });
+    ask(a);
+    const job = next(b)!;
+    assert.equal(job.ai, "Claude");
+    back(b, job, { why: "limit", until: home.clock.now + 2 * HOUR });
+    // Laptop A still has room, but it can't look anything up for this client.
+    assert.equal(next(a), null);
+    assert.equal(next(b)!.ai, "Codex");
+  });
+
+  test("given back because Connect is closed: not a failure, and offered again when it is open", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    const run = ask(a);
+    for (let i = 0; i < 6; i++) {
+      assert.equal(back(a, next(a)!, { why: "tools", report: { links: [link(client, [], { problem: "closed" })] } }).status, "saved");
+      assert.equal(next(a), null);
+      says(a, link(client, ["airtable__list_orders"]));
+    }
+    assert.equal(home.sql("SELECT MAX(failures) AS n FROM tasks")[0].n, 0);
+    assert.ok(waits(run) !== undefined && next(a));
+  });
+
+  test("a computer that says both that it has the tools and that it hasn't doesn't go round for ever", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    ask(a);
+    back(a, next(a)!, { why: "tools", report: { links: [link(client, ["airtable__list_orders"])] } });
+    assert.equal(home.sql("SELECT MAX(failures) AS n FROM tasks")[0].n, 1);
+  });
+
+  test("a result may name the tool as its source; any other name without a link isn't a source", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    const run = ask(a);
+    const job = next(a)!;
+    const item = (title: string) => ({ title: "O", text: "12 loaves", sources: [{ url: "", title, readAt: "" }], points: [{ text: "12", basis: "checked" as const, source: 0 }], decisions: [], questions: [] });
+    assert.equal(core.save(a, { job: job.id, handover: job.handover, ai: job.ai!, n: 1, item: item("airtable__list_orders") } as never).status, "saved");
+    const done = core.runPage(run)!.jobs.find((j) => j.kind === "member")!;
+    assert.deepEqual([done.tools, done.done[0].sources[0].title, done.done[0].points[0].basis], [["airtable__list_orders"], "airtable__list_orders", "checked"]);
+  });
+});

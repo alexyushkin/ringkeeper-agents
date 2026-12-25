@@ -10,6 +10,8 @@ import { askAi, briefFor } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { NoAnswer, Refused, Removed } from "./client.ts";
 import type { HomeClient } from "./client.ts";
+import { NoTools } from "./connect.ts";
+import type { Connect } from "./connect.ts";
 import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
@@ -25,9 +27,11 @@ export interface Timing {
   alive: number;
   /** The first and longest wait after no answer. */
   retry: [number, number];
+  /** How often to look what Ringkeeper Connect has: normally, and while something is wrong there. */
+  connect: [number, number];
 }
 
-export const TIMING: Timing = { ask: 60_000, askWhenLive: 10 * 60_000, alive: 2 * 60_000, retry: [2_000, 60_000] };
+export const TIMING: Timing = { ask: 60_000, askWhenLive: 10 * 60_000, alive: 2 * 60_000, retry: [2_000, 60_000], connect: [60 * 60_000, 60_000] };
 
 export interface HelperParts {
   store: Store;
@@ -35,6 +39,8 @@ export interface HelperParts {
   ais: Ai[];
   /** The tools this computer has. A job gets only those on its own list. */
   tools?: Tool[];
+  /** The clients' tools, through Ringkeeper Connect. */
+  connect?: Pick<Connect, "toolsFor" | "report" | "hide">;
   /** How many jobs at the same time. */
   atOnce?: number;
   /** The helper's own key, so it can be hidden wherever it turns up. */
@@ -66,6 +72,9 @@ export class Helper {
   private broken: unknown;
   private retryAt = 0;
   private retryWait = 0;
+  /** What the home knows about Ringkeeper Connect here. */
+  private told = "";
+  private looking: ReturnType<typeof setTimeout> | undefined;
 
   constructor(parts: HelperParts) {
     this.parts = parts;
@@ -87,6 +96,7 @@ export class Helper {
   /** Runs until stop(), or until the home says this computer was removed (then it throws Removed). */
   async run(): Promise<void> {
     this.live = this.parts.live?.(() => this.look()) ?? null;
+    if (this.parts.connect) void this.lookAtConnect(this.parts.connect);
     try {
       if (this.state.jobs.length) {
         this.parts.say(`Carrying on with ${this.state.jobs.map((j) => `"${j.title}"`).join(" and ")}.`);
@@ -100,9 +110,41 @@ export class Helper {
       }
     } finally {
       this.live?.close();
+      clearTimeout(this.looking);
       this.stopWork();
       await Promise.all([...this.working.values()].map((w) => w.done));
     }
+  }
+
+  /** Tells the home what its clients' tools are here, now and from time to time. The work goes on meanwhile. */
+  private async lookAtConnect(connect: NonNullable<HelperParts["connect"]>): Promise<void> {
+    const [usual, soon] = this.timing.connect;
+    let wait = soon;
+    try {
+      const report = await connect.report();
+      const now = JSON.stringify(report);
+      wait = report.links.some((l) => l.problem) ? soon : report.links.some((l) => l.note) ? Math.min(soon * 10, usual) : usual;
+      // The first time also with nothing chosen: the home may still have an old list.
+      if (now !== this.told && !this.stopping.signal.aborted) {
+        await this.parts.client.tell(report);
+        this.told = now;
+      }
+    } catch (e) {
+      // An older home doesn't know this. One that didn't answer is told again soon.
+      if (e instanceof NoAnswer) wait = soon;
+    }
+    if (this.stopping.signal.aborted) return;
+    this.looking = setTimeout(() => void this.lookAtConnect(connect), wait);
+    this.looking.unref();
+  }
+
+  /** The tools on the job's list. A reviewer judges what is written, so it gets none. */
+  private async toolsOf(job: Job, stopped: AbortSignal): Promise<Tool[]> {
+    const own = toolsFor(job, this.parts.tools ?? []);
+    const rest = job.kind === "review" ? [] : (job.tools ?? []).filter((n) => !own.some((t) => t.name === n));
+    if (!rest.length) return own;
+    if (!this.parts.connect) throw new NoTools("This job may look things up in ways this computer doesn't have.");
+    return [...own, ...(await this.parts.connect.toolsFor(job, rest, stopped))];
   }
 
   /** Sends what is finished, starts what can start, and asks for more if there is room. */
@@ -168,12 +210,32 @@ export class Helper {
     }
     const folder = this.parts.store.jobFolder(job);
     const alive = setInterval(() => void this.stillMine(job), this.timing.alive);
-    let a: Answer = await askAi(ai, briefFor(job), folder, stopped, toolsFor(job, this.parts.tools ?? []), [this.parts.key]).finally(() => clearInterval(alive));
+    let a: Answer;
+    let tools: Tool[];
+    /** The tools that gave an answer, now or for an earlier result of this job. Only those can be a source. */
+    const used = new Set([...job.done, ...(job.fix ?? [])].flatMap((d) => d.sources.filter((s) => !s.url).map((s) => s.title)));
+    try {
+      tools = (await this.toolsOf(job, stopped)).map((t) => ({ ...t, run: async (input, signal) => {
+        const found = await t.run(input, signal);
+        used.add(t.id ?? t.name);
+        return found;
+      } }));
+      a = await askAi(ai, briefFor(job), folder, stopped, tools, [this.parts.key, ...(this.parts.connect?.hide() ?? [])]);
+    } catch (e) {
+      if (!(e instanceof NoTools)) throw e;
+      if (stopped.aborted || !this.state.jobs.includes(job)) return;
+      this.parts.say(e.message);
+      const report = (await this.parts.connect?.report()) ?? { links: [] };
+      if (this.state.jobs.includes(job)) this.giveBack(job, { why: "tools", report, message: e.message });
+      return;
+    } finally {
+      clearInterval(alive);
+    }
     // Stopped, or the job moved on: whatever the AI said no longer counts.
     if (stopped.aborted || !this.state.jobs.includes(job)) return;
     if (a.status === "ok") {
       try {
-        const value = hideSecretsIn(a.value, [this.parts.key]);
+        const value = hideSecretsIn(a.value, [this.parts.key, ...(this.parts.connect?.hide() ?? [])]);
         if (job.kind === "lead") {
           const move = readMove(value);
           job.left = [];
@@ -185,7 +247,20 @@ export class Helper {
           return this.queue({ to: "finish", body: { ...this.stamp(job), verdicts } });
         }
         const n = job.left[0];
-        const item = readItem(value, (job.reads ?? []).map((r) => r.title));
+        const read = (job.reads ?? []).map((r) => r.title);
+        const item = readItem(value, [...read, ...tools.map((t) => t.name)]);
+        // The home knows a tool by its name on the list. One that never answered is no source, so what leans on it is a guess.
+        for (const s of item.sources) if (!s.url && !read.includes(s.title)) s.title = tools.find((t) => t.name === s.title)?.id ?? s.title;
+        const real = item.sources.filter((s) => s.url || read.includes(s.title) || used.has(s.title));
+        for (const p of item.points) {
+          const at = p.source === undefined ? -1 : real.indexOf(item.sources[p.source]);
+          if (at >= 0) p.source = at;
+          else {
+            delete p.source;
+            p.basis = "assumed";
+          }
+        }
+        item.sources = real;
         job.left = job.left.slice(1);
         job.done.push({ ...item, n, member: job.member.name, helper: "", ai: ai.name, savedAt: Date.now() });
         job.decisions.push(...item.decisions);
@@ -213,7 +288,7 @@ export class Helper {
   private aiName = (job: Job) => job.ai ?? this.parts.ais[0].name;
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.aiName(job) });
 
-  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "message">): void {
+  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "report" | "message">): void {
     this.letGo(job);
     this.queue({ to: "give-back", body: { ...this.stamp(job), ...how } });
   }

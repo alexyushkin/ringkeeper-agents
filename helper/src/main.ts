@@ -5,11 +5,14 @@ import { practiceAi } from "./ai.ts";
 import type { Ai } from "./ai.ts";
 import { CLAUDE, claudeAi, findClaude } from "./claude.ts";
 import { HomeClient, NoAnswer, Refused, Removed, homeAddress } from "./client.ts";
+import { Connect, ConnectSays } from "./connect.ts";
+import type { Link } from "./connect.ts";
 import { CODEX, codexAi, findCodex } from "./codex.ts";
 import { Helper, TIMING } from "./helper.ts";
 import { openLive } from "./live.ts";
 import { NotStarted } from "./program.ts";
 import { AT_ONCE, InUse, Store } from "./store.ts";
+import type { Settings } from "./store.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 
 const HELP = `The Ringkeeper Agents helper does your team's work on this computer.
@@ -21,6 +24,11 @@ const HELP = `The Ringkeeper Agents helper does your team's work on this compute
                                  claude     Claude, on your own plan. Install Claude Code and sign in first.
                                  codex      Codex, on your own ChatGPT plan. Install Codex and sign in first.
       --at-once <number>       How many jobs to do here at the same time, 1 to 10. 2 if left out.
+  link                         Show your clients in the home and in Ringkeeper Connect on this computer.
+  link <client> <its name in Connect>
+                               Let the teams of this client look things up in Connect, as that client only.
+                               Put a name with spaces in quotes.
+  unlink <client>              Take that back.
   start                        Start working. Leave this window open. Ctrl+C stops it.
 
   --folder <folder>            Where to keep this helper's data.`;
@@ -45,13 +53,55 @@ async function inTheWay(ai: Ai): Promise<string> {
   }
 }
 
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Chooses which client in Connect a client of the home is. Only here, on this computer: neither the home nor an AI can. */
+async function link(store: Store, saved: Settings, off: boolean, name?: string, inConnect?: string): Promise<void> {
+  const home = new HomeClient(saved);
+  const connect = new Connect(() => store.settings()?.links ?? [], undefined, (l) => console.log(l));
+  const links = saved.links ?? [];
+  const { clients } = await home.clients();
+  if (!name) {
+    console.log(`Clients in your home:\n${clients.map((c) => {
+      const l = links.find((x) => x.client === c.id);
+      return `  ${c.name}: ${l ? `"${l.name}" in Connect` : "not chosen"}`;
+    }).join("\n")}\n`);
+    console.log(await connect.clients());
+    return console.log('\nTo choose: npm run helper -- link "<client in your home>" "<its name in Connect>"');
+  }
+  // Taking back works also for a client that is gone from the home.
+  const client = clients.find((c) => same(c.name, name)) ?? (off ? links.filter((l) => same(l.clientName, name)).map((l) => ({ id: l.client, name: l.clientName }))[0] : undefined);
+  if (!client) throw new Refused(`Your home has no client called "${name}". It has: ${clients.map((c) => c.name).join(", ")}.`);
+  const others = links.filter((l) => l.client !== client.id);
+  let chosen: Link | undefined;
+  if (!off) {
+    if (!inConnect) throw new Refused(`Say also what ${client.name} is called in Ringkeeper Connect.`);
+    const found = await connect.find(inConnect);
+    const twice = others.find((l) => l.id === found.id);
+    if (twice) throw new Refused(`"${found.name}" in Connect is already ${twice.clientName} here. Each client has its own.`);
+    chosen = { client: client.id, clientName: client.name, id: found.id, name: found.name };
+  }
+  // Read again: a running helper doesn't write this file, but another window might have.
+  store.saveSettings({ ...(store.settings() ?? saved), links: chosen ? [...others, chosen] : others });
+  if (!chosen) {
+    console.log(`${client.name}'s teams can't look anything up in Connect on this computer any more.`);
+    await home.tell(await connect.report());
+    return;
+  }
+  const report = await connect.report();
+  await home.tell(report);
+  const mine = report.links.find((l) => l.client === client.id)!;
+  console.log(`On this computer, ${client.name} is now "${chosen.name}" in Ringkeeper Connect. Its teams can never reach another client there.`);
+  console.log(mine.problem ? "It can't be used right now." : `There are ${mine.tools.length} ways to look things up. In your home, open the team and choose which of them each agent gets.`);
+}
+
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: { name: { type: "string" }, ai: { type: "string", multiple: true }, "at-once": { type: "string" }, folder: { type: "string" }, help: { type: "boolean" } },
   });
   const [command, address, code] = positionals;
-  if (values.help || !["pair", "start"].includes(command)) {
+  if (values.help || !["pair", "link", "unlink", "start"].includes(command)) {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
@@ -80,11 +130,17 @@ async function main(): Promise<number> {
   }
 
   if (!saved) throw new Refused("This computer isn't added to a home yet. In your home, press Add a computer, then use the pair command with the code.");
+  if (command !== "start") {
+    if (command === "unlink" && !address) throw new Refused("Say which client.");
+    await link(store, saved, command === "unlink", address, code);
+    return 0;
+  }
   const letGo = store.lock();
   try {
     const ais = saved.ais.map((name) => aiNamed(name, store.folder));
+    const connect = new Connect(() => store.settings()?.links ?? [], undefined, say);
     const helper = new Helper({
-      store, client: new HomeClient(saved), key: saved.key, say, timing: TIMING, ais, atOnce: saved.atOnce, live: (onLook) => openLive(saved, onLook),
+      connect, store, client: new HomeClient(saved), key: saved.key, say, timing: TIMING, ais, atOnce: saved.atOnce, live: (onLook) => openLive(saved, onLook),
     });
     for (const s of ["SIGINT", "SIGTERM"] as const) process.once(s, () => helper.stop());
     say(`${saved.name} is ready, using ${saved.ais.join(" and ")}, up to ${saved.atOnce === 1 ? "one job" : `${saved.atOnce} jobs`} at a time.`);
@@ -103,7 +159,7 @@ async function main(): Promise<number> {
 try {
   process.exitCode = await main();
 } catch (e) {
-  const plain = e instanceof Refused || e instanceof NoAnswer || e instanceof Removed || e instanceof InUse;
+  const plain = e instanceof Refused || e instanceof NoAnswer || e instanceof Removed || e instanceof InUse || e instanceof ConnectSays;
   // Anything unexpected is named without details, which could hold something private.
   console.error(plain ? e.message : `Something went wrong in the helper (${e instanceof Error ? e.name : "unknown"}). Start it again. Finished work is safe.`);
   process.exitCode = e instanceof Removed ? 3 : 1;

@@ -79,7 +79,9 @@ function el(tag, props, ...kids) {
 const tag = (status, text) => el("span", { class: "tag " + status }, text || words[status]);
 const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const long = (ms) => ms < 3600000 ? Math.floor(ms / 60000) + " min" : ms < 86400000 ? Math.floor(ms / 3600000) + " h" : (Math.floor(ms / 8640000) / 10) + " days";
-const link = (s) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.url ? s.title : "\u201c" + s.title + "\u201d, from the team's notes and files";
+/** "airtable__list_bases" is "airtable: list bases". */
+const toolWords = (name) => name.replace("__", ": ").replace(/[_-]+/g, " ");
+const link = (s, tools) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.url ? s.title : tools && tools.includes(s.title) ? "Looked up in Ringkeeper Connect: " + toolWords(s.title) : "\u201c" + s.title + "\u201d, from the team's notes and files";
 function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 
 async function api(path, body) {
@@ -113,6 +115,7 @@ function computers(o) {
     o.helpers.length ? el("ul", {}, o.helpers.map((h) => el("li", {},
       el("div", { class: "row" }, el("h3", {}, h.name), h.problem ? tag("stuck", "Needs attention") : tag(h.online ? "online" : "offline", h.online ? "Online" : "Offline")),
       el("p", { class: "soft" }, h.ais.join(", ") + (h.online || !h.seenAt ? "" : " · last seen " + time(h.seenAt))),
+      h.links.map((l) => el("p", { class: l.problem ? "" : "soft" }, l.problem || l.client + " is \u201c" + l.as + "\u201d in Ringkeeper Connect here")),
       h.doing ? el("p", {}, h.doing) : null,
       h.problem ? el("p", {}, h.problem) : null,
       h.problem ? el("button", { onclick: act(() => api("helpers/" + h.id + "/try-again", {})) }, "Try again") : null,
@@ -178,12 +181,14 @@ function teamPage(t) {
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
         el("p", { class: "soft" }, "Uses " + aiWords(a) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        a.tools.length ? el("p", { class: "soft" }, "Can look up: " + a.tools.map(toolWords).join(", ")) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
+          a.role !== "reviewer" && (t.offers.length || a.tools.length) ? button(at + "/agent/" + a.id + "/tools", "What it can look up") : null,
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
         t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions)),
-      documentsBox(t, at)),
+      documentsBox(t, at), connectBox(t)),
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job."),
         t.rules.some((r) => !r.code) ? el("ul", {}, t.rules.filter((r) => !r.code).map((r) => el("li", {}, el("p", {}, r.text), el("div", { class: "buttons" }, button(at + "/rule/" + r.id, "Change"),
@@ -195,6 +200,19 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
         el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
+}
+
+/** What the client's connections are, computer by computer. The choice itself is made on that computer. */
+function connectBox(t) {
+  const soft = (s) => el("p", { class: "soft" }, s);
+  const more = (l) => [l.left.changes ? plural(l.left.changes, "tool") + " that can change something" : "", l.left.google ? plural(l.left.google, "tool") + " for Google" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
+  return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can't change anything there. You choose what each agent gets."),
+    t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to choose from"),
+      l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered yet: " + more(l).join(", ") + ".") : null))) : null,
+    el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
+      el("p", {}, "On the computer with Ringkeeper Connect, open the helper's folder and type this, with the client's name as it is in Connect:"),
+      el("pre", {}, 'npm run helper -- link "' + t.client.name + '" "' + (t.links.length ? t.links[0].as : t.client.name) + '"'),
+      soft("It can only be chosen there, so nothing on the web can point a team at another client. New tools in Connect show up here within an hour, or when the helper is started again.")));
 }
 
 function documentsBox(t, at) {
@@ -258,6 +276,7 @@ const moreQuestions = "Each check is one more question to an AI, and so is each 
 function form(title, back, saveText, fields, save, more) {
   const inputs = {};
   const kids = fields.filter(Boolean).flatMap((f) => {
+    if (f.heading) return [el("h2", {}, f.heading)];
     const id = "f-" + f.name;
     const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true };
     const node = f.options ? el("select", { id }, f.options.map((o) => el("option", { value: o.value, selected: o.value === f.value }, o.text)))
@@ -334,6 +353,18 @@ function agentForm(t, a, o) {
     el("div", { class: "buttons" }, button(at + "/skill/new", "Add a skill")))] : [el("p", { class: "soft" }, "You can add skills once the member is saved.")]);
 }
 
+function toolsForm(t, a) {
+  // One that is ticked stays in the list while its computer is away.
+  const gone = a.tools.filter((n) => !t.offers.some((o) => o.name === n)).map((n) => ({ name: n, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
+  const all = [...t.offers, ...gone];
+  const from = [...new Set(all.map((o) => o.from))];
+  const fields = from.flatMap((f) => [{ heading: f }, ...all.filter((o) => o.from === f).map((o) => ({
+    name: "t" + all.indexOf(o), type: "checkbox", value: a.tools.includes(o.name), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
+    hint: [o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
+  form("What " + a.name + " can look up", "#/team/" + t.id, "Save", fields, (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: a.tools, tools: all.filter((o, i) => v["t" + i]).map((o) => o.name) }));
+  main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI. New ticks count for new jobs. Taking one away also counts for jobs that haven't started."));
+}
+
 function skillForm(t, a, id) {
   const s = a.skills.find((x) => x.id === id);
   if (id !== null && !s) throw new Error("That skill isn't here any more.");
@@ -359,7 +390,7 @@ function result(r, j, d) {
   const more = el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } },
     el("summary", {}, "Details and sources"), el("p", { class: "answer" }, d.text),
     el("ul", {}, d.points.map((p) => el("li", {}, p.text, " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
-    d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
+    d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
   return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". " + d.title), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
     el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")),
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, el("p", { class: "answer" }, "To change: " + d.why),
@@ -431,6 +462,7 @@ function workPage(r) {
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
         j.reads.length ? el("p", { class: "soft" }, "Given to read: " + j.reads.join(", ")) : null,
+        j.tools.length ? el("p", { class: "soft" }, "Can look up: " + j.tools.map(toolWords).join(", ")) : null,
         j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
         el("ul", {}, j.done.map((d) => result(r, j, d)))))),
     el("div", { class: "col" },
@@ -474,6 +506,11 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
   if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), m[2] === "new" ? null : agent(m[1], m[2]), api("overview")]), draw: (d) => agentForm(...d) };
+  if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/tools$/))) return { form: true, load: () => team(m[1]), draw: (t) => {
+    const a = t.agents.find((x) => x.id === Number(m[2]));
+    if (!a) throw new Error("That agent isn't here any more.");
+    toolsForm(t, a);
+  } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
   return { load: () => api("overview"), draw: homeView };
