@@ -211,3 +211,19 @@ test("what an older helper kept on this computer is still read", async () => {
   writeFileSync(join(folder, "state.json"), JSON.stringify({ job: null, unsent: [] }));
   assert.deepEqual(store.state(), { jobs: [], unsent: [], change: null });
 });
+
+test("after something was sent back the lead suggests a rule, and once the user says yes the next work is told", async () => {
+  w.home.core.edit("add-reviewer", { team: 1 });
+  const run = ask("Find 3 suppliers, send back 2 and learn from it");
+  const a = await both();
+  const { ais, seen } = watched(5);
+  w.start(a.folder, "one", ais, 1);
+  await until("the answer", () => w.page(run).status === "done");
+  const [l] = w.page(run).learned;
+  assert.deepEqual([l.state, l.suggested, l.agent?.name, l.text], ["asked", true, "Mia", "Name the address in each result (Made-up result 2)."]);
+  w.home.core.edit("keep-rule", { team: 1, id: l.id, keep: true, agent: l.agent!.id });
+  seen.length = 0;
+  const next = ask("Find 2 ovens");
+  await until("the next answer", () => w.page(next).status === "done");
+  for (const { brief } of seen) assert.deepEqual(brief.lessons, brief.kind === "member" ? [l.text] : [], brief.kind);
+});

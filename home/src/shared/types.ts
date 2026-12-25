@@ -177,7 +177,25 @@ export interface GivenJob {
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
-export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string } | { do: "ask"; text: string };
+/** What the user or the reviewer did with a result, for the lead to learn from. */
+export interface Feedback {
+  member: string;
+  title: string;
+  by: "user" | "reviewer";
+  did: "sent back" | "edited" | "dropped" | "accepted as it was" | "declined a change";
+  said: string;
+  before?: string;
+  after?: string;
+}
+
+/** for: the member who should keep to it. Empty: the whole team. */
+export interface Lesson {
+  for: string;
+  text: string;
+}
+export const MAX_LESSONS = 3;
+
+export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string };
 
 /** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
 export interface Job {
@@ -226,6 +244,8 @@ export interface Job {
   asks?: string[];
   /** What was sent back and has to be made again. */
   fix?: Fix[];
+  /** For the lead: what was done with the results. Left out for work that reads from Google, which suggests nothing. */
+  feedback?: Feedback[];
   /** For the reviewer: what to check, and the titles of the job's other results. */
   check?: ToCheck[];
   others?: string[];

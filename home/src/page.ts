@@ -189,7 +189,7 @@ function changeBox(c, more) {
 }
 
 /** One list for all teams, the oldest first. Changes of one team with the same tool stand together, each with its own buttons. */
-const aboutWords = { request: "what you asked for", result: "what you said about a result", question: "your answer to the lead", work: "what you wrote for next time" };
+const aboutWords = { request: "what you asked for", result: "what you said about a result", question: "your answer to the lead", work: "what you wrote for next time", lesson: "what the lead suggests after this work" };
 
 /** What the user said that is a rule now, or may be one. Without a title it is part of another box. */
 function learnedBox(list, title, where) {
@@ -197,12 +197,12 @@ function learnedBox(list, title, where) {
   const edit = (what, x, more) => act(() => api("edit/" + what, { team: x.team.id, id: x.id, ...more }));
   const rows = list.map((x) => {
     const from = el("p", { class: "soft" }, where ? x.team.name + " · from " : "From ", where === false ? aboutWords[x.about] : el("a", { href: "#/work/" + x.run }, aboutWords[x.about]), " · " + time(x.at));
-    if (x.state === "asked") return el("li", { class: "decide" }, el("p", {}, el("strong", {}, "Is this a rule for later work too? "), x.text), from,
+    if (x.state === "asked") return el("li", { class: "decide" }, el("p", {}, el("strong", {}, x.suggested ? "The lead suggests a rule: " : "Is this a rule for later work too? "), x.text), from,
       x.google ? el("p", {}, "This work read from Google. A rule is kept for good, so say yes only if it holds nothing that came from there.") : null,
       el("div", { class: "buttons" }, el("button", { onclick: edit("keep-rule", x, { keep: true }) }, "Yes, for the whole team"),
         x.agent ? el("button", { onclick: edit("keep-rule", x, { keep: true, agent: x.agent.id }) }, "Yes, only for " + x.agent.name) : null,
-        button("#/team/" + x.team.id + "/rule/" + x.id, "Change it first"), el("button", { class: "quiet", onclick: edit("keep-rule", x, { keep: false }) }, "Only this time")));
-    return el("li", {}, el("p", {}, el("strong", {}, "Learned: "), x.text), from, x.agent ? el("p", { class: "soft" }, "Only for " + x.agent.name) : null, x.code ? el("p", { class: "soft" }, "Your home checks this one itself.") : null,
+        button("#/team/" + x.team.id + "/rule/" + x.id, "Change it first"), el("button", { class: "quiet", onclick: edit("keep-rule", x, { keep: false }) }, x.suggested ? "No" : "Only this time")));
+    return el("li", {}, el("p", {}, el("strong", {}, "Learned: "), x.text), from, x.agent ? el("p", { class: "soft" }, "Only for " + x.agent.name) : null, x.suggested ? el("p", { class: "soft" }, "Worded by the lead. You said yes to it.") : null, x.code ? el("p", { class: "soft" }, "Your home checks this one itself.") : null,
       x.against ? el("p", {}, "There is an older rule about the same thing: " + x.against.text) : null,
       el("div", { class: "buttons" }, x.against ? el("button", { onclick: edit("replace-rule", x, { old: x.against.id }) }, "Drop the older one") : null, el("button", { onclick: edit("undo-rule", x) }, "Undo")));
   });

@@ -1,7 +1,7 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import { MAX_CHANGES, MAX_DETAILS, MAX_LOOK } from "./types.ts";
-import type { GivenJob, Item, LeadMove, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
+import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK } from "./types.ts";
+import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
 const MAX_TEXT = 20_000;
@@ -116,6 +116,16 @@ function readGiven(v: unknown, before: number): GivenJob {
   };
 }
 
+/** They are only suggestions, so one that isn't readable is left out, and the answer stays. A link is never part of one:
+ * it could lead later work to a page nobody chose. */
+function readLessons(v: unknown): Lesson[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x) => {
+    const said = isObject(x) && typeof x.text === "string" ? x.text.replace(/\s+/g, " ").trim() : "";
+    return said && said.length <= 300 && !/:\/\/|\bwww\./i.test(said) ? [{ for: isObject(x) && typeof x.for === "string" ? x.for.trim().slice(0, 200) : "", text: said }] : [];
+  }).slice(0, MAX_LESSONS);
+}
+
 /** One verdict for each of these results, no more and no fewer. A result without a clear yes or no isn't passed by accident. */
 export function readVerdicts(v: unknown, asked: number[]): Verdict[] {
   const said = list(v, "The reviewer's answer").map((x): Verdict => {
@@ -130,7 +140,10 @@ export function readVerdicts(v: unknown, asked: number[]): Verdict[] {
 
 export function readMove(v: unknown): LeadMove {
   if (!isObject(v)) throw new Problem("The lead's answer isn't readable.");
-  if (v.do === "answer") return { do: "answer", text: text(v.text, "The lead's answer") };
+  if (v.do === "answer") {
+    const lessons = readLessons(v.lessons);
+    return { do: "answer", text: text(v.text, "The lead's answer"), ...(lessons.length ? { lessons } : {}) };
+  }
   if (v.do === "ask") return { do: "ask", text: text(v.text, "The lead's question", 4_000) };
   if (v.do === "give_work") {
     const jobs = list(v.jobs, "The lead's jobs").map(readGiven);

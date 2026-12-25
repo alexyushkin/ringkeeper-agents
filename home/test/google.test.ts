@@ -192,6 +192,24 @@ describe("how it is stored", () => {
     assert.equal(page().request, "Sort the inbox");
   });
 
+  test("the lead is told nothing to learn from, and what it suggests anyway isn't kept", async () => {
+    setUp(true);
+    await ask({ title: "Mail" });
+    const j = await take();
+    save(j, 1);
+    finish(j);
+    const r = await take();
+    finish(r, { verdicts: [{ n: 1, ok: false, notes: "Name the shop." }] });
+    const again = await take();
+    save(again, 1);
+    finish(again);
+    finish(await take(), { verdicts: [{ n: 1, ok: true, notes: "" }] });
+    const lead = await take();
+    assert.deepEqual([lead.kind, lead.feedback], ["lead", []]);
+    finish(lead, { move: { do: "answer", text: "Done.", lessons: [{ for: "", text: `Always name ${SECRET}.` }] } });
+    assert.deepEqual([page().status, page().learned, home.sql("SELECT * FROM rules")], ["done", [], []]);
+  });
+
   test("a rule from it is kept only if the user says so, and then for good", async () => {
     await everythingWritten();
     core.edit("save-rule", { team, id: page().learned[0].id, text: "Name the shop in the list.", agent: null });

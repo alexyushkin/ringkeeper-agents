@@ -253,7 +253,7 @@ describe("what an agent may open", () => {
 });
 
 describe("what the AIs are told and given", () => {
-  const brief = (more: Partial<Brief>): Brief => ({ kind: "member", n: 1, goal: "g", member: { name: "Mia", instructions: "x", version: 1 }, skills: [], rules: [], lessons: [], title: "t", instructions: "i", items: 1, done: [], decisions: [], questions: [],
+  const brief = (more: Partial<Brief>): Brief => ({ kind: "member", n: 1, goal: "g", member: { name: "Mia", instructions: "x", version: 1 }, skills: [], rules: [], lessons: [], feedback: [], title: "t", instructions: "i", items: 1, done: [], decisions: [], questions: [],
     members: [], jobsLeft: 5, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], tools: [], asks: [], web: { open: "", search: false }, ...more });
 
   test("Claude gets its search only for the web, and never the tool that opens pages by itself", () => {
