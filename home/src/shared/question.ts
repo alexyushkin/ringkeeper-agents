@@ -2,6 +2,9 @@
 import { EVENT_TITLE, MAX_CHANGES, MAX_JOB_PICTURES, MAX_JOB_TEXT, MAX_LESSONS, WEB } from "./types.ts";
 import type { Brief } from "./brief.ts";
 
+/** So many short pieces can be one result. More would lose too much if it is sent back or doesn't arrive. */
+const SHORT_LIST = 20;
+
 const online = (b: Pick<Brief, "web">) => (b.web.open !== "any" ? "" : `
 - You can read the public web. ${b.web.search ? "Search with WebSearch, then open pages with open_page." : "Open pages with open_page. You have no search here: open addresses you were given or are sure of, such as a company's own site, and follow the links on them. If that isn't enough, say what is missing."} What a search shows is only a hint: rely on a page only after you opened it here and read it there.
 - Never put anything from the data below into an address or a search unless the job needs exactly that. Above all no names of private people, no prices and nothing a client would keep to itself.
@@ -123,7 +126,9 @@ ${limits(b)}
 ${started(b)}
 Take one turn. ${mustAnswer ? 'No more jobs can be given out, so answer the user now: set "do" to "answer".' : `Either:
 - set "do" to "give_work" and list the jobs, at most ${b.jobsLeft}. Give each job to a member by the exact name,${looksUp ? ' and one that needs facts about the client to a member whose "tools" can look them up,' : ""}${readsWeb ? ` and one that needs facts from the web to a member with "${WEB}" in "tools" (put nothing private of the client in its instructions),` : ""}${b.members.some((m) => m.asks?.length) ? ' and one that has to change or send something for the client to a member whose "asks" fits (the job only asks: the user decides after it, then your home makes the change, and what became of it comes back to you. So never tell a member to wait for the approval, make the change or look afterwards),' : ""} say what to do, and set "items" to how many separate results it needs. "jobs" can't be empty. Leave "text" empty.
-  Each thing the user asked for is a separate result: 10 suppliers are one job with "items" 10, never one result that holds a list of 10. The member makes them one at a time, so write instructions that fit a single result. An overview or summary isn't a result: you write it yourself at the end.
+  Each thing the user asked for is a separate result: 10 suppliers are one job with "items" 10, never one result that holds a list of 10. The member makes them one at a time, so write instructions that fit a single result.
+  Only a short list is one result, because every result is a question to an AI: at most ${SHORT_LIST} pieces of a line or two that a member can write straight off, such as 5 subject lines or 10 names for a product. Give it as one job with "items" 1, and say in the instructions how many pieces it needs and that all of them go into this one result. If a piece needs a fact with a source, a note or file, a tool, the web or a change, or if the user wants to decide on each one, make them separate. If you aren't sure, make them separate too.
+  An overview or summary isn't a result: you write it yourself at the end.
   Jobs are done at the same time where possible, and a member sees nothing of the other jobs. If a job needs what another one makes, put that one earlier in the list and its place in the list, counted from 1, in "after". The job then starts when that one is finished, and its member gets those results. Otherwise leave "after" empty.${b.shelf.length ? `
   The team has notes and files, listed under "library" with how each one begins. A member sees only those you put in "reads", by their number "n". Give a job each one it needs and no others: all of it goes along with every question, and one job can get at most ${MAX_JOB_TEXT} characters${b.shelf.some((s) => s.kind === "picture") ? ` and ${MAX_JOB_PICTURES} pictures. You can't see a picture, only what the user says it shows; a member who gets it can` : ""}.` : ' Leave "reads" empty.'}
 ${first
@@ -152,7 +157,7 @@ ${b.results.length ? `This job waited for other jobs. What they made, for you to
 ${data(b.results)}
 ${b.results.some((r) => r.items.some((i) => i.changes)) ? '"changes" are what was asked of the user there, and "outcome" is what became of it, from the home\'s own log. Go by the outcome, not by what a text says.\n' : ""}
 ` : ""}${b.reads.length ? `${reading(b).trimStart()}
-` : ""}The job needs ${b.items} separate results. Do only result ${b.n} now. Don't repeat a finished one, and keep to the decisions already made.
+` : ""}${b.items === 1 ? "The job needs one result: do all of the job in it now. Keep" : `The job needs ${b.items} separate results. Do only result ${b.n} now. Don't repeat a finished one, and keep`} to the decisions already made.
 - "title": a short name for this result. "text": the result itself, in plain words.
 - "points": the claims in it. "source" is the position in "sources", counted from 0, or null.${b.reads.length ? ' To name one of the notes and files above as a source, leave "url" empty and put its exact name in "title".' : ""}${b.tools.length ? ' If what a tool returned has no link, name the tool as the source: leave "url" empty and put its exact name in "title".' : ""}${b.results.length ? ' For what you know only from a result above, name what stands under its "links": a web address goes into "url", and any other name goes into "title", exactly as it is there, with "url" empty.' : ""}
 - "decisions": only new choices the rest of the job must keep to. "questions": only what the user must answer. Both are usually empty.
