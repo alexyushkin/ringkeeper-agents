@@ -23,9 +23,10 @@ const shell = (title: string, body: string, script = false) =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
   `<title>${escape(title)}</title>${ICONS}<link rel="stylesheet" href="/app.css">${script ? '<script src="/app.js" defer></script>' : ""}<body>${body}</body></html>`;
 
-export const signInPage = (error = "") =>
+/** next: where to go after that, if not to the first page. */
+export const signInPage = (error = "", next = "") =>
   shell("Ringkeeper Agents", `<main class="narrow"><h1>${LOGO}</h1>${error ? `<p class="problem" role="alert">${escape(error)}</p>` : ""}
-<form method="post" action="/sign-in"><label for="password">Your home's password</label>
+<form method="post" action="/sign-in">${next ? `<input type="hidden" name="next" value="${escape(next)}">` : ""}<label for="password">Your home's password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus><button class="main">Sign in</button></form></main>`);
 
 export const noPasswordPage = () =>
@@ -37,6 +38,22 @@ export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>N
 
 /** What a private link shows when somebody opens it. It never says whether the link is right. */
 export const linkPage = () => shell("A private link", `<main class="narrow"><h1>Nothing was started</h1><p>A link like this one starts a team when a service sends something to it. Opening it does nothing.</p><p>Put it into the service that should start the team, such as your form or Zapier, where it asks for a webhook address. Whoever has the link can start the team, so don't pass it on.</p></main>`);
+
+/** On which the user lets their Claude in, and says how far. */
+export const allowPage = (o: { app: string; clients: { id: number; name: string }[]; fields: Record<string, string>; problem: string; ticked: number[]; perDay: string }) =>
+  shell(`Connect ${o.app}`, `<main class="narrow form"><section>${mark(48)}<h1>Connect ${escape(o.app)} to your home</h1>${o.problem ? `<p class="problem" role="alert">${escape(o.problem)}</p>` : ""}
+<p>Go on only if you have just started this in ${escape(o.app)} yourself.</p>
+<form method="post" action="/claude/allow">${Object.entries(o.fields).map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`).join("")}
+<fieldset><legend>Which clients may it see?</legend>${o.clients.map((c) => `<label class="check"><input type="checkbox" name="client" value="${c.id}"${o.ticked.includes(c.id) ? " checked" : ""}>${escape(c.name)}</label>`).join("")}</fieldset>
+<p>For these clients it can see your teams, give them work, see how that goes and read results. All of that then also goes to Anthropic, the maker of Claude.</p>
+<p>It can't approve anything, answer a team's question, or change your teams and rules. What a team read from Google stays in your home.</p>
+<label for="perDay">Pieces of work it may give in 24 hours</label><input id="perDay" name="perDay" type="number" min="1" max="100" required value="${escape(o.perDay) || "10"}"><p class="hint">Each one uses your AI plans or keys.</p>
+<div class="buttons"><button class="main" name="do" value="allow">Allow</button><button name="do" value="no" formnovalidate>Don't allow</button></div></form></section></main>`);
+
+export const claudeProblemPage = (problem: string) => shell("Not connected", `<main class="narrow"><h1>Nothing was connected</h1><p>${escape(problem)}</p><p><a href="/">Go to your home</a></p></main>`);
+
+/** What Claude's address shows when somebody opens it in a browser. */
+export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
@@ -66,7 +83,7 @@ li{padding:.7rem 0;border-top:1px solid var(--line)}li:first-child{border-top:0;
 label{display:block;margin-bottom:.25rem}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
 select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
-.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}
+.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}fieldset{border:1px solid var(--line);border-radius:.6rem;margin:0 0 .75rem;padding:.25rem .9rem .5rem}
 .check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem;margin:0}.check input{width:1.3rem;height:1.3rem;margin:0;flex:none;accent-color:var(--main)}.check+.hint{margin-top:0}
 .decide{border-left:4px solid var(--bad);padding-left:.75rem;margin:.5rem 0}
 a.button{display:inline-flex;align-items:center;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);color:inherit;text-decoration:none}
@@ -298,6 +315,38 @@ function phonePage() {
     steps("On an iPhone", ON_PHONE.iphone), steps("On an Android phone", ON_PHONE.android), steps("Then turn on alerts", ON_PHONE.alerts)),
   el("section", {}, el("h2", {}, "Or let your AI app lead you"), el("p", {}, "Copy this text and paste it into Claude, ChatGPT, Grok or another AI app. Never give it a password, a key or a code."),
     text, el("div", { class: "buttons" }, copyButton("Copy the text", PHONE_FOR_AI, text, "main"), button("#/", "Back"))));
+}
+
+/** The user's own Claude: where it is connected, and what it may see. */
+function claudeBox(o) {
+  return el("section", {}, el("h2", {}, "Claude"), o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("h3", {}, a.name),
+    el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client."),
+    el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
+    el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
+      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect")))))
+    : el("p", {}, "Give your teams work and read results from your own Claude, on any device. The work runs on your computers, or with your home's own key when none is on."),
+    el("div", { class: "buttons" }, button("#/claude", o.claude.length ? "Connect another one" : "Connect Claude")));
+}
+function connectClaudePage() {
+  main.className = "form";
+  const at = location.origin + "/claude", address = el("pre", {}, at), line = "claude mcp add --transport http ringkeeper-agents " + at, command = el("pre", {}, line), then = "claude mcp login ringkeeper-agents", login = el("pre", {}, then);
+  main.replaceChildren(el("section", {}, el("h1", {}, "Connect Claude"),
+    el("p", {}, "Then you can ask Claude to give a team work, to see how it goes, and to read what the team made."),
+    el("p", { class: "soft" }, "Your home's address for Claude"), address, copyButton("Copy the address", at, address, "main"),
+    el("ol", {}, ["Open claude.ai/customize/connectors in a browser and sign in.", "Add a custom connector. Name it Ringkeeper Agents and paste the address.", "Press Connect. Your home opens: sign in, tick the clients Claude may see, and press Allow.",
+      "In a chat, ask: Which Ringkeeper teams do I have?"].map((s) => el("li", {}, s))),
+    el("p", {}, "It then works in Claude in the browser, on the computer and on the phone. When Claude asks whether it may give a team work, read first what it wants to send."),
+    el("details", {}, el("summary", {}, "In Claude Code"), el("p", {}, "Run these two in a terminal, one after the other. The second one opens your home, to sign in and choose the clients."), command, copyButton("Copy the first", line, command), login, copyButton("Copy the second", then, login)),
+    el("div", { class: "buttons" }, button("#/", "Back"))));
+}
+function claudeForm(o, id) {
+  const a = o.claude.find((x) => x.id === id);
+  if (!a) throw new Error("That isn't connected any more.");
+  form("What " + a.name + " may see", "#/", "Save", [
+    { note: "It can see these clients' teams, give them work and read results, also of work it didn't give." },
+    ...o.clients.map((c) => ({ name: "c" + c.id, type: "checkbox", label: c.name, value: a.clients.includes(c.id) })),
+    { name: "perDay", label: "Pieces of work it may give in 24 hours", type: "number", min: 1, most: 100, value: a.perDay, hint: "Each one uses your AI plans or keys." },
+  ], (v) => api("edit/save-claude", { id, clients: o.clients.filter((c) => v["c" + c.id]).map((c) => c.id), perDay: v.perDay }));
 }
 
 /** The home's own work: only with a key the user added, and only while no computer could do it. */
@@ -1186,7 +1235,7 @@ function restoredPage(r) {
       r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
       r.after ? el("li", {}, "Teams that start after another one are paused. Turn on the ones you want, on the team's page.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
-      el("li", {}, "Turn on alerts again on each phone.")),
+      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Claude.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
 }
 
@@ -1194,7 +1243,7 @@ function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
-  const side = el("div", { class: "col" }, computers(o), ownBox(o), alertsBox(o), homeBox(o.updates));
+  const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
   const waits = JSON.stringify([o.needs, o.learned, o.updates]);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
@@ -1257,6 +1306,8 @@ function pageFor(hash) {
   } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
+  if (hash === "#/claude") return { form: true, load: async () => null, draw: connectClaudePage };
+  if ((m = of(/^#\/claude\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => claudeForm(o, Number(m[1])) };
   if (hash === "#/phone") return { form: true, load: async () => null, draw: phonePage };
   if (hash === "#/with-ai") return { form: true, load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: withAiPage };
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };

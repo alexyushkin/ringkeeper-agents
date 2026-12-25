@@ -541,6 +541,21 @@ Not there yet: events from a client's tools, such as a new email, and checking a
 - **How hard a model thinks can't be chosen yet.**
 - Not shown with real AIs yet: what Claude and Codex say when a plan doesn't have the model. Their pages don't tell. The tests use the words Claude's program prints and a likely answer of Codex. Any other answer also stops the work, only with less help.
 
+## Using the teams from Claude
+
+The user's own Claude can give work and read results. Checked on 25 December 2026 against claude.com/docs/connectors/building and the protocol's own pages (versions 2026-07-28 and 2025-11-25).
+
+- **The user adds it, and signs in on the home's own page.** One address, `/claude`, works in Claude in the browser, on the computer, on the phone and in Claude Code. Nothing is set up in Anthropic's list of connectors, and the home needs no account there.
+- **No client is ticked beforehand.** The user ticks which ones Claude may see. A team of another client looks the same as one that isn't there. All chats of that Claude see all ticked clients, so Claude is told to keep them apart, but the home can't enforce what happens inside a chat. To keep them strictly apart, tick one client only.
+- **Five things and no more**: see teams, give work, see work, look at one piece, read one result. Approving, answering a lead, rules, teams, connections and limits stay with the signed-in person in the home, because what a chat says can come from a web page it read.
+- **What Claude says is never a rule**, even with "from now on". It isn't looked through for one. Only what the user writes in the home is.
+- **Work that read from Google is only pointed at.** Google's 30 days can't be kept in somebody's chat, so Claude gets how it stands and a link, no texts, not even the request.
+- **Only Claude's own addresses get a key**: Claude's, and one on the user's own computer for Claude Code. Any other app is refused when it introduces itself, and again on the page. Nothing is stored for that, so nobody can fill the home up from outside.
+- **Keys.** The code after "Allow" works once and for 5 minutes. A key works for an hour, then Claude gets a new pair by itself. An old one that comes back after 2 minutes was copied by somebody, so then the whole connection ends. After 60 days without use it ends too. Only hashes are kept, made with the home's password, so a new password also ends every connection.
+- **Limits.** 10 pieces of work in 24 hours unless the user chooses another number, 300 questions an hour, 10 connections. The same request to the same team within 10 minutes is the same work, because Claude sends again when an answer got lost.
+- **Not in the saved home.** A restored home has another address, so Claude is connected again there.
+- **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. **Not tested:** Claude in the browser and on the phone, a home on a real Cloudflare account, and a real AI choosing what to do.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

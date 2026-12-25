@@ -24,6 +24,8 @@ import { isModel, readModels, withModel } from "./shared/models.ts";
 import type { Model } from "./shared/models.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
+import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
+import type { AppId, Said, ShownApp } from "./claude.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { standing } from "./learn.ts";
 import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
@@ -115,6 +117,7 @@ const TABLES = [
   ...CHANGE_TABLES,
   ...GOOGLE_TABLES,
   ...ALERT_TABLES,
+  ...CLAUDE_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -254,7 +257,7 @@ export interface Overview {
   ais: string[];
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
-  runs: { id: number; team: string; request: string; scheduled: boolean; /** What started it, in words, if an event or another team did. */ byEvent: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
+  runs: { id: number; team: string; request: string; scheduled: boolean; /** What started it, in words, if an event, another team or Claude did. */ byEvent: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
@@ -264,6 +267,8 @@ export interface Overview {
   own: { id: number; model: string; doing: string; problem: string; questions: number; dollars: number; unknown: number } | null;
   /** The phones and browsers that get alerts. */
   phones: ShownPhone[];
+  /** Where the user's Claude is connected. */
+  claude: ShownApp[];
   /** What the user said lately that is a rule now, or may be one. */
   learned: Learned[];
 }
@@ -345,6 +350,7 @@ export class Core {
   private readonly google: Google;
   private readonly alerts: Alerts;
   private readonly saved: SavedHome;
+  private readonly claude: FromClaude;
   /** Runs with a job that may read from Google, and no key yet. */
   private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
@@ -363,6 +369,11 @@ export class Core {
     this.teams = new Teams(sql, now);
     this.changes = new Changes(sql, now, this.google);
     this.alerts = new Alerts(sql, now);
+    this.claude = new FromClaude(sql, now, {
+      // Its words are never looked through for a rule: only what the user says here can be one.
+      start: (team, request, once) => this.startRun(team, request, once, "Given through Claude."),
+      page: (run) => this.runPage(run), google: (run) => this.google.ever(run) !== undefined,
+    });
     this.tx(() => this.setUp());
   }
 
@@ -942,6 +953,7 @@ export class Core {
 
   private startedBy(run: Row): string {
     const e = this.teams.starts.eventOf(run.once);
+    if (/^claude:/.test(String(run.once))) return "through Claude";
     return !e ? "" : e.after === null ? "by an event" : `after ${e.after}`;
   }
 
@@ -971,10 +983,38 @@ export class Core {
   /** One change to a client, team, agent, skill, rule, note or file, or who may read one. */
   edit(what: string, sent: Record<string, unknown>): { id: number; key?: string } {
     return this.tx(() => {
-      const done = this.teams.edit(what, sent);
+      const done = what === "save-claude" ? this.claude.save(sent) : what === "remove-claude" ? this.claude.remove(sent.id) : this.teams.edit(what, sent);
       // Jobs keep what they were given, so helpers have nothing new to look at. Only these two can let waiting work go on.
       this.signals = { look: what === "save-tie" || what === "save-tools", news: true };
       return done;
+    });
+  }
+
+  // ---------- The user's own Claude ----------
+
+  /** Only after the user pressed "Allow" on the home's own page. */
+  claudeAllow(app: AppId, sent: Record<string, unknown>, codeHash: string, picked: string): void {
+    this.tx(() => this.claude.allow(app, sent, codeHash, picked));
+  }
+
+  claudePickUp(codeHash: string, picked: string, keyHash: string, renewHash: string): boolean {
+    const ok = this.tx(() => this.claude.pickUp(codeHash, picked, keyHash, renewHash));
+    if (ok) this.signals.news = true;
+    return ok;
+  }
+
+  claudeRenew(app: string, hash: string, keyHash: string, renewHash: string): boolean {
+    return this.tx(() => this.claude.renew(app, hash, keyHash, renewHash));
+  }
+
+  /** null: the key isn't right, or not any more. what: null only asks that. */
+  claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string } | null): Said | null {
+    return this.tx(() => {
+      const app = this.claude.whose(keyHash);
+      if (!app || !what) return app && { text: "" };
+      const said = this.claude.use(app, what.tool, what.args, what.at);
+      if (what.tool === "give_work" && !said.problem) this.signals = { look: true, news: true };
+      return said;
     });
   }
 
@@ -2077,7 +2117,7 @@ export class Core {
   overview(online: number[] = []): Overview {
     const now = this.now();
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], helpers: [], own: null, phones: [], learned: [] };
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], helpers: [], own: null, phones: [], claude: [], learned: [] };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
     return {
@@ -2114,7 +2154,7 @@ export class Core {
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
-      own: this.ownShown(), phones: this.alerts.shown(), learned: this.teams.learned(),
+      own: this.ownShown(), phones: this.alerts.shown(), claude: this.claude.shown(), learned: this.teams.learned(),
     };
   }
 

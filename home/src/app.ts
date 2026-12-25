@@ -7,6 +7,7 @@ import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassw
 import type { OwnAsk } from "./own.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 import { Problem } from "./shared/check.ts";
+import { claudeRoute, isClaudes } from "./connector.ts";
 import { START_KEY, readEvent } from "./starts.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
@@ -14,7 +15,7 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle"
-  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
+  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -56,7 +57,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const page = (body: string, status = 200, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { ...SAFE, "Content-Type": "text/html; charset=utf-8", ...extra } });
 const asset = (body: string, type: string) => new Response(body, { headers: { ...SAFE, "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-cache" } });
-const goHome = (cookie: string) => new Response(null, { status: 303, headers: { ...SAFE, Location: "/", "Set-Cookie": cookie } });
+const goHome = (cookie: string, to = "/") => new Response(null, { status: 303, headers: { ...SAFE, Location: to, "Set-Cookie": cookie } });
+/** Where signing in may lead besides the first page: to letting Claude in, on this home. */
+const NEXT = /^\/claude\/allow\?[\w%.~+*=&-]{1,6000}$/;
 const problem = (message: string, status = 400) => json({ problem: message }, status);
 
 class Refused extends Error {
@@ -120,15 +123,17 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "POST /sign-in") {
     if (!sameOrigin(request)) return problem("That didn't come from this page.", 403);
     if (!(await call("mayTryPassword"))) return page(signInPage("Too many wrong passwords. Wait 10 minutes, then try again."), 429);
-    const typed = String(new URLSearchParams((await request.text()).slice(0, 2_000)).get("password") ?? "");
-    if (await samePassword(typed, settings.password)) return goHome(setCookie(await makeSession(settings.password, settings.now())));
+    const form = new URLSearchParams((await request.text()).slice(0, 8_000));
+    const typed = String(form.get("password") ?? ""), next = String(form.get("next") ?? "");
+    if (await samePassword(typed, settings.password)) return goHome(setCookie(await makeSession(settings.password, settings.now())), NEXT.test(next) ? next : "/");
     await call("passwordWrong");
-    return page(signInPage("That password isn't right. Try again."), 403);
+    return page(signInPage("That password isn't right. Try again.", NEXT.test(next) ? next : ""), 403);
   }
 
   if (pathname.startsWith("/start/")) return startRoute(request, pathname, call);
 
   const signedIn = await validSession(cookieValue(request), settings.password, settings.now());
+  if (isClaudes(pathname)) return claudeRoute({ request, password: settings.password, signedIn, sameOrigin: sameOrigin(request), safe: SAFE, call });
   if (at === "GET /") return page(signedIn ? homePage() : signInPage());
   if (!pathname.startsWith("/api/")) return page(notFoundPage(), 404);
   if (!signedIn) return problem("You're signed out. Reload the page and sign in.", 401);

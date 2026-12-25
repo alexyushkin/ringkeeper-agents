@@ -45,7 +45,7 @@ Stop, tell them what to do, and wait. That is also so when you can use their bro
 - Choosing the password, and pasting any key, code or private link.
 - Opening the app although Windows or the Mac warns. Tell them it isn't signed yet, and that they should only go on if they got it from the address in step 2.
 - Anything that costs money.
-- In the home: **Approve**, **Decline**, answers to the lead, and yes or no to a rule. Those are the person's own decisions.
+- In the home: **Allow** for Claude and which clients it may see, **Approve**, **Decline**, answers to the lead, and yes or no to a rule. Those are the person's own decisions.
 
 ## What is secret, and where it goes
 
@@ -104,6 +104,7 @@ Under **Clients and their teams**, **Add a team** makes another one for that cli
 - **Updates with one button.** In Cloudflare open Workers & Pages, the home, **Settings**, **Builds**, **Deploy Hooks**. The person presses **Add**, gives it any name, chooses the branch **main**, presses **Save**, copies the link and pastes it in the home under **Updates**.
 - **The home and its alerts on a phone.** The steps are under "On a phone" below.
 - **Teams that start by themselves.** On the team's page: **Add a schedule** for set times, or **Add a private link** for a service such as a website's form, Zapier or n8n. The person writes what the team should do each time, presses **Make the link**, copies the link and pastes it into the service where it asks for a webhook address. It sends with POST, best as JSON. Each start uses their AI plan, so let them choose how many there may be in 24 hours. **Start after another team** starts it when another team of the same client is done.
+- **Their teams from their own Claude.** In the home, **Connect Claude** shows the address and the steps. In claude.ai/customize/connectors the person adds a custom connector named Ringkeeper Agents with that address and presses **Connect**. The home opens: they sign in, tick the clients Claude may see, and press **Allow** themselves. Work given this way uses their AI plan too, up to the number they choose there.
 - **Work while no computer is on.** The home, **When no computer is on**, **Add a key**.
 - **Their clients' tools.** With Ringkeeper Connect on the same computer: **Choose clients** in the app, then choose on the team's page what each agent may use.
 

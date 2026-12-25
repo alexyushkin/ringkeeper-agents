@@ -72,6 +72,14 @@ Neither has been tried with the real service yet, only with made-up ones. In `he
 
 `npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid key, then the local model.
 
+## From your own Claude
+
+Give a team work, see how it goes and read results in a chat with Claude, in the browser, on the computer or on the phone. In your home press **Connect Claude** and follow the steps there. You sign in on your home's own page and tick the clients Claude may see. None is ticked beforehand.
+
+Claude can't approve anything, answer a lead's question, make a rule or change a team. What a team read from Google stays in your home. You choose how many pieces of work it may give in 24 hours, and **Disconnect** ends it at once. What it reads goes to Anthropic, like everything in a chat with Claude.
+
+Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. Claude in the browser hasn't been tried yet.
+
 ## When no computer is on
 
 Work waits, and the page says for which computer. Or your home goes on by itself: press **Add a key** under **When no computer is on** and paste an OpenRouter key with a spending limit. Make one just for this. Your home keeps it locked and never shows it again.

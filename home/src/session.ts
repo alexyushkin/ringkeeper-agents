@@ -35,6 +35,11 @@ export async function validSession(value: string | null, password: string, now: 
   return crypto.subtle.verify("HMAC", await key(password), sig, enc.encode(m[1]));
 }
 
+/** A hash that holds only with this password, so a new password also ends what was let in with the old one. */
+export async function keyed(password: string, text: string): Promise<string> {
+  return hex(await crypto.subtle.sign("HMAC", await key(password), enc.encode(`claude:${text}`)));
+}
+
 /** Compares hashes, in the same time whatever was typed. */
 export async function samePassword(typed: string, expected: string): Promise<boolean> {
   const [a, b] = await Promise.all([sha256(typed), sha256(expected)]);

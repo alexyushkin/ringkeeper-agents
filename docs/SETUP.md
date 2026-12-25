@@ -57,6 +57,13 @@ Your home has a team to start with. Write what it should do and press **Ask the 
   Whoever has the link can start that team, but can't see or approve anything. What comes through it is information for the team, never an instruction. If the link got into the wrong hands, press **New link**: the old one stops at once.
 
   **Start after another team** starts it when another team of the same client is done, such as a team that writes after one that researches. You choose whether that team's answer goes along.
+- **Your teams from your own Claude.** In your home press **Connect Claude** and copy the address there.
+  1. Open claude.ai/customize/connectors in a browser and sign in.
+  2. Add a custom connector. Name it Ringkeeper Agents and paste the address.
+  3. Press **Connect**. Your home opens. Sign in there, tick the clients Claude may see, choose how many pieces of work it may give in 24 hours, and press **Allow**.
+  4. In a chat, ask: "Which Ringkeeper teams do I have?"
+
+  Claude then gives your teams work and reads what they made. It can't approve or change anything in your home. Press **Allow** only if you have just started this in Claude yourself. Under **Claude** in your home you can change the clients or press **Disconnect**.
 - **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
 
 ## On your phone
@@ -94,14 +101,14 @@ Your teams, work, settings and keys stay as they are.
 
 ## Keep a copy, or move
 
-In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. In a new home, choose that file there, then add your computers again.
+In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. In a new home, choose that file there, then add your computers again, and connect Claude again if you use it.
 
 ## If something doesn't work
 
 - **"No computer is on"**: look at the app on that computer. Its icon has a grey dot when it is off.
 - **"Can't reach your home"**: check the internet there. Finished work is kept, and sent once the connection is back.
 - **An AI is signed out, or its key is refused**: the app and your home say which one, and what to do.
-- **You forgot the password**: in Cloudflare open your home, then **Settings**, **Variables and Secrets**, and give HOME_PASSWORD a new value. Everybody has to sign in again.
+- **You forgot the password**: in Cloudflare open your home, then **Settings**, **Variables and Secrets**, and give HOME_PASSWORD a new value. Everybody has to sign in again, and Claude has to be connected again.
 - **Your home shows an error after an update**: your data is safe. In Cloudflare open your home, then **Deployments**, to see why, and press **Retry build**.
 - **Removing the app** leaves what the helper kept, in the folder .ringkeeper-agents in your user folder. Press **Leave this home** in the app first if you want its keys gone.
 
