@@ -20,7 +20,7 @@ You need [Node.js](https://nodejs.org) 24 or newer. Nothing is sent to Cloudflar
 
 1. In `home/`, run `npm ci`. Copy `.dev.vars.example` to `.dev.vars` and put a password of at least 10 characters in it.
 2. Run `npm run dev`, then open the address it shows and sign in.
-3. Press **Add a computer**. In `helper/`, run the command it shows, then `npm run helper -- start`.
+3. Press **Add a computer**. In `helper/`, run the command it shows, then `npm run helper -- start`. Or use the app, see below.
 4. Ask the team for something, such as "Find 10 suppliers of paper bags".
 
 Under **Teams** you can make more teams, each for one client, and set who is in them: instructions, skills, AI, rules and limits. A reviewer checks the results without knowing who made them, and your home checks your writing rules itself.
@@ -40,6 +40,14 @@ A member can have a main AI and a backup, under Change on the team's page. The b
 Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
 After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It does so twice, for a job without tools and for one with tools. It uses nothing of your plan.
+
+## The helper as an app
+
+For Windows and Mac there is an app, so nobody needs a terminal. It has a window and an icon in the tray that says whether the helper works. It starts when you sign in to the computer, starts the helper again after a crash, and keeps your keys in the system's own key store.
+
+There is no finished download yet. To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows and a Mac warn before they open it.
+
+Removing the app leaves what the helper kept, in `.ringkeeper-agents` in your user folder. Press **Leave this home** in the app first if you want its keys gone.
 
 ## A key of your own, or a local model
 

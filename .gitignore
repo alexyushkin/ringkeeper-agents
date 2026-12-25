@@ -5,6 +5,10 @@ build/
 coverage/
 *.tsbuildinfo
 
+# The app: the installers, and the Node that goes into them
+/app/release/
+/app/node/
+
 # Cloudflare local state
 .wrangler/
 

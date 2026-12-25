@@ -1,0 +1,263 @@
+// The app's window. It shows what the helper says and asks for what the user wants. Everything is put in as plain text.
+import type { ClientHere, Plan } from "../../helper/src/desk.ts";
+import type { Agents, Shown } from "./preload.ts";
+
+declare const agents: Agents;
+
+type Child = Node | string | false | null | undefined;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, has: Record<string, unknown> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(has)) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v as EventListener);
+    else if (k in e) (e as Record<string, unknown>)[k] = v;
+    else e.setAttribute(k, String(v));
+  }
+  e.append(...children.filter((c) => c !== false && c !== null && c !== undefined) as (Node | string)[]);
+  return e;
+}
+const main = document.getElementById("main")!;
+const problem = document.getElementById("problem")!;
+const say = (text: string) => {
+  problem.textContent = text;
+  problem.hidden = !text;
+  if (text) problem.scrollIntoView();
+};
+
+/** Runs what a button does, once at a time, and says what went wrong. */
+async function doing(button: HTMLButtonElement, what: () => Promise<unknown>): Promise<void> {
+  say("");
+  button.disabled = true;
+  try {
+    await what();
+  } catch (e) {
+    say(e instanceof Error ? e.message : "Something went wrong. Try again.");
+  } finally {
+    button.disabled = false;
+  }
+}
+const press = (label: string, what: () => Promise<unknown>, look = ""): HTMLButtonElement => {
+  const b: HTMLButtonElement = el("button", { type: "button", className: look, onclick: () => void doing(b, what) }, label);
+  return b;
+};
+const go = (label: string, where: string) => press(label, () => agents.go(where), "link");
+
+let s: Shown;
+let plans: Plan[] | null = null;
+let clients: { clients: ClientHere[]; connect: string; problem: string } | null = null;
+/** What the user has open. A form is never drawn again while it is being filled in. */
+let open: "" | "add" | "ai" | "clients" | "leave" = "";
+
+const PRACTICE = "Practice AI one";
+const AIS = [
+  { name: "Claude", say: "On your own Claude plan, through Claude Code.", place: "claude" },
+  { name: "Codex", say: "On your own ChatGPT plan, through Codex.", place: "codex" },
+  { name: "OpenRouter", say: "With a key of yours. Each question costs money, so the key needs a spending limit.", place: "openrouter", model: "Model, such as maker/model", key: true },
+  { name: "Ollama", say: "A model on this computer. Free, and nothing leaves this computer.", place: "ollama", model: "Model" },
+  { name: PRACTICE, say: "Made up and free. It only shows how things work." },
+];
+
+async function lookAtPlans(): Promise<void> {
+  plans = null;
+  plans = await agents.ask<Plan[]>({ do: "plans" });
+}
+
+/** What the user has to do before Claude or Codex can work here. */
+function planNote(name: string, place: string, again: () => void): HTMLElement | null {
+  const p = plans?.find((x) => x.name === name);
+  if (!["Claude", "Codex"].includes(name)) return null;
+  if (!p) return el("p", { className: "soft" }, "Looking whether it is ready…");
+  if (p.is === "ready") return el("p", { className: "on" }, "Ready to use here.");
+  const check = press("Check again", async () => {
+    await lookAtPlans();
+    again();
+  }, "link");
+  if (p.is === "missing") return el("p", { className: "look" }, "It isn't installed on this computer. ", go("How to install it", place), " ", check);
+  if (p.is === "signed_out") return el("p", { className: "look" }, "It is signed out. ", press("Sign in", () => agents.ask({ do: "sign-in", ai: name }), "link"), " opens its own window. Then ", check);
+  return el("p", { className: "look" }, p.text, " ", check);
+}
+
+/** The fields for one AI, and what was put in them. */
+function aiFields(a: (typeof AIS)[number]): { box: HTMLElement; read: () => { model: string; key: string } } {
+  const key = el("input", { type: "password", id: `key-${a.name}`, autocomplete: "off", placeholder: "sk-or-…" });
+  const model = el("input", { type: "text", id: `model-${a.name}`, autocomplete: "off", spellcheck: false });
+  return {
+    box: el("div", { className: "inside" },
+      el("p", { className: "soft" }, a.say, " ", !!a.model && go(a.key ? "Make a key" : "Get Ollama", a.place!)),
+      a.key && el("div", {}, el("label", { htmlFor: key.id }, "Key"), key),
+      !!a.model && el("div", {}, el("label", { htmlFor: model.id }, a.model), model, a.key && el("p", { className: "soft" }, go("Look for a model", "models")))),
+    read: () => ({ model: model.value.trim(), key: key.value.trim() }),
+  };
+}
+
+function addForm(): HTMLElement {
+  const home = el("input", { type: "text", id: "home", autocomplete: "off", spellcheck: false, placeholder: "https://…" });
+  const code = el("input", { type: "text", id: "code", autocomplete: "off", spellcheck: false });
+  const name = el("input", { type: "text", id: "name", autocomplete: "off", value: s.system === "darwin" ? "My Mac" : "My computer" });
+  const atOnce = el("select", { id: "at-once" }, ...[1, 2, 3, 4, 5].map((n) => el("option", { value: String(n), selected: n === 2 }, String(n))));
+  const chosen = AIS.map((a) => {
+    const fields = aiFields(a);
+    const note = el("div", {});
+    const draw = () => note.replaceChildren(planNote(a.name, a.place ?? "", drawAll) ?? "");
+    const box = el("input", { type: "checkbox", id: `ai-${a.name}` });
+    fields.box.append(note);
+    fields.box.hidden = true;
+    box.addEventListener("change", () => (fields.box.hidden = !box.checked));
+    return { a, box, fields, draw, all: el("div", {}, el("label", { className: "check" }, box, a.name === PRACTICE ? "Practice AI" : a.name === "Ollama" ? "A model on this computer" : a.name), fields.box) };
+  });
+  const drawAll = () => chosen.forEach((c) => c.draw());
+  void lookAtPlans().then(drawAll, () => {});
+  drawAll();
+  const add = press("Add this computer", async () => {
+    const used = chosen.filter((c) => c.box.checked);
+    await agents.ask({
+      do: "add", home: home.value.trim(), code: code.value.trim(), name: name.value.trim(), atOnce: Number(atOnce.value), ais: used.map((c) => c.a.name),
+      models: Object.fromEntries(used.filter((c) => c.a.model).map((c) => [c.a.name, c.fields.read().model])), key: used.find((c) => c.a.key)?.fields.read().key,
+    });
+    open = "";
+    await reload();
+  }, "main");
+  return el("section", {}, el("h1", {}, "Add this computer"),
+    el("p", { className: "soft" }, "Open your home in the browser, press Add a computer, and copy its address and the code from there."),
+    el("label", { htmlFor: "home" }, "Your home's address"), home,
+    el("label", { htmlFor: "code" }, "Code"), code,
+    el("label", { htmlFor: "name" }, "What to call this computer"), name,
+    el("h2", {}, "Which AIs may work here"), ...chosen.map((c) => c.all),
+    el("label", { htmlFor: "at-once" }, "Jobs at the same time"), atOnce,
+    el("div", { className: "buttons" }, add));
+}
+
+const close = (label = "Cancel") => press(label, async () => {
+  open = "";
+  draw();
+}, "quiet");
+
+function aiSection(): HTMLElement {
+  const { ais } = s.now!;
+  const free = AIS.filter((a) => a.model || !ais.some((x) => x.name === a.name));
+  if (open === "ai") {
+    const which = el("select", { id: "which" }, ...free.map((a) => el("option", { value: a.name }, a.name === PRACTICE ? "Practice AI" : a.name)));
+    const place = el("div", {});
+    let fields = aiFields(free[0]);
+    const change = () => {
+      const a = free.find((x) => x.name === which.value)!;
+      fields = aiFields(a);
+      place.replaceChildren(fields.box);
+      const note = el("div", {});
+      const again = () => note.replaceChildren(planNote(a.name, a.place ?? "", again) ?? "");
+      fields.box.append(note);
+      again();
+      if (!plans) void lookAtPlans().then(again, () => {});
+    };
+    which.addEventListener("change", change);
+    change();
+    return el("section", {}, el("h2", {}, "Add or change an AI"), el("label", { htmlFor: "which" }, "AI"), which, place,
+      el("div", { className: "buttons" }, press("Save", async () => {
+        const { model, key } = fields.read();
+        await agents.ask({ do: "use", ai: which.value, ...(model ? { model } : {}), ...(key ? { key } : {}) });
+        open = "";
+        await reload();
+      }, "main"), close()));
+  }
+  return el("section", {}, el("h2", {}, "AIs on this computer"),
+    el("ul", {}, ...ais.map((a) => el("li", {},
+      el("div", { className: "row" }, el("div", {}, el("h3", {}, a.name === PRACTICE ? "Practice AI" : a.name), !!a.model && el("p", { className: "soft" }, a.model)),
+        ais.length > 1 && press("Remove", () => agents.ask({ do: "drop", ai: a.name }), "quiet")),
+      !!a.wrong && el("p", { className: "look" }, a.wrong, " ", /signed out/.test(a.wrong) && press("Sign in", () => agents.ask({ do: "sign-in", ai: a.name }), "link"))))),
+    el("div", { className: "buttons" }, press("Add or change an AI", async () => {
+      open = "ai";
+      draw();
+    }), ais.some((a) => a.wrong) && press("Check again", () => agents.ask({ do: "check" }))));
+}
+
+function clientSection(): HTMLElement {
+  if (open !== "clients") {
+    return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
+      el("p", { className: "soft" }, "Your teams can look things up for a client through Ringkeeper Connect on this computer, once you choose which client is which."),
+      el("div", { className: "buttons" }, press("Choose clients", async () => {
+        clients = await agents.ask({ do: "clients" });
+        open = "clients";
+        draw();
+      })));
+  }
+  const look = async () => {
+    clients = await agents.ask({ do: "clients" });
+    draw();
+  };
+  return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
+    clients!.problem ? el("p", { className: "look" }, clients!.problem) : el("pre", {}, clients!.connect),
+    el("ul", {}, ...clients!.clients.map((c) => {
+      const as = el("input", { type: "text", id: `as-${c.id}`, value: c.as, autocomplete: "off", spellcheck: false });
+      return el("li", {}, el("label", { htmlFor: as.id }, `${c.name} is called this in Connect`), as,
+        el("div", { className: "buttons" }, press("Save", async () => {
+          if (as.value.trim()) await agents.ask({ do: "link", client: c.id, name: c.name, as: as.value.trim() });
+          else await agents.ask({ do: "unlink", client: c.id });
+          await look();
+        }), !!c.as && press("Take back", async () => {
+          await agents.ask({ do: "unlink", client: c.id });
+          await look();
+        }, "quiet")));
+    })),
+    el("div", { className: "buttons" }, close("Done")));
+}
+
+function homeSection(): HTMLElement {
+  const start = el("input", { type: "checkbox", id: "start", checked: s.startWithComputer, onchange: () => void agents.startWithComputer(start.checked).catch(() => {}) });
+  return el("section", {}, el("h2", {}, "This computer"),
+    el("label", { className: "check" }, start, "Start when I sign in to this computer"),
+    open === "leave"
+      ? el("div", {}, el("p", {}, "This computer stops working for your home and forgets its key. What isn't sent yet is lost. If your home still exists, remove this computer there too."),
+        el("div", { className: "buttons" }, press("Leave this home", async () => {
+          await agents.ask({ do: "leave" });
+          open = "";
+          await reload();
+        }, "main"), close()))
+      : el("div", { className: "buttons" }, press("Leave this home", async () => {
+        open = "leave";
+        draw();
+      }, "quiet")));
+}
+
+/** Drawn again and again, so the page keeps what the user opened. */
+let linesOpen = false;
+const statusBox = () => {
+  const { now, status } = s;
+  const home = now?.home;
+  const details = el("details", { open: linesOpen, ontoggle: () => (linesOpen = details.open) }, el("summary", { className: "soft" }, "What happened"),
+    el("pre", {}, s.lines.slice(-30).toReversed().map((l) => `${new Date(l.at).toLocaleTimeString()}  ${l.line}`).join("\n") || "Nothing yet."));
+  return el("section", { id: "status" }, el("h1", { className: status.is, "data-is": status.is }, status.title), !!status.more && el("p", {}, status.more),
+    !!home && el("p", { className: "soft" }, `${home.name}, added to ${home.address.replace(/^https?:\/\//, "")}`),
+    !!now?.jobs.length && el("ul", {}, ...now.jobs.map((j) => el("li", {}, j.replace(/^"|"$/g, "")))),
+    !!now?.unsent && el("p", { className: "soft" }, `${now.unsent} finished ${now.unsent === 1 ? "thing" : "things"} to send.`),
+    !!home && el("div", { className: "buttons" },
+      now!.on ? press("Stop", () => agents.ask({ do: "stop" })) : press("Start", () => agents.ask({ do: "start" }), "main"),
+      press("Open your home", () => agents.go("home"))),
+    !!home && details);
+};
+
+function draw(): void {
+  document.getElementById("version")!.textContent = s.version;
+  const { now } = s;
+  if (!now) return main.replaceChildren(statusBox());
+  if (!now.home) {
+    if (open !== "add" || !main.querySelector("#home")) {
+      open = "add";
+      main.replaceChildren(...(s.status.is === "look" ? [statusBox()] : []), addForm());
+    }
+    return;
+  }
+  if (open === "add") open = "";
+  main.replaceChildren(statusBox(), aiSection(), clientSection(), homeSection());
+}
+/** While a form is open only the status changes, so nothing typed is lost. */
+function news(next: Shown): void {
+  const before = s;
+  s = next;
+  if (open && open !== "add" && before.now?.home && next.now?.home) return main.querySelector("#status")?.replaceWith(statusBox());
+  draw();
+}
+const reload = async () => {
+  s = await agents.shown();
+  draw();
+};
+agents.onShown((next) => news(next));
+void reload();

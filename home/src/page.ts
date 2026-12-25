@@ -233,9 +233,11 @@ function needsBox(o) {
 
 function computers(o) {
   const code = pairing && pairing.until > o.now ? el("div", {},
-    el("p", {}, "On the other computer, start the helper with this code:"), el("p", { class: "code" }, pairing.code),
-    el("pre", {}, "npm run helper -- pair " + location.origin + " " + pairing.code),
-    el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + ".")) : null;
+    el("p", {}, "On the computer that should work for your teams, open the Ringkeeper Agents app and type these two:"),
+    el("p", { class: "soft" }, "Your home's address"), el("pre", {}, location.origin), el("p", { class: "soft" }, "Code"), el("p", { class: "code" }, pairing.code),
+    el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + "."),
+    el("p", {}, el("a", { href: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest", target: "_blank", rel: "noreferrer" }, "Get the app"), " for Windows or Mac."),
+    el("details", {}, el("summary", {}, "On a server, without the app"), el("pre", {}, "npm run helper -- pair " + location.origin + " " + pairing.code))) : null;
   return el("section", {}, el("h2", {}, "Computers"),
     o.helpers.length ? el("ul", {}, o.helpers.map((h) => el("li", {},
       el("div", { class: "row" }, el("h3", {}, h.name), h.problem ? tag("stuck", "Needs attention") : tag(h.online ? "online" : "offline", h.online ? "Online" : "Offline")),
@@ -413,7 +415,7 @@ function connectBox(t) {
     t.connections.length ? [el("h3", {}, "Where each one is used"), soft("For all teams of " + t.client.name + "."), el("ul", {}, t.connections.map((c) => el("li", {}, el("div", { class: "row" },
       el("span", {}, c.name + ": " + (c.tied ? "only on " + tiedWords(c.tied) : "any computer that has it")), el("a", { href: "#/team/" + t.id + "/connection/" + encodeURIComponent(c.id) + "/where", "aria-label": "Choose computers for " + c.name }, "Choose")))))] : null,
     el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
-      el("p", {}, "On the computer with Ringkeeper Connect, open the helper's folder and type this, with the client's name as it is in Connect:"),
+      el("p", {}, "On the computer with Ringkeeper Connect, open the Ringkeeper Agents app, press Choose clients and type what " + t.client.name + " is called in Connect. Without the app, type this in the helper's folder:"),
       el("pre", {}, 'npm run helper -- link "' + t.client.name + '" "' + (t.links.length ? t.links[0].as : t.client.name) + '"'),
       soft("It can only be chosen there, so nothing on the web can point a team at another client. New tools in Connect show up here within an hour, or when the helper is started again.")));
 }

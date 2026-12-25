@@ -1,0 +1,167 @@
+// The parts of the app that need no window: keeping the helper running, keeping its keys, and what is said about it.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { createRequire } from "node:module";
+import { dirname, join, relative } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import type { Now } from "../../helper/src/desk.ts";
+import { startLocalHome } from "../../home/test/local-home.ts";
+import { Keeper } from "../src/keeper.ts";
+import type { KeeperParts } from "../src/keeper.ts";
+import { Keys } from "../src/keys.ts";
+import type { Lock } from "../src/keys.ts";
+import { statusOf } from "../src/words.ts";
+import { until } from "./drive.ts";
+
+/** Stands in for the system's key store. It isn't a real lock: it only shows what goes in and out. */
+const lock: Lock & { there: boolean } = { there: true, isAsyncEncryptionAvailable: async () => lock.there, encryptStringAsync: async (t: string) => Buffer.from(`locked:${Buffer.from(t).toString("base64")}`),
+  decryptStringAsync: async (b: Buffer) => {
+    if (!b.toString().startsWith("locked:")) throw new Error("no");
+    return { result: Buffer.from(b.toString().slice(7), "base64").toString(), shouldReEncrypt: false };
+  } };
+
+let folder: string;
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "agents-app-"));
+  lock.there = true;
+});
+afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}));
+
+describe("keys", () => {
+  test("are kept locked, replaced whole, and gone when there are none", async () => {
+    const keys = new Keys(join(folder, "app", "keys"), lock);
+    assert.deepEqual(await keys.open(), {});
+    await keys.keep({ home: "made-up-key" });
+    assert.ok(!readFileSync(join(folder, "app", "keys"), "utf8").includes("made-up-key"));
+    assert.deepEqual(await keys.open(), { home: "made-up-key" });
+    lock.there = false;
+    await assert.rejects(keys.keep({ home: "another" }));
+    assert.deepEqual(await keys.open(), { home: "made-up-key" }, "still the one before");
+    await keys.keep({});
+    assert.ok(!existsSync(join(folder, "app", "keys")));
+  });
+
+  test("that can't be opened stay where they are", async () => {
+    writeFileSync(join(folder, "keys"), "from another computer");
+    assert.deepEqual(await new Keys(join(folder, "keys"), lock).open(), {});
+    assert.ok(existsSync(join(folder, "keys")));
+  });
+});
+
+describe("the keeper", () => {
+  let home: Awaited<ReturnType<typeof startLocalHome>>;
+  let wants: boolean[];
+  let lines: string[];
+  let keeper: Keeper;
+  const make = (more: Partial<KeeperParts> = {}, wanted = true) => (keeper = new Keeper({
+    node: process.execPath, desk: fileURLToPath(new URL("../../helper/src/desk.ts", import.meta.url)), folder, comeBack: [], keys: new Keys(join(folder, "app", "keys"), lock),
+    env: { ...process.env, RINGKEEPER_DATA_DIR: join(folder, "no-connect") }, onNow: () => {}, onLine: (l) => lines.push(l), onWanted: (w) => wants.push(w), wait: { first: 100, most: 400, calm: 60_000 }, ...more,
+  }, wanted));
+  const add = () => {
+    home.core.addPairing(createHash("sha256").update("ABCDEFGH").digest("hex"));
+    return keeper.do({ do: "add", home: home.url, code: "ABCDEFGH", name: "Laptop A", ais: ["Practice AI one"] });
+  };
+  /** The helper's own number, from the file that says who has the folder. */
+  const pid = () => Number(readFileSync(join(folder, "helper.lock"), "utf8").split(" ")[0]);
+  beforeEach(async () => {
+    home = await startLocalHome();
+    wants = [];
+    lines = [];
+  });
+  afterEach(async () => {
+    await keeper.quit(5_000);
+    await home.stop();
+  });
+
+  test("starts the helper, and starts it again when it crashes, with its key", { timeout: 60_000 }, async () => {
+    await make().start();
+    await add();
+    await until("it to work", () => keeper.now?.reached);
+    for (let i = 0; i < 2; i++) {
+      const before = pid();
+      process.kill(before, "SIGKILL");
+      await until("another one", () => keeper.now?.working && keeper.now.reached && pid() !== before);
+    }
+    assert.equal(lines.filter((l) => /starts again/.test(l)).length, 2);
+    await keeper.quit();
+    assert.ok(!existsSync(join(folder, "helper.lock")), "it ended by itself, and tidied up");
+  });
+
+  test("off stays off, also after a crash or a new start of the app", { timeout: 60_000 }, async () => {
+    await make().start();
+    await add();
+    await keeper.do({ do: "stop" });
+    assert.deepEqual(wants, [false]);
+    await until("off", () => keeper.now && !keeper.now.working);
+    await keeper.quit();
+    await make({}, false).start();
+    await until("its home", () => keeper.now?.home);
+    assert.ok(!keeper.now!.on && !keeper.now!.working);
+    await keeper.do({ do: "start" });
+    await until("it to work", () => keeper.now?.working);
+    assert.deepEqual(wants, [false, true]);
+  });
+
+  test("a helper that can't start is tried less and less often, and a question to it is answered", { timeout: 60_000 }, async () => {
+    const desk = join(folder, "broken.mjs");
+    writeFileSync(desk, "process.exit(1)");
+    const at: number[] = [];
+    make({ desk, onLine: () => at.push(Date.now()) });
+    const first = keeper.start();
+    await until("four tries", () => at.length >= 4);
+    await first;
+    assert.ok(at[3] - at[2] > at[1] - at[0], "the wait grows");
+    assert.ok(keeper.failed >= 4);
+    await until("nothing running", () => !keeper.up);
+    await assert.rejects(keeper.do({ do: "check" }), /starts again|starting/);
+  });
+
+  test("a key store that refuses changes nothing", { timeout: 60_000 }, async () => {
+    await make().start();
+    lock.there = false;
+    await assert.rejects(add(), /didn't take the key/);
+    assert.ok(!existsSync(join(folder, "settings.json")));
+  });
+});
+
+test("the tray and the window say what matters most", () => {
+  const well: Now = { home: { address: "https://home.example.com", name: "Laptop A", atOnce: 2 }, on: true, working: true, jobs: [], change: false, reached: true, unsent: 0, ais: [{ name: "Claude", model: "", wrong: "" }, { name: "Codex", model: "", wrong: "" }], problem: "" };
+  const says = (n: Partial<Now> | null) => {
+    const s = statusOf(n && { ...well, ...n });
+    return `${s.is}: ${s.title}`;
+  };
+  assert.equal(says({}), "on: Ready");
+  assert.equal(says({ jobs: ["a", "b"] }), "on: Working on 2 jobs");
+  assert.equal(says({ change: true }), "on: Making a change you approved");
+  assert.equal(says({ reached: false, jobs: ["a"] }), "look: Can't reach your home");
+  assert.equal(says({ on: false, working: false }), "off: Off");
+  assert.equal(says({ working: false, problem: "Another one." }), "look: Waiting");
+  assert.equal(says({ home: null, on: false }), "off: Not added to a home yet");
+  assert.equal(says({ home: null, problem: "Removed." }), "look: Not added to a home");
+  const signedOut = { name: "Claude", model: "", wrong: "Claude is signed out." };
+  assert.equal(says({ ais: [signedOut, well.ais[1]] }), "look: One AI needs you");
+  assert.equal(says({ ais: [signedOut] }), "look: Can't work now");
+  assert.equal(says(null), "off: Starting");
+  assert.equal(statusOf(null, 3).title, "The helper can't start");
+});
+
+test("the installer brings along every file the helper needs", () => {
+  const repo = fileURLToPath(new URL("../..", import.meta.url));
+  const config = createRequire(import.meta.url)("../electron-builder.config.cjs") as { extraResources: { from: string; to: string }[] };
+  const brought = config.extraResources.map((r) => r.from.replace("../", "")).filter((f) => /^(helper|home)/.test(f));
+  const seen = new Set<string>();
+  const look = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const name = relative(repo, file).replaceAll("\\", "/");
+    assert.ok(brought.some((b) => name === b || name.startsWith(`${b}/`)), `${name} isn't brought along`);
+    // The .ts files it imports, and those it starts as programs of their own. Types alone aren't needed.
+    for (const [, from] of readFileSync(file, "utf8").matchAll(/(?:^import (?!type )[^;]*?from |new URL\()"(\.[^"]+\.ts)"/gm)) look(join(dirname(file), from));
+  };
+  look(join(repo, "helper/src/desk.ts"));
+  assert.ok(seen.size > 25 && [...seen].some((f) => f.endsWith("guard.ts")) && [...seen].some((f) => f.endsWith("pdf-text.ts")));
+});

@@ -3,13 +3,17 @@
 // The app asks, one message each, and this answers. Nothing is asked over the network.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { DIRECT, NAMES } from "./ais.ts";
+import { aiNamed } from "./ais.ts";
+import { CLAUDE } from "./claude.ts";
 import { HomeClient, NoAnswer, Refused, Removed } from "./client.ts";
+import { CODEX } from "./codex.ts";
 import { ConnectSays } from "./connect.ts";
 import { widerPath } from "./find.ts";
 import type { Helper } from "./helper.ts";
 import { addComputer, connectOf, dropAi, helperOf, inTheWayOf, linkClient, unlinkClient, useAi } from "./setup.ts";
 import type { Adding } from "./setup.ts";
+import { openSignIn } from "./sign-in.ts";
+import { NotStarted } from "./program.ts";
 import { InUse, Store } from "./store.ts";
 
 /** What the window and the tray show. */
@@ -31,9 +35,9 @@ export interface Now {
 export type Ask =
   | { do: "open"; keys: Record<string, string> }
   | ({ do: "add"; key?: string } & Adding)
-  | { do: "start" | "stop" | "check" | "leave" | "clients" | "end" }
+  | { do: "start" | "stop" | "check" | "leave" | "clients" | "plans" | "end" }
   | { do: "use"; ai: string; model?: string; key?: string }
-  | { do: "drop"; ai: string }
+  | { do: "drop" | "sign-in"; ai: string }
   | { do: "link"; client: number; name: string; as: string }
   | { do: "unlink"; client: number };
 /** From the app. */
@@ -41,6 +45,8 @@ export type ToDesk = { ask: number; what: Ask } | { kept: number; problem?: stri
 /** To the app. */
 export type FromDesk = { answer: number; value?: unknown; problem?: string } | { keep: number; keys: Record<string, string> } | { now: Now } | { line: string; at: number };
 
+/** Whether a program that works on the user's own plan can be used here. */
+export interface Plan { name: string; is: "ready" | "missing" | "signed_out" | "other"; text: string }
 export interface ClientHere { id: number; name: string; as: string }
 
 /** How often it looks whether there is something new to show, and tries again when another helper has this folder. */
@@ -91,6 +97,7 @@ class Desk {
   private answer(a: Ask): Promise<unknown> {
     // Looking doesn't wait, and nothing waits for it: Connect can take a minute.
     if (a.do === "clients") return this.clients();
+    if (a.do === "plans") return Promise.all([CLAUDE, CODEX].map((name) => this.plan(name)));
     const done = this.line.then(() => this.act(a));
     this.line = done.catch(() => {});
     return done;
@@ -104,6 +111,7 @@ class Desk {
       return;
     }
     if (a.do === "end") return this.end();
+    if (a.do === "sign-in") return openSignIn(a.ai, store.folder);
     if (a.do === "stop") {
       this.on = false;
       this.problem = "";
@@ -142,6 +150,15 @@ class Desk {
     // The home hears it from the helper, or right here while that is off.
     if (this.helper) await this.afresh();
     else await new HomeClient(saved).tell(await connectOf(store).report());
+  }
+
+  private async plan(name: string): Promise<Plan> {
+    try {
+      const a = await aiNamed(name, this.store.folder, undefined).ready!();
+      return { name, is: !a ? "ready" : a.what === "missing" || a.what === "signed_out" ? a.what : "other", text: a?.detail ?? "" };
+    } catch (e) {
+      return { name, is: e instanceof NotStarted ? "missing" : "other", text: e instanceof NotStarted ? "" : `${name} couldn't be checked on this computer. Try again.` };
+    }
   }
 
   private async clients(): Promise<{ clients: ClientHere[]; connect: string; problem: string }> {
@@ -260,9 +277,6 @@ class Desk {
     this.send({ now });
   }
 }
-
-/** Every AI the window can offer, and which of them need a model. */
-export const OFFERED = Object.entries(NAMES).map(([id, name]) => ({ id, name, model: DIRECT.includes(name) }));
 
 if (process.send) {
   process.env.PATH = widerPath();

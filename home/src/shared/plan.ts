@@ -1,7 +1,7 @@
 // A whole team before it is made: from a file, from an AI's proposal or one of the ready ones. It never names a client, a
 // connection or a tool, so nothing in it can give access. The user looks it over, and only then the home makes it.
-import { pickedFrom } from "../schedules.ts";
-import type { Picked } from "../schedules.ts";
+import { pickedFrom } from "./picked.ts";
+import type { Picked } from "./picked.ts";
 import { Problem, text, whole } from "./check.ts";
 import { hideSecretsIn } from "./secrets.ts";
 import type { Limits } from "./types.ts";
