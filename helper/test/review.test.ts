@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Ai, Answer, Brief } from "../src/ai.ts";
 import { invent } from "../src/invent.ts";
-import { answerShape, question } from "../src/question.ts";
+import { answerShape, question } from "../../home/src/shared/question.ts";
 import { World, asked, quickAi, setPractice, until } from "./kit.ts";
 
 let w: World;
@@ -121,5 +121,5 @@ test("what a real AI would be asked: the reasons and the results are data, and e
   check(answerShape("review") as never);
   assert.deepEqual(Object.keys((answerShape("review") as { properties: object }).properties), ["verdicts"]);
   assert.equal((invent("one", base, []) as { verdicts: unknown[] }).verdicts.length, 1);
-  assert.ok(!readFileSync(join(import.meta.dirname, "../src/question.ts"), "utf8").includes("—"));
+  assert.ok(!readFileSync(join(import.meta.dirname, "../../home/src/shared/question.ts"), "utf8").includes("—"));
 });

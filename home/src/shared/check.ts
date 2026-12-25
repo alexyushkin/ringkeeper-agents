@@ -88,6 +88,20 @@ export function readItem(v: unknown, given: string[] = []): Item {
   };
 }
 
+/** Leaves only the sources that are real. What leaned on another one is a guess. */
+export function keepSources(item: Item, real: (s: Source) => boolean): void {
+  const kept = item.sources.filter(real);
+  for (const p of item.points) {
+    const at = p.source === undefined ? -1 : kept.indexOf(item.sources[p.source]);
+    if (at >= 0) p.source = at;
+    else {
+      delete p.source;
+      p.basis = "assumed";
+    }
+  }
+  item.sources = kept;
+}
+
 /** What a result asks the user to change. */
 export function readChanges(v: unknown): Proposal[] {
   const all = list(v, "The changes");

@@ -6,6 +6,8 @@ import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { handle } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
+import { OwnWork } from "../src/own.ts";
+import type { OwnParts } from "../src/own.ts";
 import { Problem } from "../src/shared/check.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
@@ -14,8 +16,22 @@ import type { TestHome } from "./memory.ts";
 const TYPES: Record<string, string> = { ".mjs": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/vnd.microsoft.icon", ".webmanifest": "application/manifest+json" };
 export const PASSWORD = "a-made-up-password";
 
-export function plainHome(t: TestHome): Home {
+/** The home's own work, as home.ts sets it up. A test does the steps by hand. */
+export const ownWork = (t: TestHome, more: Partial<OwnParts> = {}): OwnWork => new OwnWork({
+  core: t.core, ring: t.ring(), online: () => [], now: () => t.clock.now,
+  store: { get: async (k) => t.keys.get(k) ?? null, put: async (k, v) => void t.keys.set(k, v), delete: async (k) => void t.keys.delete(k) }, ...more,
+});
+
+export function plainHome(t: TestHome, own = ownWork(t)): Home {
   return {
+    async own(ask) {
+      try {
+        return { value: await own.set(ask) };
+      } catch (e) {
+        if (e instanceof Problem) return { problem: e.message };
+        throw e;
+      }
+    },
     async call(name, ...args) {
       try {
         return { value: await t.ring().call(t.core, name, () => (t.core[name] as (...a: unknown[]) => never).apply(t.core, args)) };
@@ -30,13 +46,14 @@ export function plainHome(t: TestHome): Home {
   };
 }
 
-export async function startLocalHome(hold?: number, reviewer = false) {
+export async function startLocalHome(hold?: number, reviewer = false, more: Partial<OwnParts> = {}) {
   const t = testHome(hold, reviewer);
   // Real time, from the test clock's start, plus whatever a test adds.
   const began = Date.now() - t.clock.now;
   Object.defineProperty(t.clock, "now", { get: () => Date.now() - began + shift.ms, set: () => {} });
   const shift = { ms: 0 };
-  const home = plainHome(t);
+  const own = ownWork(t, more);
+  const home = plainHome(t, own);
   /** Set by a test to answer as if the internet were down. */
   const net = { down: false, seen: [] as string[], drop: null as null | ((path: string) => boolean) };
   const server = createServer((req, res) => {
@@ -63,7 +80,7 @@ export async function startLocalHome(hold?: number, reviewer = false) {
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return {
-    ...t, net, shift, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    ...t, own, net, shift, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     stop: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }),
   };
 }

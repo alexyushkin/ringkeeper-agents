@@ -11,7 +11,7 @@ import type { Answer, Brief } from "../src/ai.ts";
 import { claudeAi } from "../src/claude.ts";
 import { codexAi } from "../src/codex.ts";
 import { findProgram } from "../src/find.ts";
-import { question } from "../src/question.ts";
+import { question } from "../../home/src/shared/question.ts";
 import { resetTime } from "../src/real-ai.ts";
 import { World, newFolder, removeFolder, until } from "./kit.ts";
 

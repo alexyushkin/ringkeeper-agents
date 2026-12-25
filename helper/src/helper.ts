@@ -4,7 +4,7 @@
 // costs at most the one result being worked on.
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Problem, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
+import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal } from "../../home/src/shared/types.ts";
@@ -12,7 +12,7 @@ import { troubleText } from "../../home/src/shared/trouble.ts";
 import { askAi, briefFor, pictureFile } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { Maker, askingFor } from "./changes.ts";
-import { proposed } from "./question.ts";
+import { proposed } from "../../home/src/shared/question.ts";
 import { NoAnswer, Refused, Removed } from "./client.ts";
 import type { HomeClient } from "./client.ts";
 import { NoTools } from "./connect.ts";
@@ -331,16 +331,7 @@ export class Helper {
         if (web) for (const s of item.sources) if (s.url) s.readAt = web.readAt(s.url, s.readAt) ?? "";
         // What a result given to this job names may be named again: that one was checked.
         const passed = new Set(job.results.flatMap((r) => r.items).flatMap((i) => i.sources.filter((s) => !s.url).map((s) => s.title)));
-        const real = item.sources.filter((s) => (s.url && s.readAt) || read.includes(s.title) || used.has(s.title) || passed.has(s.title));
-        for (const p of item.points) {
-          const at = p.source === undefined ? -1 : real.indexOf(item.sources[p.source]);
-          if (at >= 0) p.source = at;
-          else {
-            delete p.source;
-            p.basis = "assumed";
-          }
-        }
-        item.sources = real;
+        keepSources(item, (s) => !!(s.url && s.readAt) || read.includes(s.title) || used.has(s.title) || passed.has(s.title));
         job.left = job.left.slice(1);
         job.done.push({ ...item, n, member: job.member.name, helper: "", ai: ai.name, savedAt: Date.now(),
           ...(wanted.length ? { changes: wanted.map((w) => ({ what: w.tool, details: w.input, why: w.why, outcome: "The user hasn't been asked yet. It hasn't happened.", said: "" })) } : {}) });

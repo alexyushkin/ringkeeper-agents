@@ -303,7 +303,7 @@ export class Teams {
     if (JSON.stringify(want) === JSON.stringify(now)) return { id };
     if (JSON.stringify(ids(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
     if (want && !want.length) throw new Problem("Tick at least one computer, or choose any computer.");
-    if (want?.some((h) => !this.sql("SELECT 1 FROM helpers WHERE id = ? AND status = 'paired'", h).length)) throw new Problem("One of these computers isn't there any more. Reload the page.");
+    if (want?.some((h) => !this.sql("SELECT 1 FROM helpers WHERE id = ? AND status = 'paired' AND key_hash IS NOT NULL", h).length)) throw new Problem("One of these computers isn't there any more. Reload the page.");
     if (want) this.sql("INSERT OR REPLACE INTO ties (what, id, connection, helpers) VALUES (?, ?, ?, ?)", what, id, connection, JSON.stringify(want));
     else this.sql("DELETE FROM ties WHERE what = ? AND id = ? AND connection = ?", what, id, connection);
     return { id };
@@ -402,7 +402,8 @@ export class Teams {
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks"), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
-      computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
+      // Only computers have a key. The home itself, which may be among them, does no job that is tied.
+      computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' AND key_hash IS NOT NULL ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
       rules: this.rules(id).map(shownRule),
       lessons: this.agents(id).flatMap((a) => this.lessons(id, Number(a.id)).map((r) => ({ ...shownRule(r), agent: { id: Number(a.id), name: String(a.name) } }))),

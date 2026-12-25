@@ -428,6 +428,22 @@ As read on December 25, 2026: OpenRouter's pages on [chat](https://openrouter.ai
 
 Tested with made-up versions of both services, built from their documentation. No real OpenRouter or Ollama was asked. So it isn't known how well any model does the work, or whether a real one accepts every question.
 
+## M5: work with no computer on
+
+As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.cloudflare.com/durable-objects/platform/limits/), [the timer](https://developers.cloudflare.com/durable-objects/api/alarms/), [how long an object stays awake](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) and [free amounts](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+
+- **The home does the work itself, with an OpenRouter key you add for it.** To all rules about computers it is one more computer, so finished work is kept, a job has one owner, and limits count as always. Without a key, work waits, and the page says for which computer.
+- **Computers come first.** The home starts only when no computer that is on could do the job, for a whole minute. One that is busy counts as on. The minute is for a connection that drops for a moment, because the home's questions cost you money.
+- **A job it started it also finishes**, even if a computer comes back meanwhile. A moment later the computer gets the next one.
+- **It keeps to the AIs you chose.** It takes jobs for any AI or for OpenRouter. As a backup it steps in only when the main AI is out of capacity, never because the main one's computer is off.
+- **It has no web, no client's tools and makes no change.** Jobs that may need one of these wait for a computer. So do jobs tied to a computer, and checks of results with links, because it couldn't open them.
+- **The key is locked in the home's storage, and what opens it is kept apart**, in the KV namespace that also has the keys for Google content. It is never shown again, never in the file of a saved home, and only the signed-in user can add it. Deleting it stops the home at once.
+- **One step at a time**, each with a timer of its own: Cloudflare allows 50 requests to others for one wake-up. A step stops after 10 minutes, below the 15 the object surely stays awake.
+- **At most 6 hours of its own work a day.** While it waits for an answer the home is awake, and that counts. A whole day would take about 11,000 of the 13,000 GB-seconds an account gets for free, and the account may hold more than this home. 6 hours take about 2,800.
+- **What it cost this month is on the first page.** A question without a known price is counted as unknown.
+
+Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

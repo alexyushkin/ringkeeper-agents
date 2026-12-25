@@ -12,8 +12,8 @@ import { chatAi, serviceOf } from "../src/chat-ai.ts";
 import { Store } from "../src/store.ts";
 import type { Tool } from "../src/tools.ts";
 import { ToolSays } from "../src/tools.ts";
-import { FakeServices, KEY, answerFor } from "./fake-services.ts";
-import type { Does } from "./fake-services.ts";
+import { FakeServices, KEY, answerFor } from "../../home/test/fake-services.ts";
+import type { Does } from "../../home/test/fake-services.ts";
 import { World, everything, newFolder, removeFolder, runHelper, until } from "./kit.ts";
 
 const member: Brief = {

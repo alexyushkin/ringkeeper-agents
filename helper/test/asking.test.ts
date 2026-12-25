@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Ai, Brief } from "../src/ai.ts";
-import { answerShape, mayAsk, question } from "../src/question.ts";
+import { answerShape, mayAsk, question } from "../../home/src/shared/question.ts";
 import { World, quickAi, until } from "./kit.ts";
 
 let w: World;

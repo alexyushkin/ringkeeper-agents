@@ -414,7 +414,7 @@ describe("the place for the keys", () => {
     assert.equal(home.keys.size, 0);
     let ttl = 0;
     ringOn(store({ put: async (k, v, how) => {
-      ttl = how.expirationTtl;
+      ttl = how!.expirationTtl;
       home.keys.set(k, v);
     } }));
     await ask({});

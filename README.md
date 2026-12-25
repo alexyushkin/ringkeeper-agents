@@ -50,6 +50,12 @@ Neither has been tried with the real service yet, only with made-up ones. In `he
 
 `npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid key, then the local model.
 
+## When no computer is on
+
+Work waits, and the page says for which computer. Or your home goes on by itself: press **Add a key** under **When no computer is on** and paste an OpenRouter key with a spending limit. Make one just for this. Your home keeps it locked and never shows it again.
+
+It starts once no computer that could do the job has been on for a minute. It can't read the web, use a client's tools or change anything, so such work still waits for a computer. The page shows what it cost this month. This too has only been tried with a made-up OpenRouter.
+
 ## The web
 
 Open a team, press **What it can use** on a member and choose **The web**. It can then open public pages, and with Claude also search. It can't sign in, fill in forms or reach anything in your own network. A member has the web or the client's tools, never both.

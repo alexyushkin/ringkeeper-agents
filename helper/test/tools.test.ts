@@ -15,7 +15,7 @@ import type { Ai } from "../src/ai.ts";
 import { claudeAi } from "../src/claude.ts";
 import { HomeClient } from "../src/client.ts";
 import { codexAi } from "../src/codex.ts";
-import { question } from "../src/question.ts";
+import { question } from "../../home/src/shared/question.ts";
 import { MAX_TOOL_TEXT, MAX_USES, ToolSays, offerTools, toolsFor } from "../src/tools.ts";
 import type { Offer, Tool } from "../src/tools.ts";
 import type { FakeSetting } from "./real-ai.test.ts";

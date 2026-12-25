@@ -249,6 +249,27 @@ function computers(o) {
     code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
 }
 
+/** The home's own work: only with a key the user added, and only while no computer could do it. */
+function ownBox(o) {
+  const w = o.own;
+  const paid = w && (w.dollars >= 0.01 || !w.dollars ? "$" + w.dollars.toFixed(2) : "less than $0.01");
+  const cost = w && w.questions ? "This month: " + plural(w.questions, "question") + ", " + (w.unknown === w.questions ? "cost unknown" : paid + (w.unknown ? ", and " + w.unknown + " more with an unknown cost" : "")) + "." : "";
+  return el("section", {}, el("h2", {}, "When no computer is on"), w ? [
+    el("div", { class: "row" }, el("h3", {}, "Your home works by itself"), w.problem ? tag("stuck", "Needs attention") : tag("online", w.doing.startsWith("Working") ? "Working" : "Ready")),
+    el("p", { class: "soft" }, "OpenRouter, " + w.model),
+    w.doing ? el("p", {}, w.doing) : null, cost ? el("p", {}, cost) : null, w.problem ? el("p", {}, w.problem) : null,
+    w.problem ? el("button", { onclick: act(() => api("helpers/" + w.id + "/try-again", {})) }, "Try again") : null,
+    el("div", { class: "buttons" }, button("#/own", "Change"),
+      el("button", { class: "quiet", onclick: () => { if (confirm("Delete the key from your home? Work then waits for a computer.")) act(() => api("own/off", {}))(); } }, "Delete the key")),
+  ] : [el("p", {}, "Work waits until one is on. Or your home can go on by itself, with an OpenRouter key you pay for."), el("div", { class: "buttons" }, button("#/own", "Add a key"))]);
+}
+const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "Add the key", [
+  { note: "When no computer that could do a job is on for a minute, your home asks OpenRouter itself. It can't read the web, use a client's tools or change anything, so such work still waits for a computer." },
+  { name: "key", label: "Your OpenRouter key", type: "password", max: 300, optional: !!o.own, hint: (o.own ? "Leave this empty to keep the one that is there. " : "") + "Make one just for this at openrouter.ai, under Keys, and give it a spending limit. Without a limit it isn't taken. Your home keeps it locked and never shows it again." },
+  { name: "model", label: "Model", max: 120, value: o.own ? o.own.model : "", hint: "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says." },
+  { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
+], (v) => api("own", v).then(() => "#/"));
+
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const aiWords = (a) => a.mainAi === "any" ? "any AI" : a.mainAi + (a.backupAi ? ", backup " + a.backupAi : "");
 const sendBackWords = (n) => n ? "A result is sent back at most " + plural(n, "time") + ", then you decide" : "You decide about each result that isn't right";
@@ -585,7 +606,7 @@ function form(title, back, saveText, fields, save, more) {
       return [line];
     }
     const id = "f-" + f.name;
-    const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true };
+    const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true, autocomplete: f.type === "password" ? "new-password" : null };
     const node = f.options ? el("select", { id }, f.options.map((o) => el("option", { value: o.value, selected: o.value === f.value }, o.text)))
       : el(f.long ? "textarea" : "input", f.long ? { ...props, type: null, class: "tall" } : props);
     if (!f.options && f.type !== "checkbox" && f.type !== "file") node.value = f.value == null ? "" : f.value;
@@ -1004,7 +1025,7 @@ function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
-  const side = el("div", { class: "col" }, computers(o), alertsBox(o), el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore"))));
+  const side = el("div", { class: "col" }, computers(o), ownBox(o), alertsBox(o), el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore"))));
   const waits = JSON.stringify([o.needs, o.learned]);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, needsBox(o), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
@@ -1033,6 +1054,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
   if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
+  if (hash === "#/own") return { form: true, load: () => api("overview"), draw: ownForm };
   if (hash === "#/home-file") return { form: true, load: () => api("overview"), draw: homeFilePage };
   if (hash === "#/new-team") return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) };
   if (hash === "#/new-team/empty") return { form: true, load: () => api("overview"), draw: emptyTeamForm };

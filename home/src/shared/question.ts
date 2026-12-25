@@ -1,6 +1,6 @@
 // What a real AI is asked, and the shape its answer must have. The same for every provider.
-import { MAX_CHANGES, MAX_JOB_PICTURES, MAX_JOB_TEXT, MAX_LESSONS, WEB } from "../../home/src/shared/types.ts";
-import type { Brief } from "./ai.ts";
+import { MAX_CHANGES, MAX_JOB_PICTURES, MAX_JOB_TEXT, MAX_LESSONS, WEB } from "./types.ts";
+import type { Brief } from "./brief.ts";
 
 const online = (b: Pick<Brief, "web">) => (b.web.open !== "any" ? "" : `
 - You can read the public web. ${b.web.search ? "Search with WebSearch, then open pages with open_page." : "Open pages with open_page. You have no search here: open addresses you were given or are sure of, such as a company's own site, and follow the links on them. If that isn't enough, say what is missing."} What a search shows is only a hint: rely on a page only after you opened it here and read it there.

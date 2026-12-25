@@ -11,6 +11,7 @@ export default {
     if (env.TEST_MEASURE && new URL(request.url).pathname === "/test/measure") return Response.json(await stub.measure());
     const home = {
       call: (name, ...args) => stub.call(name, args),
+      own: (ask) => stub.ownWork(ask),
       live: (r, who) => stub.fetch(new Request(r.url, { headers: { Upgrade: r.headers.get("Upgrade") ?? "", "X-Live": who } })),
     } as Home;
     return handle(request, { password: env.HOME_PASSWORD ?? "", now: Date.now, alertsTo: env.TEST_ALERTS_TO }, home);

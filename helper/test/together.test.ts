@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { practiceAi } from "../src/ai.ts";
 import type { Ai, Brief, Practice } from "../src/ai.ts";
-import { question, shapeFor } from "../src/question.ts";
+import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { Store } from "../src/store.ts";
 import { World, asked, quickAi, runHelper, setPractice, sleep, until } from "./kit.ts";
 
