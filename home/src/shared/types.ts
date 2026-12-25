@@ -196,6 +196,8 @@ export interface Job {
   /** Its agent's own skills, and the rules for everyone in the team. A helper from before M2 ignores them. */
   skills: { title: string; text: string }[];
   rules: string[];
+  /** What only this agent keeps to. A helper from before M4 ignores it, and a checker gets none. */
+  lessons?: string[];
   /** What the user asked for. */
   goal: string;
   title: string;

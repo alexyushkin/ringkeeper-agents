@@ -14,9 +14,10 @@ import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
-import { TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
+import { standing } from "./learn.ts";
+import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
-import type { AgentPage, TeamPage, Tie } from "./teams.ts";
+import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, SEEN, WEB } from "./shared/types.ts";
 import type { DoneItem, Ending, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
@@ -207,6 +208,8 @@ export interface Overview {
     links: { client: string; as: string; tools: number; problem: string }[] }[];
   /** The phones and browsers that get alerts. */
   phones: ShownPhone[];
+  /** What the user said lately that is a rule now, or may be one. */
+  learned: Learned[];
 }
 
 /** The newest version of a result, and what was last said about it. */
@@ -233,6 +236,8 @@ export interface ItemVersion {
 export interface RunPage {
   id: number;
   team: string;
+  teamId: number;
+  learned: Learned[];
   request: string;
   status: RunStatus;
   note: string;
@@ -297,12 +302,15 @@ export class Core {
   private setUp(): void {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
-    if (version === "6") return;
+    if (version === "7") return;
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
     if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
     if (version === "1" || version === "2" || version === "3") for (const change of TO_VERSION_4) this.sql(change);
     // Before version 3 there were no rules, so their table was made just now, with everything in it.
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
+    if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
+    this.sql(RULES_INDEX);
+    if (version === "6") return this.set("version", "7");
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
     this.set("salt", randomBytes(16).toString("hex"));
     if (version) {
@@ -310,7 +318,7 @@ export class Core {
       if (!/\bmark\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'actions'")[0].sql))) this.sql("ALTER TABLE actions ADD COLUMN mark TEXT NOT NULL DEFAULT ''");
       this.changes.markAll();
     } else this.teams.first();
-    this.set("version", "6");
+    this.set("version", "7");
   }
 
   // ---------- What came from Google ----------
@@ -511,7 +519,9 @@ export class Core {
       if (before) return { id: Number(before.id) };
       const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
-      return { id: this.startRun(team, goal, once, "You asked the team.") };
+      const id = this.startRun(team, goal, once, "You asked the team.");
+      this.learn(id, goal, "request");
+      return { id };
     });
   }
 
@@ -524,6 +534,21 @@ export class Core {
     this.event(id, how);
     this.addLeadJob(id, Number(team.id), "Plan the work");
     return id;
+  }
+
+  /** Takes a rule for later out of what the user typed. Only the user's own words may ever come here. A clear one is used
+   * at once, an unclear one is asked about. agent: who it was said to. */
+  private learn(runId: number, said: string, about: "request" | "result" | "question", agent: number | null = null): void {
+    const team = Number(this.sql("SELECT team_id FROM runs WHERE id = ?", runId)[0].team_id);
+    for (const s of standing(said)) {
+      // In a request, "always" is mostly about that request. After Google, the words can hold something that must go again,
+      // and only the user can tell.
+      const clear = s.clear && !this.google.ever(runId) && !(about === "request" && !/from (?:now|today) on|going forward/i.test(s.text));
+      if (clear && this.teams.hasRoom(team)) {
+        const did = this.teams.learn(team, s.text, runId, about);
+        if (did) this.event(runId, `Learned: ${did.text}`);
+      } else this.teams.askRule(team, s.text, this.google.lock(runId, s.text), runId, about, agent);
+    }
   }
 
   stop(runId: number): boolean {
@@ -1209,6 +1234,7 @@ export class Core {
         did = "edited";
       } else throw new Problem("Something went wrong on this page. Reload it and try again.");
       this.event(runId, `You ${did} result ${n} of "${t.title}".`, { task: Number(t.id) });
+      if (sent.do === "back") this.learn(runId, String(sent.comment), "result", Number(t.agent_id));
       const left = [...this.newest(t).values()].filter((x) => x.state === "user").length;
       // One at a time is fine: the job goes on when the last one is decided.
       if (open && !left) this.settle(t);
@@ -1240,6 +1266,7 @@ export class Core {
       this.sql("UPDATE questions SET answer = ?, answered_at = ? WHERE run_id = ? AND n = ?", this.google.lock(runId, said), this.now(), runId, q.n);
       this.jobTo(t, "waiting", { givenBack: true });
       this.event(runId, sent.decide === true ? "You let the lead decide." : `You answered: ${oneLine(said, 300)}`, { task: Number(t.id) });
+      if (sent.decide !== true) this.learn(runId, said, "question", Number(t.agent_id));
       this.signals = { look: true, news: true };
       return { n: Number(q.n) };
     });
@@ -1635,7 +1662,7 @@ export class Core {
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
-      phones: this.alerts.shown(),
+      phones: this.alerts.shown(), learned: this.teams.learned(),
     };
   }
 
@@ -1713,7 +1740,7 @@ export class Core {
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
-      id, team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
+      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
       google: google ? { until: Number(google.gone_at ?? Number(google.since) + GOOGLE_KEEP), gone: google.gone_at !== null } : null,

@@ -1,6 +1,7 @@
 // Setting up clients, teams and agents: what the user changes on the pages, and what a job is given of it.
 // Skills are stored under their agent and rules under their team, so there is no way to read one without naming its
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
+import { checkable, close, MAX_RULE, opposite, sameRule } from "./learn.ts";
 import type { Row, Sql, Value } from "./core.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
 import type { ShownSchedule } from "./schedules.ts";
@@ -29,7 +30,8 @@ const MAX_SKILLS = 10;
 /** All of an agent's skills go along with every question to its AI, so together they stay short. */
 const MAX_SKILL_TEXT = 40_000;
 const MAX_RULES = 30;
-const MAX_RULE = 500;
+/** The same for what only one agent keeps to. */
+const MAX_OWN = 20;
 /** What each tool does goes along with every question to the AI, so an agent gets a few, not all. */
 const MAX_AGENT_TOOLS = 20;
 
@@ -38,9 +40,11 @@ export const TEAM_TABLES = [
   `CREATE TABLE IF NOT EXISTS skills (agent_id INTEGER NOT NULL, id INTEGER NOT NULL, version INTEGER NOT NULL, current INTEGER NOT NULL,
     title TEXT NOT NULL, text TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (agent_id, id, version)) WITHOUT ROWID`,
   // code: what the home itself checks, for the rules it can. The text says the same to the agents.
-  // status: used, replaced or removed. agent_id is empty for a rule of the whole team. Lessons (M4) use the same table.
+  // status: used, replaced or removed, or asked: something the user said that may be a rule, and the user hasn't said yet.
+  // agent_id is empty for a rule of the whole team. run_id, about: the work it was said in, and about what.
   `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
-    source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+    source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT,
+    run_id INTEGER, about TEXT NOT NULL DEFAULT '', PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
   // What each computer can reach for each client in Ringkeeper Connect, as that computer last said. The choice of the client
   // in Connect is made and kept there: the home can't change it.
   `CREATE TABLE IF NOT EXISTS links (helper_id INTEGER NOT NULL, client_id INTEGER NOT NULL, link TEXT NOT NULL, told_at INTEGER NOT NULL,
@@ -57,6 +61,32 @@ export const TEAM_TABLES = [
   ...SCHEDULE_TABLES,
 ];
 
+/** Since version 7. */
+export const RULES_FROM_WORK = ["ALTER TABLE rules ADD COLUMN run_id INTEGER", "ALTER TABLE rules ADD COLUMN about TEXT NOT NULL DEFAULT ''"];
+/** Made after the columns are there. */
+export const RULES_INDEX = "CREATE INDEX IF NOT EXISTS rules_learned ON rules (made_at) WHERE run_id IS NOT NULL";
+const DAY = 86_400_000;
+
+/** Something the user said while working with a team, that is a rule now, or may be one. */
+export interface Learned {
+  id: number;
+  team: { id: number; name: string };
+  run: number;
+  text: string;
+  /** asked: the user hasn't said yet whether it is a rule. */
+  state: "used" | "asked";
+  /** Who keeps to it, or who it was said to while that is open. Empty: the whole team. */
+  agent: { id: number; name: string } | null;
+  about: string;
+  at: number;
+  /** An older rule about the same thing. */
+  against: { id: number; text: string } | null;
+  /** The home checks it itself. */
+  code: boolean;
+  /** The work read from Google, so the text can hold something that must go again. */
+  google: boolean;
+}
+
 /** One rule about where something may run. who: whose it is, in words. */
 export interface Tie {
   who: string;
@@ -72,6 +102,8 @@ export const connectionOf = (tool: string) => tool.slice(0, Math.max(0, tool.ind
 interface Gets {
   skills?: [id: number, version: number][];
   rules?: number[];
+  /** What only this agent keeps to. Never on a checker's list. */
+  lessons?: number[];
   /** For the lead: all there are to give, of which it sees only the beginning. */
   reads?: Listed[];
   tools?: string[];
@@ -81,6 +113,15 @@ interface Gets {
 /** tools: what it looks up. asks: what it can only ask the user to change. */
 type Kind = "tools" | "asks";
 const TICKED = { tools: "agent_tools", asks: "agent_asks" } as const;
+
+export interface ShownRule {
+  id: number;
+  text: string;
+  madeAt: number;
+  code: boolean;
+  /** The work it was said in, and about what. */
+  from: { run: number; about: string } | null;
+}
 
 export interface TeamPage extends TeamDocuments {
   id: number;
@@ -96,7 +137,11 @@ export interface TeamPage extends TeamDocuments {
   links: { computer: string; as: string; tools: number; changes: number; left: ToolLink["left"]; problem: string; note: string }[];
   offers: (ToolOffer & { on: string[] })[];
   /** code: the home checks it itself. */
-  rules: { id: number; text: string; madeAt: number; code: boolean }[];
+  rules: ShownRule[];
+  /** Rules for one member. */
+  lessons: (ShownRule & { agent: { id: number; name: string } })[];
+  /** What the user said that may be a rule. */
+  asked: Learned[];
   writing: Writing;
   schedules: ShownSchedule[];
 }
@@ -151,20 +196,23 @@ export class Teams {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
+      // A checker works from the team's rules alone.
+      lessons: rulesOf === undefined ? this.lessons(teamId, agentId).map((r) => Number(r.id)) : [],
       reads, tools: this.tools(agentId), asks: this.tools(agentId, "asks"),
     };
     return JSON.stringify(gets);
   }
 
   /** The texts on a job's list. Asked for by the job's own team and agent, so another team's can't turn up. */
-  given(teamId: number, agentId: number, list: Value): { skills: { title: string; text: string }[]; rules: string[] } {
+  given(teamId: number, agentId: number, list: Value): { skills: { title: string; text: string }[]; rules: string[]; lessons: string[] } {
     const gets = JSON.parse(String(list)) as Gets;
+    const texts = (ids: number[] = [], agent: number | null) => ids.map((id) => String(this.sql("SELECT text FROM rules WHERE team_id = ? AND id = ? AND agent_id IS ?", teamId, id, agent)[0].text));
     return {
       skills: (gets.skills ?? []).map(([id, version]) => {
         const s = this.sql("SELECT title, text FROM skills WHERE agent_id = ? AND id = ? AND version = ?", agentId, id, version)[0];
         return { title: String(s.title), text: String(s.text) };
       }),
-      rules: (gets.rules ?? []).map((id) => String(this.sql("SELECT text FROM rules WHERE team_id = ? AND id = ?", teamId, id)[0].text)),
+      rules: texts(gets.rules, null), lessons: texts(gets.lessons, agentId),
     };
   }
 
@@ -344,7 +392,9 @@ export class Teams {
       })),
       computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
-      rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
+      rules: this.rules(id).map(shownRule),
+      lessons: this.agents(id).flatMap((a) => this.lessons(id, Number(a.id)).map((r) => ({ ...shownRule(r), agent: { id: Number(a.id), name: String(a.name) } }))),
+      asked: this.shownLearned(this.sql("SELECT * FROM rules WHERE team_id = ? AND status = 'asked' ORDER BY id", id)),
       writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id),
     };
   }
@@ -387,6 +437,10 @@ export class Teams {
       case "save-tie": return this.saveTie(sent);
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
+      case "teach": return this.teach(sent);
+      case "keep-rule": return this.keep(sent);
+      case "undo-rule": return this.undo(sent);
+      case "replace-rule": return this.replaceOld(sent);
       case "save-writing": return this.saveWriting(sent);
       case "save-schedule": return this.schedules.save(Number(this.team(sent.team).id), sent);
       case "pause-schedule": return this.schedules.pause(Number(this.team(sent.team).id), sent.id, sent.paused);
@@ -569,15 +623,133 @@ export class Teams {
   /** A changed rule is a new one that replaces the old one, so a job can always show the rule it was given. */
   private saveRule(sent: Sent): { id: number } {
     const team = Number(this.team(sent.team).id);
-    const said = typed(typeof sent.text === "string" ? sent.text.replace(/\s+/g, " ") : sent.text, "The rule", MAX_RULE);
-    const all = this.rules(team);
-    const twin = all.find((r) => same(r.text, said));
-    if (twin && (sent.id === undefined || (twin.id === sent.id && twin.text === said))) return { id: Number(twin.id) };
-    if (twin && twin.id !== sent.id) throw new Problem("This team already has that rule.");
-    if (sent.id !== undefined && all.find((r) => r.id === sent.id)?.code) throw new Problem("The home checks this rule itself. Change it under Writing rules.");
-    if (sent.id === undefined && all.filter((r) => !r.code).length >= MAX_RULES) throw new Problem(`A team can have at most ${MAX_RULES} rules. Remove one first, or put two together.`);
-    if (sent.id !== undefined && !all.some((r) => r.id === sent.id)) throw new Problem(CHANGED);
-    return { id: this.addRule(team, said, null, sent.id === undefined ? null : Number(sent.id)) };
+    const said = rule(sent.text);
+    const old = sent.id === undefined ? undefined : this.sql("SELECT * FROM rules WHERE team_id = ? AND id = ? AND status IN ('used', 'asked')", team, Number(sent.id))[0];
+    if (sent.id !== undefined && !old) throw new Problem(CHANGED);
+    if (old?.code) throw new Problem("The home checks this rule itself. Change it under Writing rules.");
+    const agent = sent.agent === undefined ? (old?.status === "used" ? (old.agent_id as number | null) : null) : this.keeper(team, sent.agent);
+    const moved = old?.status === "used" && old.agent_id !== agent;
+    const twin = this.kept(team, agent).find((r) => same(r.text, said));
+    if (twin && (!old || (twin.id === old.id && twin.text === said))) return { id: Number(twin.id) };
+    if (twin && old!.status === "used" && twin.id !== old!.id) throw new Problem(agent === null ? "This team already has that rule." : "This member already has that rule.");
+    if (!old || old.status === "asked" || moved) this.room(team, agent);
+    const from = old?.run_id == null ? null : { run: Number(old.run_id), about: String(old.about) };
+    if (old?.status !== "asked") return { id: this.addRule(team, said, null, old ? Number(old.id) : null, agent, from) };
+    this.close(team, Number(old.id));
+    return { id: twin ? Number(twin.id) : this.addRule(team, said, null, null, agent, from) };
+  }
+
+  // ---------- What the user says while working with a team ----------
+
+  /** A clear rule is used at once. Nothing is kept twice, and one that says the opposite takes the place of the older one.
+   * Returns nothing if the team had it already. */
+  learn(team: number, text: string, run: number, about: string, agent: number | null = null): { id: number; text: string } | null {
+    const said = rule(text);
+    const check = agent === null ? checkable(said) : null;
+    if (check) {
+      if (this.writing(team, this.listFor(team, 0))[check]) return null;
+      return { id: this.addRule(team, WRITING[check], JSON.stringify({ [check]: true }), null, null, { run, about }), text: WRITING[check] };
+    }
+    const all = this.kept(team, agent);
+    if (all.some((r) => sameRule(String(r.text), said))) return null;
+    const old = all.find((r) => !r.code && opposite(String(r.text), said));
+    if (!old) this.room(team, agent);
+    return { id: this.addRule(team, said, null, old ? Number(old.id) : null, agent, { run, about }), text: said };
+  }
+
+  /** Whether another rule still fits. */
+  hasRoom(team: number, agent: number | null = null): boolean {
+    return this.kept(team, agent).filter((r) => !r.code).length < (agent === null ? MAX_RULES : MAX_OWN);
+  }
+
+  /** Something the user said that may be a rule. stored: the text as it is kept. agent: who it was said to. */
+  askRule(team: number, text: string, stored: string, run: number, about: string, agent: number | null): void {
+    if ([...this.kept(team, null), ...(agent === null ? [] : this.kept(team, agent)), ...this.sql("SELECT text FROM rules WHERE team_id = ? AND status = 'asked'", team)].some((r) => sameRule(String(r.text), text))) return;
+    this.insertRule(team, stored, "asked", null, null, agent, { run, about });
+  }
+
+  /** What was learned in one piece of work, or lately in all of them, with what is still open. */
+  learned(run?: number): Learned[] {
+    if (run !== undefined) return this.shownLearned(this.sql("SELECT * FROM rules WHERE team_id = (SELECT team_id FROM runs WHERE id = ?) AND run_id = ? AND status IN ('used', 'asked') ORDER BY id DESC", run, run));
+    const rows = this.sql("SELECT r.* FROM rules r JOIN teams t ON t.id = r.team_id AND t.removed = 0 WHERE r.run_id IS NOT NULL AND r.made_at > ? AND r.status IN ('used', 'asked') ORDER BY r.made_at DESC, r.id DESC LIMIT 20", this.now() - 7 * DAY);
+    return this.shownLearned(rows.filter((r) => r.status === "asked" || Number(r.made_at) > this.now() - DAY / 24));
+  }
+
+  private shownLearned(rows: Row[]): Learned[] {
+    return rows.map((r) => {
+      const team = Number(r.team_id), agent = r.agent_id === null ? undefined : this.agents(team).find((a) => a.id === r.agent_id);
+      const old = r.code !== null || r.replaces !== null || r.status !== "used" ? undefined : this.kept(team, r.agent_id as number | null).find((x) => !x.code && Number(x.id) < Number(r.id) && close(String(x.text), String(r.text)));
+      return {
+        id: Number(r.id), team: { id: team, name: String(this.sql("SELECT name FROM teams WHERE id = ?", team)[0].name) }, run: Number(r.run_id), text: String(r.text), state: r.status as Learned["state"],
+        agent: agent ? { id: Number(agent.id), name: String(agent.name) } : null, about: String(r.about), at: Number(r.made_at),
+        against: old ? { id: Number(old.id), text: String(old.text) } : null, code: r.code !== null,
+        google: this.sql("SELECT 1 FROM google WHERE run_id = ?", r.run_id).length > 0,
+      };
+    });
+  }
+
+  /** The user writes down what should be the same next time, good or bad. */
+  private teach(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id), run = Number(sent.run);
+    if (!this.sql("SELECT 1 FROM runs WHERE id = ? AND team_id = ?", run, team).length) throw new Problem(CHANGED);
+    const agent = this.keeper(team, sent.agent ?? null);
+    const said = rule(sent.text);
+    return { id: this.learn(team, said, run, "work", agent)?.id ?? Number(this.kept(team, agent).find((r) => sameRule(String(r.text), said))?.id ?? 0) };
+  }
+
+  /** The user's answer to whether something is a rule. */
+  private keep(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const r = this.sql("SELECT * FROM rules WHERE team_id = ? AND id = ? AND status = 'asked'", team, Number(sent.id))[0];
+    if (!r) throw new Problem(ANSWERED);
+    this.close(team, Number(r.id));
+    if (sent.keep !== true) return { id: Number(r.id) };
+    return { id: this.learn(team, String(r.text), Number(r.run_id), String(r.about), this.keeper(team, sent.agent ?? null))?.id ?? Number(r.id) };
+  }
+
+  /** Takes a learned rule back, and brings back the one it took the place of. */
+  private undo(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const r = this.sql("SELECT * FROM rules WHERE team_id = ? AND id = ? AND status = 'used' AND run_id IS NOT NULL", team, Number(sent.id))[0];
+    if (!r) throw new Problem(ANSWERED);
+    this.close(team, Number(r.id));
+    if (r.replaces !== null) this.sql("UPDATE rules SET status = 'used' WHERE team_id = ? AND id = ? AND status = 'replaced'", team, r.replaces);
+    return { id: Number(r.id) };
+  }
+
+  /** The user says that the new rule takes the place of an older one about the same thing. */
+  private replaceOld(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id);
+    const find = (id: unknown) => this.sql("SELECT * FROM rules WHERE team_id = ? AND id = ? AND status = 'used' AND code IS NULL", team, Number(id))[0];
+    const r = find(sent.id), old = find(sent.old);
+    if (!r || !old || r.id === old.id || r.replaces !== null || r.agent_id !== old.agent_id) throw new Problem(ANSWERED);
+    this.sql("UPDATE rules SET replaces = ? WHERE team_id = ? AND id = ?", old.id, team, r.id);
+    this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, old.id);
+    return { id: Number(r.id) };
+  }
+
+  private close(team: number, id: number): void {
+    // What the user said no to isn't kept.
+    this.sql("DELETE FROM rules WHERE team_id = ? AND id = ? AND status = 'asked'", team, id);
+    this.sql("UPDATE rules SET status = 'removed' WHERE team_id = ? AND id = ? AND status = 'used'", team, id);
+  }
+
+  /** Who keeps to a rule: the whole team, or one of its agents. A checker works from the team's rules alone. */
+  private keeper(team: number, agent: unknown): number | null {
+    if (agent === null) return null;
+    const a = this.agents(team).find((x) => x.id === agent);
+    if (!a) throw new Problem("That member isn't in this team any more. Reload the page.");
+    if (a.role === "reviewer") throw new Problem("A reviewer checks by the rules for the whole team, so make it a rule for everyone.");
+    return Number(a.id);
+  }
+
+  private kept(team: number, agent: number | null): Row[] {
+    return agent === null ? this.rules(team) : this.lessons(team, agent);
+  }
+
+  private room(team: number, agent: number | null): void {
+    if (this.hasRoom(team, agent)) return;
+    throw new Problem(agent === null ? `A team can have at most ${MAX_RULES} rules. Remove one first, or put two together.` : `One member can have at most ${MAX_OWN} rules of its own. Remove one first, or put two together.`);
   }
 
   /** The rules the home checks itself. Each is a rule like any other, so jobs list it and agents read it. */
@@ -588,8 +760,8 @@ export class Teams {
     const words = [...new Map(String(sent.words ?? "").split(/[,\n]/).map((w) => w.replace(/\s+/g, " ").trim()).filter(Boolean).map((w) => [w.toLowerCase(), named(w, "A word")])).values()];
     if (words.length > 30) throw new Problem("At most 30 words or phrases fit.");
     const want: Record<keyof Writing, string | null> = {
-      dashes: sent.dashes === true ? "Don't use long dashes, except inside a quote." : null,
-      quotes: sent.quotes === true ? "Use straight quotes, not curly ones. Never change what is inside a quote." : null,
+      dashes: sent.dashes === true ? WRITING.dashes : null,
+      quotes: sent.quotes === true ? WRITING.quotes : null,
       length: length ? `Keep the text of each result to at most ${length} characters.` : null,
       words: words.length ? `Don't use these words, except inside a quote: ${words.join(", ")}.` : null,
     };
@@ -604,10 +776,16 @@ export class Teams {
     return { id: team };
   }
 
-  private addRule(team: number, said: string, code: string | null, replaces: number | null): number {
+  private addRule(team: number, said: string, code: string | null, replaces: number | null, agent: number | null = null, from: { run: number; about: string } | null = null): number {
     if (replaces !== null) this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, replaces);
+    return this.insertRule(team, said, "used", code, replaces, agent, from);
+  }
+
+  private insertRule(team: number, said: string, status: string, code: string | null, replaces: number | null, agent: number | null, from: { run: number; about: string } | null): number {
+    // Jobs name the rules they were given, so a number is never used again: only questions are ever deleted, and no job names those.
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM rules WHERE team_id = ?", team)[0].id);
-    this.sql("INSERT INTO rules (team_id, id, text, source, status, replaces, made_at, code) VALUES (?, ?, ?, 'user', 'used', ?, ?, ?)", team, id, said, replaces, this.now(), code);
+    this.sql("INSERT INTO rules (team_id, id, agent_id, text, source, status, replaces, made_at, code, run_id, about) VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?, ?, ?)",
+      team, id, agent, said, status, replaces, this.now(), code, from?.run ?? null, from?.about ?? "");
     return id;
   }
 
@@ -662,6 +840,11 @@ export class Teams {
     this.sql("INSERT INTO skills (agent_id, id, version, current, title, text, made_at) VALUES (?, ?, ?, 1, ?, ?, ?)", agent, id, version, title, how, this.now());
   }
 
+  /** The rules only one agent keeps to. */
+  private lessons(team: number, agent: number): Row[] {
+    return this.sql("SELECT * FROM rules WHERE team_id = ? AND agent_id = ? AND status = 'used' ORDER BY id", team, agent);
+  }
+
   /** The rules for everyone in the team. */
   private rules(team: number): Row[] {
     return this.sql("SELECT * FROM rules WHERE team_id = ? AND agent_id IS NULL AND status = 'used' ORDER BY id", team);
@@ -679,4 +862,10 @@ function offers(links: ReturnType<Teams["links"]>): (ToolOffer & { on: string[] 
   return [...all.values()];
 }
 
+const ANSWERED = "This was already decided, maybe on another device. Reload the page.";
+const WRITING = { dashes: "Don't use long dashes, except inside a quote.", quotes: "Use straight quotes, not curly ones. Never change what is inside a quote." };
+const rule = (v: unknown) => typed(typeof v === "string" ? v.replace(/\s+/g, " ") : v, "The rule", MAX_RULE);
+const shownRule = (r: Row): ShownRule => ({
+  id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null, from: r.run_id === null ? null : { run: Number(r.run_id), about: String(r.about) },
+});
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";

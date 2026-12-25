@@ -189,6 +189,26 @@ function changeBox(c, more) {
 }
 
 /** One list for all teams, the oldest first. Changes of one team with the same tool stand together, each with its own buttons. */
+const aboutWords = { request: "what you asked for", result: "what you said about a result", question: "your answer to the lead", work: "what you wrote for next time" };
+
+/** What the user said that is a rule now, or may be one. Without a title it is part of another box. */
+function learnedBox(list, title, where) {
+  if (!list.length) return null;
+  const edit = (what, x, more) => act(() => api("edit/" + what, { team: x.team.id, id: x.id, ...more }));
+  const rows = list.map((x) => {
+    const from = el("p", { class: "soft" }, where ? x.team.name + " · from " : "From ", where === false ? aboutWords[x.about] : el("a", { href: "#/work/" + x.run }, aboutWords[x.about]), " · " + time(x.at));
+    if (x.state === "asked") return el("li", { class: "decide" }, el("p", {}, el("strong", {}, "Is this a rule for later work too? "), x.text), from,
+      x.google ? el("p", {}, "This work read from Google. A rule is kept for good, so say yes only if it holds nothing that came from there.") : null,
+      el("div", { class: "buttons" }, el("button", { onclick: edit("keep-rule", x, { keep: true }) }, "Yes, for the whole team"),
+        x.agent ? el("button", { onclick: edit("keep-rule", x, { keep: true, agent: x.agent.id }) }, "Yes, only for " + x.agent.name) : null,
+        button("#/team/" + x.team.id + "/rule/" + x.id, "Change it first"), el("button", { class: "quiet", onclick: edit("keep-rule", x, { keep: false }) }, "Only this time")));
+    return el("li", {}, el("p", {}, el("strong", {}, "Learned: "), x.text), from, x.agent ? el("p", { class: "soft" }, "Only for " + x.agent.name) : null, x.code ? el("p", { class: "soft" }, "Your home checks this one itself.") : null,
+      x.against ? el("p", {}, "There is an older rule about the same thing: " + x.against.text) : null,
+      el("div", { class: "buttons" }, x.against ? el("button", { onclick: edit("replace-rule", x, { old: x.against.id }) }, "Drop the older one") : null, el("button", { onclick: edit("undo-rule", x) }, "Undo")));
+  });
+  return title ? el("section", {}, el("h2", {}, title), el("ul", {}, rows)) : el("ul", {}, rows);
+}
+
 function needsBox(o) {
   const groups = [];
   for (const n of o.needs) {
@@ -272,6 +292,10 @@ function teamList(o) {
 const size = (n) => n < 1000 ? plural(n, "character") : "about " + Math.round(n / 1000) + ",000 characters";
 const ask = (question, fn) => () => { if (confirm(question)) act(fn)(); };
 
+const ruleFrom = (r) => r.from ? el("p", { class: "soft" }, "From ", el("a", { href: "#/work/" + r.from.run }, aboutWords[r.from.about]), " · " + time(r.madeAt)) : null;
+const ruleRow = (t, r) => el("li", {}, r.agent ? el("h3", {}, r.agent.name) : null, el("p", {}, r.text), ruleFrom(r), el("div", { class: "buttons" }, button("#/team/" + t.id + "/rule/" + r.id, "Change"),
+  el("button", { class: "quiet", onclick: ask("Remove this rule?", () => api("edit/remove-rule", { team: t.id, id: r.id })) }, "Remove")));
+
 function teamPage(t) {
   const at = "#/team/" + t.id;
   main.className = "two";
@@ -295,12 +319,13 @@ function teamPage(t) {
         t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions)),
       documentsBox(t, at), connectBox(t)),
     el("div", { class: "col" }, schedulesBox(t, at),
-      el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job."),
-        t.rules.some((r) => !r.code) ? el("ul", {}, t.rules.filter((r) => !r.code).map((r) => el("li", {}, el("p", {}, r.text), el("div", { class: "buttons" }, button(at + "/rule/" + r.id, "Change"),
-          el("button", { class: "quiet", onclick: ask("Remove this rule?", () => api("edit/remove-rule", { team: t.id, id: r.id })) }, "Remove"))))) : el("p", {}, "No rules yet."),
+      learnedBox(t.asked, "Is this a rule?") || "",
+      el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job. If two go against each other, the lower one counts."),
+        t.rules.some((r) => !r.code) ? el("ul", {}, t.rules.filter((r) => !r.code).map((r) => ruleRow(t, r))) : el("p", {}, "No rules yet."),
         el("div", { class: "buttons" }, button(at + "/rule/new", "Add a rule"))),
+      t.lessons.length ? el("section", {}, el("h2", {}, "Rules for one member"), el("ul", {}, t.lessons.map((r) => ruleRow(t, r)))) : "",
       el("section", {}, el("h2", {}, "Writing rules"), el("p", { class: "soft" }, "Your home checks these itself, without an AI. Quoted text, links and code are left alone."),
-        t.rules.some((r) => r.code) ? el("ul", {}, t.rules.filter((r) => r.code).map((r) => el("li", {}, r.text))) : el("p", {}, "None yet."),
+        t.rules.some((r) => r.code) ? el("ul", {}, t.rules.filter((r) => r.code).map((r) => el("li", {}, r.text, ruleFrom(r)))) : el("p", {}, "None yet."),
         el("div", { class: "buttons" }, button(at + "/writing", "Change writing rules"))),
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
         el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
@@ -601,11 +626,24 @@ const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
 ], (v) => api("edit/save-team", { team: t.id, ...v }));
 
+/** Who keeps to a rule. A reviewer works from the team's rules alone. */
+const keeperField = (t, agent) => ({ name: "agent", label: "Who keeps to it?", value: agent ? String(agent.id) : "", hint: "The reviewer checks by the rules for the whole team only.",
+  options: [{ value: "", text: "Everyone in " + t.name }, ...t.agents.filter((a) => a.role !== "reviewer").map((a) => ({ value: String(a.id), text: "Only " + a.name }))] });
+const keeperOf = (v) => v.agent ? Number(v.agent) : null;
+
+function nextTimeForm(t, r) {
+  form("For next time", "#/work/" + r.id, "Save the rule", [
+    { name: "text", label: "What should your team keep doing, or do differently?", max: 500, long: true, hint: "For example: comparing the prices in a list was good, do that every time. It becomes a rule for all later work, and you can take it back." },
+    { ...keeperField(t, null), value: "" },
+    r.google ? { note: "This work read from Google. A rule is kept for good, so write nothing in it that came from there." } : null,
+  ], (v) => api("edit/teach", { team: t.id, run: r.id, text: v.text, agent: keeperOf(v) }));
+}
+
 function ruleForm(t, id) {
-  const r = t.rules.find((x) => x.id === id);
+  const r = [...t.rules, ...t.lessons, ...t.asked].find((x) => x.id === id);
   if (id !== null && !r) throw new Error("That rule isn't here any more.");
-  form(r ? "Change rule" : "Add a rule", "#/team/" + t.id, "Save", [{ name: "text", label: "Rule for everyone in " + t.name, max: 500, long: true, value: r && r.text, hint: "For example: write prices in euros. A rule never gives anyone more access." }],
-    (v) => api("edit/save-rule", { team: t.id, text: v.text, ...(r ? { id } : {}) }));
+  form(r ? "Change rule" : "Add a rule", "#/team/" + t.id, "Save", [{ name: "text", label: "Rule", max: 500, long: true, value: r && r.text, hint: "For example: write prices in euros. A rule never gives anyone more access." }, keeperField(t, r && r.state !== "asked" ? r.agent : null)],
+    (v) => api("edit/save-rule", { team: t.id, text: v.text, agent: keeperOf(v), ...(r ? { id } : {}) }));
 }
 
 const writingForm = (t) => form("Writing rules", "#/team/" + t.id, "Save", [
@@ -766,7 +804,8 @@ function workPage(r) {
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
         r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
-      ...questionBox(r).filter(Boolean), answerBox(r) || "",
+      learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "",
+      r.google && r.google.gone ? "" : el("div", { class: "buttons" }, button("#/work/" + r.id + "/next", "Say what to do next time")),
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
@@ -786,8 +825,8 @@ function homeView(o) {
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
   const side = el("div", { class: "col" }, computers(o), alertsBox(o));
-  const waits = JSON.stringify(o.needs);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : needsBox(o);
+  const waits = JSON.stringify([o.needs, o.learned]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, needsBox(o), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
@@ -801,6 +840,7 @@ function pageFor(hash) {
   const team = (id) => api("teams/" + id), agent = (id, a) => api("teams/" + id + "/agents/" + a);
   const n = (v) => v === "new" ? null : Number(v);
   if ((m = of(/^#\/work\/(\d+)$/))) return { load: () => api("runs/" + m[1]), draw: workPage };
+  if ((m = of(/^#\/work\/(\d+)\/next$/))) return { form: true, load: async () => { const r = await api("runs/" + m[1]); return [await team(r.teamId), r]; }, draw: (d) => nextTimeForm(...d) };
   if ((m = of(/^#\/work\/(\d+)\/(reply|answer)$/))) return { form: true, load: () => api("runs/" + m[1]), draw: (r) => {
     const q = r.questions.find((x) => x.answer === null);
     if (m[2] === "reply" ? q && r.status === "working" : r.answers.length) return m[2] === "reply" ? replyForm(r, q) : answerForm(r);
