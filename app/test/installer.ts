@@ -34,7 +34,7 @@ const install = (file: string) => {
   const r = spawnSync(file, ["/S"], { timeout: 300_000 });
   assert.equal(r.status, 0, `the installer ended with ${r.status}`);
 };
-const version = () => powershell(`(Get-Item '${exe}').VersionInfo.ProductVersion`);
+const version = () => powershell(`(Get-Item '${exe}').VersionInfo.FileVersion`);
 
 const home = await startLocalHome();
 const work = async (what: string) => {
