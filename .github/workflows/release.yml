@@ -1,0 +1,123 @@
+# Publishes a version when its tag is pushed, such as v0.2.0: the installers of the app, and the home that every user's own
+# copy fetches. Everything is put into a draft first, and made public only when all of it is there and was tried.
+#
+# To make a version: node home/release/version.mjs 0.2.0, write in CHANGELOG.md what is new, merge that, then push the tag.
+#
+# Signing is used only when its secrets are set. Without them Windows and Macs warn, and the app on a Mac can't update itself.
+#   Windows: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, and variables AZURE_SIGNING_ENDPOINT,
+#            AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE, WIN_PUBLISHER_NAME (as on the certificate).
+#            Or a certificate file: secrets WIN_CSC_LINK, WIN_CSC_KEY_PASSWORD.
+#   Mac:     secrets CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID.
+# The steps follow Ringkeeper Connect's (alexyushkin/ringkeeper-connect, .github/workflows/release.yml at 724613e0140c88de7da78da87a7fd12f5a85601e).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests, and the released home
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: The tag, the version and what is new fit together
+        run: node home/release/news.mjs "$GITHUB_REF_NAME" | tee "$RUNNER_TEMP/news.md"
+      - run: npm ci && npm run check && npm test
+        working-directory: home
+      - run: npm ci && npm run check && npm test
+        working-directory: helper
+      - run: node home/release/make.mjs out "$RUNNER_TEMP/news.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-home
+          path: out/*
+
+  app:
+    name: The app (${{ matrix.name }})
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, node: win32-x64, args: "--win --x64" }
+          # Both kinds of Mac in one go, so the list of updates has both.
+          - { name: Mac, os: macos-15, node: "darwin-arm64 darwin-x64", args: "--mac --arm64 --x64" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm ci
+        working-directory: helper
+      - run: npm run check && node --test test/parts.test.ts && npm run build && npm run node -- ${{ matrix.node }}
+      - name: Make the installers
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          WIN_PUBLISHER_NAME: ${{ vars.WIN_PUBLISHER_NAME }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # An empty secret must count as none.
+          for v in WIN_CSC_LINK WIN_CSC_KEY_PASSWORD CSC_LINK CSC_KEY_PASSWORD; do [ -n "${!v}" ] || unset $v; done
+          if [ -z "$AZURE_CLIENT_ID$WIN_CSC_LINK$CSC_LINK" ]; then echo "::warning::No certificate: this app isn't signed."; fi
+          npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
+      - name: The packaged app on a made-up home
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export RINGKEEPER_AGENTS_APP="$(cygpath -w "$PWD/release/win-unpacked/Ringkeeper Agents.exe")"; else export RINGKEEPER_AGENTS_APP="$PWD/release/mac-arm64/Ringkeeper Agents.app/Contents/MacOS/Ringkeeper Agents"; fi
+          node --test test/app.test.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            app/release/Ringkeeper-Agents-*
+            app/release/latest*.yml
+
+  publish:
+    name: Publish
+    needs: [test, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: files-*
+          merge-multiple: true
+          path: files
+      - name: Everything is there
+        run: |
+          v="${GITHUB_REF_NAME#v}"; ls -la files
+          for f in home.json "home-$v.tar.gz" latest.yml latest-mac.yml "Ringkeeper-Agents-Setup-$v.exe" "Ringkeeper-Agents-$v-arm64.dmg" "Ringkeeper-Agents-$v-x64.dmg" "Ringkeeper-Agents-$v-arm64-mac.zip" "Ringkeeper-Agents-$v-x64-mac.zip"; do test -s "files/$f" || { echo "$f is missing"; exit 1; }; done
+      - name: Draft first, public when all of it is there
+        run: |
+          node home/release/news.mjs "$GITHUB_REF_NAME" > news.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file news.md files/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
