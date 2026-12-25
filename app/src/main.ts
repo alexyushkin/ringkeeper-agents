@@ -36,7 +36,7 @@ const PLACES: Record<string, string> = {
   newest: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest",
 };
 /** What the window may ask the helper. The rest is between the app and the helper. */
-const MAY = ["add", "start", "stop", "check", "leave", "clients", "plans", "use", "drop", "sign-in", "link", "unlink"];
+const MAY = ["add", "start", "stop", "check", "leave", "clients", "plans", "use", "drop", "sign-in", "link", "unlink", "whose"];
 
 // Tests use a folder of their own, and then nothing of the user's is touched.
 const own = process.env.RINGKEEPER_AGENTS_DIR;

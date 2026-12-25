@@ -1,5 +1,5 @@
 // The app's window. It shows what the helper says and asks for what the user wants. Everything is put in as plain text.
-import type { ClientHere, Plan } from "../../helper/src/desk.ts";
+import type { ClientsHere, Plan } from "../../helper/src/desk.ts";
 import { ON_PHONE } from "../../home/src/shared/on-phone.ts";
 import type { Agents, Shown } from "./preload.ts";
 import { versionWords } from "./words.ts";
@@ -45,7 +45,7 @@ const go = (label: string, where: string) => press(label, () => agents.go(where)
 
 let s: Shown;
 let plans: Plan[] | null = null;
-let clients: { clients: ClientHere[]; connect: string; problem: string } | null = null;
+let clients: ClientsHere | null = null;
 /** What the user has open. A form is never drawn again while it is being filled in. */
 let open: "" | "add" | "ai" | "clients" | "leave" = "";
 
@@ -182,30 +182,67 @@ function aiSection(): HTMLElement {
     }), ais.some((a) => a.wrong) && press("Check again", () => agents.ask({ do: "check" }))));
 }
 
+/** What the user chose from the list but hasn't said yes to. Empty: choosing right now. */
+let picked: Record<number, string> = {};
+/** Whose accounts a client in Connect has, asked once while the list is open. */
+let whose: Record<string, Promise<{ account: string; names: string[] }[]>> = {};
+function whoseBox(as: string): HTMLElement {
+  const box = el("div", { className: "soft" }, "Looking whose accounts these are\u2026");
+  whose[as] ??= agents.ask({ do: "whose", as });
+  whose[as].then((all) => box.replaceChildren(...(all.length ? all.map((a) => el("p", {}, `${a.account}: ${a.names.length ? a.names.join(", ") : "this service doesn't say whose account it is"}`)) : [el("p", {}, "No accounts are connected there yet.")])),
+    (e) => {
+      delete whose[as];
+      box.replaceChildren(el("p", {}, e instanceof Error ? e.message : "This couldn't be looked up right now."));
+    });
+  return box;
+}
+
 function clientSection(): HTMLElement {
   if (open !== "clients") {
     return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
       el("p", { className: "soft" }, "Your teams can look things up for a client through Ringkeeper Connect on this computer, once you choose which client is which."),
       el("div", { className: "buttons" }, press("Choose clients", async () => {
         clients = await agents.ask({ do: "clients" });
+        [picked, whose] = [{}, {}];
         open = "clients";
         draw();
       })));
   }
   const look = async () => {
     clients = await agents.ask({ do: "clients" });
+    picked = {};
     draw();
   };
+  const { names, problem } = clients!, taken = (name: string) => clients!.clients.find((c) => c.as === name);
   return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
-    clients!.problem ? el("p", { className: "look" }, clients!.problem) : el("pre", {}, clients!.connect),
+    el("p", { className: "soft" }, "A team can only reach the client you choose here. Check the accounts before you say yes: with the wrong one, a team would see another client's data."),
+    !!problem && el("p", { className: "look" }, problem),
     el("ul", {}, ...clients!.clients.map((c) => {
-      const as = el("input", { type: "text", id: `as-${c.id}`, value: c.as, autocomplete: "off", spellcheck: false });
-      return el("li", {}, el("label", { htmlFor: as.id }, `${c.name} is called this in Connect`), as,
-        el("div", { className: "buttons" }, press("Save", async () => {
-          if (as.value.trim()) await agents.ask({ do: "link", client: c.id, name: c.name, as: as.value.trim() });
-          else await agents.ask({ do: "unlink", client: c.id });
+      // Chosen by hand, suggested or already saved, in this order.
+      const choosing = picked[c.id] === "", as = picked[c.id] || (choosing ? "" : c.as || c.suggest);
+      const again = press(c.as ? "Choose another one" : "No, choose another one", async () => {
+        picked[c.id] = "";
+        draw();
+      }, "quiet");
+      if (!as) {
+        const list = el("select", { id: `as-${c.id}` }, el("option", { value: "" }, "Choose"), ...names.map((n) => el("option", { value: n, disabled: !!taken(n) && taken(n) !== c }, taken(n) && taken(n) !== c ? `${n} (already ${taken(n)!.name})` : n)));
+        const why = choosing ? "" : c.why === "close" ? "More than one name is close, so nothing is suggested." : c.why === "none" && names.length ? "No name in Connect is like this one." : "";
+        return el("li", {}, el("h3", {}, c.name), !!why && el("p", { className: "soft" }, why),
+          names.length ? el("label", { htmlFor: list.id }, `Which client in Connect is ${c.name}?`) : el("p", { className: "soft" }, "Not chosen."), names.length > 0 && list,
+          names.length > 0 && el("div", { className: "buttons" }, press("Show its accounts", async () => {
+            if (!list.value) throw new Error("Choose a client from the list first.");
+            picked[c.id] = list.value;
+            draw();
+          })));
+      }
+      const saved = as === c.as;
+      return el("li", {}, el("h3", {}, c.name),
+        el("p", {}, saved ? `This is \u201c${as}\u201d in Connect.` : picked[c.id] ? `You chose \u201c${as}\u201d in Connect. Is it the same client?` : `This looks like \u201c${as}\u201d in Connect. Is it the same client?`),
+        whoseBox(as),
+        el("div", { className: "buttons" }, !saved && press("Yes, this is the one", async () => {
+          await agents.ask({ do: "link", client: c.id, name: c.name, as });
           await look();
-        }), !!c.as && press("Take back", async () => {
+        }, "main"), names.length > 0 && again, saved && press("Take back", async () => {
           await agents.ask({ do: "unlink", client: c.id });
           await look();
         }, "quiet")));
