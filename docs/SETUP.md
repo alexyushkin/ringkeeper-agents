@@ -10,7 +10,7 @@ Your home is a web page of your own that is always online. It runs in your free 
 
 1. Make a free account at [Cloudflare](https://dash.cloudflare.com/sign-up) and one at [GitHub](https://github.com/signup), if you don't have them.
 2. Press this button: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/alexyushkin/ringkeeper-agents/tree/main/starter)
-3. Connect GitHub when Cloudflare asks. It puts a small copy into your GitHub account. Choose to keep it private.
+3. Connect GitHub when Cloudflare asks. It puts a small copy into your GitHub account. The copy holds nothing private.
 4. Choose a password of at least 10 characters where it says HOME_PASSWORD. Leave everything else as it is, and press the button to create it.
 5. After a few minutes Cloudflare shows the address of your home. It ends in workers.dev. Open it, sign in with your password, and bookmark it. On a phone, add it to your Home Screen.
 
