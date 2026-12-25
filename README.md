@@ -7,12 +7,26 @@
 
 Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 
-**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can read public web pages, and look things up in your tools through Ringkeeper Connect. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. This has worked once with real Claude and Codex, on made-up data. A whole home can be saved in one file and restored into a new one.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/home-dark.png">
+  <img alt="The home: a change that waits for approval, a box to ask a team, the teams of each client, and the computers" src="docs/pictures/home-light.png">
+</picture>
+
+**Status: early building. No version is published yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. It hasn't run for real on Cloudflare yet.
+
+**[How to set it up](docs/SETUP.md)**, with no terminal. [What is new](CHANGELOG.md).
 
 ## Two parts
 
-- **The home** (`home/`) is always online. It holds teams, jobs, progress and results, and can start a team on a schedule. It alerts your phone when a team needs you, and turns what you tell a team "from now on" into a rule. A team can suggest rules too, and you decide. A new team can come from your description, from three ready ones or from a file. You open it in a browser.
+- **The home** (`home/`) is always online. It holds teams, jobs, progress and results, and can start a team on a schedule. It alerts your phone when a team needs you, and turns what you tell a team "from now on" into a rule. A team can suggest rules too, and you decide. A new team can come from your description, from three ready ones or from a file. You open it in a browser, on a computer or a phone.
 - **The helper** (`helper/`) runs on your computer. It asks the home for work, runs the AI and sends back each result as soon as it's finished.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-dark.png">
+  <img alt="A finished piece of work on a phone, with the lead's answer and each member's results" src="docs/pictures/phone-light.png" width="280">
+</picture>
+
+The pictures show made-up clients and work.
 
 ## Try it on one computer
 
@@ -45,9 +59,7 @@ After installing or updating one of them, run `npm run check-locks -- claude` or
 
 For Windows and Mac there is an app, so nobody needs a terminal. It has a window and an icon in the tray that says whether the helper works. It starts when you sign in to the computer, starts the helper again after a crash, and keeps your keys in the system's own key store.
 
-There is no finished download yet. To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows and a Mac warn before they open it.
-
-Removing the app leaves what the helper kept, in `.ringkeeper-agents` in your user folder. Press **Leave this home** in the app first if you want its keys gone.
+To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows and a Mac warn before they open it.
 
 ## A key of your own, or a local model
 
@@ -88,9 +100,11 @@ From Google, only its own tools that read can be used, such as searching Gmail. 
 
 Tools that open a web address can't be used. `npm run helper -- unlink "Harbor Bakery"` takes it back.
 
-## Tests
+## Tests and versions
 
-`npm test` in `home/` and in `helper/`. They use made-up AIs and data only.
+`npm test` in `home/` and in `helper/`. In `app/`, run `npm run build` first. They use made-up AIs and data only.
+
+`starter/` is the nearly empty copy that people get in their own GitHub. Each build there fetches the newest released home. The home, the helper and the app always have the same version. To make one: `node home/release/version.mjs 0.2.0`, write in [CHANGELOG.md](CHANGELOG.md) what is new, merge it, then push the tag `v0.2.0`. GitHub builds, tests and publishes the rest.
 
 The plan is in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
