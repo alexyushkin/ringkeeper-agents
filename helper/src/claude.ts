@@ -13,6 +13,9 @@ import type { Offer } from "./tools.ts";
 export const CLAUDE = "Claude";
 /** All it gets: files, and only in the job's folder. */
 const FILE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"];
+/** Searches on Anthropic's computers and returns titles and addresses. Pages are opened by the helper, never by WebFetch:
+ * that would run here, without the helper's checks. */
+const SEARCH = "WebSearch";
 /** The program's own way of handing in the answer. It reaches nothing. */
 const ALLOWED = new Set([...FILE_TOOLS, "StructuredOutput"]);
 
@@ -40,14 +43,14 @@ const withTools = (offer: Offer): string[] => [
   "--setting-sources", "", "--mcp-config", JSON.stringify({ mcpServers: { [SERVICE]: { type: "http", url: offer.url, headers: { Authorization: `Bearer \${${KEY_SETTING}}` } } } }),
 ];
 
-export const claudeArgs = (shape: object, offer?: Offer): string[] => [
+export const claudeArgs = (shape: object, offer?: Offer, search = false): string[] => [
   "-p",
   // File tools can't leave the working folder, and the settings files of the user and of the folder are ignored.
   "--restricted",
   // None of the user's own instructions, skills, hooks or added programs.
   ...(offer ? withTools(offer) : ["--safe-mode"]), "--strict-mcp-config", "--disable-slash-commands", "--no-chrome",
   // No command line: only these tools exist. Whatever would need a question is refused.
-  "--tools", FILE_TOOLS.join(","), "--allowedTools", ...FILE_TOOLS, ...(offer ? toolNames(offer) : ["--disallowedTools", "mcp__*"]),
+  "--tools", [...FILE_TOOLS, ...(search ? [SEARCH] : [])].join(","), "--allowedTools", ...FILE_TOOLS, ...(search ? [SEARCH] : []), ...(offer ? toolNames(offer) : ["--disallowedTools", "mcp__*"]),
   "--permission-mode", "dontAsk", "--permission-prompts", "none",
   "--no-session-persistence", "--model", "sonnet",
   "--output-format", "stream-json", "--verbose", "--json-schema", JSON.stringify(shape),
@@ -68,11 +71,11 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
     return method === "claude.ai" ? null : unsafe("Claude isn't signed in with a Claude plan here, so it could be charged per use. Run claude auth logout, then claude auth login, and choose your plan.");
   };
   return {
-    name: CLAUDE, ready,
+    name: CLAUDE, searches: true, ready,
     async ask(brief, folder, signal, offer) {
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief)), offer)], question(brief), folder, signal, { more: claudeSettings(offer) });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(answerShape(brief.kind, mayAsk(brief)), offer, brief.web.search)], question(brief), folder, signal, { more: claudeSettings(offer) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
       return readClaude(ran.out, settings, brief, offer);
     },
@@ -86,11 +89,11 @@ function readClaude(out: string, settings: string, brief: Brief, offer?: Offer):
   if (!end || !start) return unsafe("Claude Code didn't start the way the helper needs. Update it with: claude update.");
   // Checked every time, not only trusted: a new version could add something.
   const tools = offer ? toolNames(offer) : [];
-  const mine = new Set([...ALLOWED, ...tools]);
+  const mine = new Set([...ALLOWED, ...tools, ...(brief.web.search ? [SEARCH] : [])]);
   const extra = [...(start.tools ?? []).filter((t: string) => !mine.has(t)), ...(start.mcp_servers ?? []).filter((s: { name?: unknown }) => !offer || s.name !== SERVICE)];
   if (extra.length || !Array.isArray(start.tools)) return unsafe("This version of Claude Code gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Claude here until the helper is updated.");
   // Without them it would have to guess.
-  if (tools.some((t) => !start.tools.includes(t))) return { status: "failed", message: "Claude didn't get the tools for this job." };
+  if ([...tools, ...(brief.web.search ? [SEARCH] : [])].some((t) => !start.tools.includes(t))) return { status: "failed", message: "Claude didn't get the tools for this job." };
   noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
     input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,

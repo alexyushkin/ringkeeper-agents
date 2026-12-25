@@ -16,6 +16,8 @@ export interface Tool {
   id?: string;
   /** It doesn't look anything up: it writes down what the AI would like the user to allow. */
   asks?: true;
+  /** It opens public web pages: any, or only the links of the results a reviewer checks. */
+  web?: "any" | "links";
   /** For the AI: what it finds, and how to ask. */
   about: string;
   /** The shape of a question to it. A field that isn't in here is refused. */

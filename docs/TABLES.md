@@ -35,7 +35,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | Table | Holds | Belongs to |
 |---|---|---|
 | links | What one computer can reach for one client in Ringkeeper Connect, as it last said: what the client is called there, the names of the tools, and what is wrong | one computer and one client |
-| agent_tools | The tools the user ticked for an agent | one agent |
+| agent_tools | The tools the user ticked for an agent, or only "web" for one that reads the web | one agent |
 | agent_asks | The tools with which an agent may ask the user for a change | one agent |
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |

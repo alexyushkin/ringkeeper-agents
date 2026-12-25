@@ -224,3 +224,66 @@ describe("who gets the job", () => {
     assert.deepEqual([done.tools, done.done[0].sources[0].title, done.done[0].points[0].basis], [["airtable__list_orders"], "airtable__list_orders", "checked"]);
   });
 });
+
+describe("the web", () => {
+  const edit = (tools: string[], asks: string[] = [], name = "Mia") => {
+    const a = core.teamPage(bakery)!.agents.find((x) => x.name === name)!;
+    return core.edit("save-tools", { team: bakery, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools, asks });
+  };
+  const no = (why: RegExp, ...args: Parameters<typeof edit>) => assert.throws(() => edit(...args), (e) => e instanceof Problem && why.test(e.message));
+
+  test("a member has it or the client's tools, never both. The lead and a reviewer can't have it", () => {
+    const a = pair("Laptop A");
+    says(a, { ...link(client, []), tools: [{ name: "airtable__list_orders", from: "Airtable", about: "" }, { name: "airtable__update_order", from: "Airtable", about: "", changes: true }] });
+    no(/never both/, ["airtable__list_orders", "web"]);
+    no(/never both/, ["web"], ["airtable__update_order"]);
+    no(/The lead sees everything/, ["web"], [], "Lead");
+    no(/isn't there any more/, [], ["web"]);
+    core.edit("add-reviewer", { team: bakery });
+    no(/reviewer/, ["web"], [], core.teamPage(bakery)!.agents.find((x) => x.role === "reviewer")!.name);
+    edit(["web"]);
+    no(/never both/, ["airtable__list_orders", "web"]);
+    edit(["airtable__list_orders"]);
+    assert.deepEqual(has(bakery, "Mia"), ["airtable__list_orders"]);
+  });
+
+  test("a job lists it, any computer can do it, and taking it away counts at once", () => {
+    const a = pair("Laptop A");
+    edit(["web"]);
+    ask(a);
+    const job = next(a)!;
+    assert.deepEqual([job.tools, job.asks], [["web"], []]);
+    back(a, job, {});
+    edit([]);
+    home.clock.now += HOUR;
+    assert.deepEqual(next(a)?.tools, []);
+  });
+
+  test("the reviewer may open links only where the one who made the results had the web, and isn't told who that was", () => {
+    core.edit("add-reviewer", { team: bakery });
+    const a = pair("Laptop A");
+    const review = (web: boolean) => {
+      edit(web ? ["web"] : []);
+      ask(a);
+      const j = next(a)!;
+      const item = { title: "T", text: "X", points: [], sources: [{ url: "https://mill.example/", title: "Mill", readAt: "2027-01-01" }], decisions: [], questions: [] };
+      core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item });
+      core.finish(a, { job: j.id, handover: j.handover, ai: j.ai! });
+      const r = next(a)!;
+      assert.equal(r.kind, "review");
+      assert.ok(!JSON.stringify(r).includes("Mia"));
+      core.stop(core.overview().runs[0].id);
+      return r.tools;
+    };
+    assert.deepEqual([review(true), review(false)], [["web"], undefined]);
+  });
+
+  test('"web" is no source by itself', () => {
+    const a = pair("Laptop A");
+    edit(["web"]);
+    ask(a);
+    const j = next(a)!;
+    const item = { title: "T", text: "X", points: [], sources: [{ url: "", title: "web", readAt: "" }], decisions: [], questions: [] };
+    assert.equal(core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item }).status, "rejected");
+  });
+});

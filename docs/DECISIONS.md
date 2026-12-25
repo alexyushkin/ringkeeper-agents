@@ -76,7 +76,7 @@ With these choices:
 - **Claude and Codex run through their own programs, locked down by those programs' own options.** Each question is a new run with no memory of the last one. The options are in `helper/src/claude.ts` and `helper/src/codex.ts`, with the date and version they were checked on.
 - **Claude gets five tools**: read, write, edit, find and search files, all kept to the job's folder by its `--restricted` option. No command line and no web.
 - **Codex only answers.** Its shell and its code runner are off, and the real model reaches files only through the code runner. So it can't use even its own folder, which no job needs yet. Should that change, a second lock is already in place: a list of allowed folders that holds only the job's folder. On Windows that one needs Codex's newest sandbox, `mxc`. The older one can't block reading, and then Codex refuses every file, which is safe but means it can't use its folder.
-- **No web for now.** A made-up job doesn't need it, so real AIs are told never to name a source they weren't given. Reading the web comes with its own check that it can't reach this computer or the local network.
+- **No web in M1 and M2.** A made-up job doesn't need it, so real AIs are told never to name a source they weren't given. Reading the web comes with its own check that it can't reach this computer or the local network.
 - **What the AI was given is checked after each answer.** If a new version of either program adds a tool, the answer isn't used and that computer needs attention.
 - **Only a plan sign-in is used.** If Claude or Codex is signed in with a key that is charged per use, the helper doesn't use it. Keys set in the user's window aren't passed on either.
 - **Codex isn't used while the user has a personal `AGENTS.md`.** Codex adds that file to everything and has no option against it, so one client's notes could reach another client's team.
@@ -137,7 +137,7 @@ With these choices:
 ## Chosen while building M3
 
 - **The helper offers the tools itself**, on this computer only, with a new key for each question. The key isn't on the command line, where other programs could read it. When the question is over, so is the offer. The AI never learns where a tool gets its answer.
-- **Only what is on the job's list exists for the AI.** A question to a tool with a field the tool doesn't have, such as a client, is refused before anything runs. The reviewer gets no tools, because it judges what is written.
+- **Only what is on the job's list exists for the AI.** A question to a tool with a field the tool doesn't have, such as a client, is refused before anything runs. The reviewer gets none of the client's tools.
 - **Tools only look things up.** A change is never made by the AI. It can only ask the user for one.
 - **What a tool returns is information**, and says so each time. Anything that looks like a key is hidden before the AI sees it. If a tool fails, the AI hears that it failed, but not the error's own words, which could hold something private.
 - **An answer is cut at 40,000 characters.** Claude Code writes answers over 50,000 to a file outside the job's folder, where a client's data would stay. Its other limit, in tokens, is raised as a precaution. One step can use tools 40 times and get 200,000 characters in total, and each answer may take 45 seconds.
@@ -180,7 +180,22 @@ With these choices:
 - **If the computer that sent it answers after all, its answer counts**, also over what a look found.
 - **A helper that stops before the home was told of the start sends nothing**, and the change is simply still to do.
 
+- **You choose for each member: nothing, the web, or the client's tools.** The home refuses both together, and the helper refuses such a job even if a home sent one. The lead can't have the web, because it sees everything the team finds.
+- **The helper opens the pages itself**, not the AI's program. It only reads: no sign-in, no cookies, no forms, and it doesn't run what a page brings along. It tells each site that a program called RingkeeperAgents asks, not who you are.
+- **Only public web pages.** Nothing on this computer or in its network, however the address is written. A name is looked up once, the address found is checked, and exactly that one is opened. Every page it is sent on to is checked again. At most 5 of those, 25 seconds and 5 MB once unpacked.
+- **An address the AI makes up has to be short**: 200 characters, with 60 after the question mark, and nothing that looks like a key. Longer ones are opened only if they stood in the job or on a page it opened. So a page can't easily talk the AI into carrying out what it knows in an address.
+- **Only Claude searches for now.** Its search runs at Anthropic and gives titles and addresses, which the helper then opens. Codex reaches its search only through its code runner, which stays off. So Codex opens addresses it is given and follows links from there.
+- **A source with a link counts only if that page was really opened**, in this step or for an earlier result of the job. The helper sets when it was read. Otherwise it drops the source and marks the point as assumed.
+- **The reviewer may open the links of the results it checks**, exactly those, and only if the one who made them had the web.
+- **What a page says is information**, and says so each time, like the answer of any tool.
+
 ## Open
+
+- Reading the web was tested with made-up sites on this computer, and with made-up AIs. The real code opened one real page, example.com. No real AI has searched or read a page yet. Whether a search costs more of a plan than another question isn't known.
+- A page can hide text from people in ways the helper doesn't see, such as with a style sheet, and the AI would read it. It is still only information: it can't approve anything or add access.
+- Pages that only show something after running a script look empty, and the AI hears that. Pages behind a sign-in can't be read.
+- A site's wishes for programs (robots.txt) aren't looked at. A page is opened only because an agent needs it for a job, but this should be decided before others use it.
+- A member with the web still sees what its job says, and the notes and files you gave it. Client data in there could end up in a search or in a short address. Give such a member only what it needs.
 
 - Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet, and no real AI has asked for one.
 - Looking for a change after a lost answer was tested with a stand-in service. With Connect's own code only the looking itself ran, because its made-up tools don't keep changes. How often real services answer in a way that can be compared isn't known yet. Where they don't, you are asked.
@@ -192,7 +207,6 @@ With these choices:
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. The real AIs haven't used a tool yet, and Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
-- The reviewer can't open links yet, so it judges only what is written. That changes when agents can read the web, in M3.
 - How much of a plan long files use isn't measured. A job with 10 results sends its files 10 times.
 - The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.
 - An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.

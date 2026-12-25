@@ -12,7 +12,7 @@ import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, TeamPage, Tie } from "./teams.ts";
-import { ENDINGS, SEEN } from "./shared/types.ts";
+import { ENDINGS, SEEN, WEB } from "./shared/types.ts";
 import type { DoneItem, Ending, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
 export type Value = string | number | null;
@@ -533,7 +533,7 @@ export class Core {
   save(helperId: number, sent: SaveItem): SaveAnswer {
     return this.guarded(() => {
       const t = this.task(sent.job);
-      let item = readItem(hideSecretsIn(sent.item), t ? [...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets)] : []);
+      let item = readItem(hideSecretsIn(sent.item), t ? [...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets).filter((n) => n !== WEB)] : []);
       const n = whole(sent.n, "The result's number", 1, t ? Number(t.items) : 1);
       const before = t && this.newest(t).get(n);
       if (before && Number(before.handover) === sent.handover) return { status: "already", message: "This was saved before." };
@@ -1281,7 +1281,8 @@ export class Core {
   /** Whether the user lets this computer have the job, and it has everything the job may use, for the job's own client. */
   private reaches(helper: number, t: Row): boolean {
     if (!allowed(this.tiesOf(t), helper)) return false;
-    const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind));
+    // Every computer reaches the web by itself.
+    const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind).filter((n) => n !== WEB));
     if (!look.length && !ask.length) return true;
     const has = this.teams.linkOf(helper, this.clientOf(t.run_id))?.tools ?? [];
     return look.every((n) => has.some((x) => x.name === n && !x.changes)) && ask.every((n) => has.some((x) => x.name === n && x.changes));
@@ -1730,6 +1731,8 @@ export class Core {
       // Only what the user wrote or added. The list was made without the notes of agents.
       reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "note" ? unnamed(r.text) : r.text })),
       others: this.itemsOf(job).done.filter((d) => !items.some((p) => p.n === d.n)).map((d) => d.title),
+      // Results made from web pages: the reviewer may open their links, and the helper lets it open nothing else.
+      ...(this.teams.toolsListed(job.gets).includes(WEB) ? { tools: [WEB] } : {}),
     };
   }
 
