@@ -28,18 +28,30 @@ export const LEVELS_CHECKED = "December 25, 2026";
 /** What each level is for each AI, only with what that AI's own pages offer:
  * Claude: https://code.claude.com/docs/en/model-config. Opus, Sonnet and Haiku all take low to max. Medium is for everyday
  * work, high "where verification matters".
- * Codex: https://learn.chatgpt.com/docs/models. Luna is for clear, repeatable tasks and starts with high, Sol for everyday
- * work, Astra for the hardest. Plus offers only light and medium for Astra. */
+ * Codex: https://learn.chatgpt.com/docs/models. Luna is for clear, repeatable tasks and starts with high, Astra for the hardest
+ * work. Plus offers only light and medium for Astra.
+ * Standard is each AI's own standard model, so it works on every plan. */
 const TABLE: Record<string, Record<Level, { model: string; effort: Effort }>> = {
-  Claude: { light: { model: "haiku", effort: "medium" }, standard: { model: "sonnet", effort: "medium" }, strong: { model: "opus", effort: "high" } },
-  Codex: { light: { model: "gpt-6-luna", effort: "high" }, standard: { model: "gpt-6.2-sol", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
+  Claude: { light: { model: "haiku", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "opus", effort: "high" } },
+  Codex: { light: { model: "gpt-6-luna", effort: "high" }, standard: { model: "", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
 };
 /** For any other AI, such as OpenRouter and Ollama: the model the user chose for it, thinking less or more. Whoever asks it
  * leaves the effort out where the model doesn't know it:
  * https://openrouter.ai/docs/guides/best-practices/reasoning-tokens, https://docs.ollama.com/capabilities/thinking. */
 const OTHERS: Record<Level, { model: string; effort: Effort }> = { light: { model: "", effort: "low" }, standard: { model: "", effort: "medium" }, strong: { model: "", effort: "high" } };
-/** Empty model: the AI's standard one. Without a level nothing is said, as before there were any. */
-export const atLevel = (ai: string, level: unknown): { model: string; effort: Effort | "" } => (isLevel(level) ? (Object.hasOwn(TABLE, ai) ? TABLE[ai] : OTHERS)[level] : { model: "", effort: "" });
+/** Empty model: the AI's standard one. */
+export const atLevel = (ai: string, level: unknown): { model: string; effort: Effort } => (Object.hasOwn(TABLE, ai) ? TABLE[ai] : OTHERS)[isLevel(level) ? level : "standard"];
+/** The table in words for the page: what each level is for these AIs. */
+export const levelWords = (ais: string[]): Record<Level, string> => Object.fromEntries(LEVELS.map((l) => [l, ais.map((ai) => { const { model, effort } = atLevel(ai, l); return `${ai}: ${model ? withModel(ai, model).replace(/^.*\((.*)\)$/, "$1") : "its standard model"}, ${effort} effort`; }).join(". ")])) as Record<Level, string>;
+/** AIs that cost money for each question. Nobody uses one without the user's OK. */
+export const PAID: readonly string[] = ["OpenRouter"];
+/** One of an agent's backups. Empty: what its level says. */
+export interface Backup {
+  ai: string;
+  model: string;
+  effort: Effort | "";
+}
+export const MAX_BACKUPS = 3;
 
 /** The highest of these that is not above the wanted one. Empty: none. */
 export const upTo = (wanted: Effort, has: readonly unknown[]): Effort | "" => EFFORTS.slice(0, EFFORTS.indexOf(wanted) + 1).findLast((e) => has.includes(e)) ?? "";

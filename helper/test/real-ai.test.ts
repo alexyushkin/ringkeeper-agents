@@ -310,7 +310,7 @@ test("claude reaches its limit after one result, codex on another computer finis
     await until("the answer", () => w.page(run).status === "done");
     assert.deepEqual(log(a.folder).map((l) => l.step), ["lead", "1", "2"]);
     assert.deepEqual(log(b.folder).map((l) => l.step), ["2", "3", "lead"]);
-    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude (claude-sonnet-5-6)", "Codex", "Codex"]);
+    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude (claude-sonnet-5-6, medium effort)", "Codex (medium effort)", "Codex (medium effort)"]);
   } finally {
     await w.close();
   }

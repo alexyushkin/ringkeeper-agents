@@ -2,6 +2,17 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.6
+
+- **Backups that take over sooner.** An agent can have up to three backup AIs. One goes on when the main AI is at its limit, down, signed out, has a refused key or can't start its model. You are still told what to fix.
+- **Urgent work.** Tick **This is urgent** and a backup goes on at once. Otherwise the main AI is first tried again for 10 minutes, except at a limit.
+- **Light, Standard or Strong.** Choose a level for each agent, and it decides the model and how hard it thinks. Your choices from before stay as they are.
+- **You decide which AIs a team may use.** A new AI stays off for a client's team until you tick it. One that costs money needs your tick for every team.
+- **Nothing is sent or changed twice.** If it isn't clear whether a change was made, no other AI goes on until you say so.
+- **Each result says how it was made:** which AI, which model, how hard it thought, why it switched, and if the same AI wrote and checked it.
+
+Update both your home and the app on your computers.
+
 ## 0.1.5
 
 - **One tick for each account.** Tick your client's Airtable once, and the agent can look things up there. Under **See what's included** you see every action in plain words and can switch single ones off.

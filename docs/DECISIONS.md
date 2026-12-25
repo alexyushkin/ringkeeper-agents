@@ -81,7 +81,7 @@ With these choices:
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
-- **"Any AI" is the default for a member.** The laptop switch only works on a laptop with a different AI if the member isn't tied to one. A member set to one AI waits for a computer that has it, because a backup may only step in when the main AI is out of capacity.
+- **"Any AI" is the default for a member.** The laptop switch only works on a laptop with a different AI if the member isn't tied to one. A member set to one AI waits for a computer that has it, because a backup never steps in only because a computer is off.
 - **A silent helper keeps its job for 5 minutes**, and after that until another helper takes it.
 - **The home puts a job's result together from what was saved**, not from what the AI says it did.
 - **Three failures in a row with nothing saved** stop the run and tell the user.
@@ -132,7 +132,7 @@ With these choices:
 - **You decide when the job has nothing else to do.** Your own version counts as it is: nobody checks it again. The points of the old version don't move to it, because they belonged to the old text.
 - **The lead's final answer is checked for your writing rules too**, but not for length. After 2 tries you get it anyway, with a word about what is wrong.
 - **Waiting for your decision is waiting**, so it stops after 7 days like any other. Everything finished is kept.
-- **A main AI counts as out of capacity** when it rests on at least one computer and no computer that is on could use it right now. Then the backup may take the job, on any computer that has it. A computer that is off doesn't hold the backup back, because it may stay off for days.
+- **A main AI counts as out** when something is wrong with it on at least one computer, and no computer that is on can use it or is still trying again. Then a backup may take the job, on any computer that has it. A computer that is off doesn't hold the backup back, because it may stay off for days. The reasons are under "Levels, backups and switching".
 - **The backup keeps the job it started**, also when the main AI is back. The next job goes to the main AI again.
 - **The lead can ask you at most 3 times for each request**, and is told to ask only if the work would go wrong otherwise. The work waits for your answer, and that counts as waiting. You can also let the lead decide.
 - **Your answer goes to the lead only.** It writes what matters into the members' jobs, so a member still gets only what its job lists. An answer never approves an action.
@@ -182,7 +182,7 @@ With these choices:
 - **Tools that can open any web address aren't offered**, because an agent has a client's tools or the web, never both.
 - **Of Google's, only its own tools are offered, and only those that clearly just read.** Connect says which ones are Google's own. Everything else that mentions Google stays out, such as Connect's older Google account tool, and so does everything that sends, shares or changes something there. The page says how many are left out.
 - **A tool you added in Connect for every client is offered too**, and says so. Connect can't tell what is in it, so check that before you tick it.
-- **A job goes only to a computer that has everything on its list**, for that client. If none has, the page says what is missing and where. Only such computers count when the home decides whether the main AI is out of capacity.
+- **A job goes only to a computer that has everything on its list**, for that client. If none has, the page says what is missing and where. Only such computers count when the home decides whether the main AI is out.
 - **If Connect is closed when a job starts, the job goes back without counting as failed**, and starts again when Connect is open. If it closes in the middle, the AI goes on without it and says what is missing.
 - **A tool can be named as a source, if it really gave an answer** for this job. The page then says that it was looked up in Connect. If an AI names one it never used, the helper drops the source and marks the point as assumed.
 - **The helper looks what Connect has** when it starts, every hour, and every minute while something is wrong. The home hears only of changes.
@@ -200,7 +200,7 @@ With these choices:
 - **A change needs no AI**, so a computer makes it next to its jobs, also when its AI has reached a limit. When you stop the helper in the middle of one, it waits for the answer first.
 - **An agent, or one connection of a client, can be tied to computers.** A connection's tie counts for every team of that client. If a job falls under two ties, only a computer in both gets it, and if there is none, the page says which ties clash. The lead and the reviewer can be tied too.
 - **A tie is looked at when work is given out**, not when the job is made, so it counts at once for jobs and approved changes that wait. A job being worked on is finished where it is. If it has to start again, the tie decides.
-- **Whether an AI is out of capacity is asked only of computers the job may go to.** So the backup AI takes over on a tied computer, never on another.
+- **Whether an AI is out is asked only of computers the job may go to.** So a backup takes over on a tied computer, never on another.
 - **Removing a computer doesn't open its work to the others.** The work waits, and the page says to choose another one. A computer added again counts as new.
 - **A copied agent has no tie**, like its tools.
 - **An agent that asks for a change also says where it would show**: one of its own look-up tools of the same connection, and what to ask it. Without that, looking stays with you.
@@ -426,7 +426,7 @@ As read on December 25, 2026: OpenRouter's pages on [chat](https://openrouter.ai
 
 - **One piece of code asks both** (`home/src/shared/chat.ts`). It needs no program and no command line. The home can use it too, for work without a computer.
 - **A key without a spending limit is never used.** Teams work while nobody watches, and schedules start by themselves. Only the key's own limit surely stops the spending. OpenRouter lets you set one for each key.
-- **A used-up limit or empty credit counts as out of capacity**, so a backup can take over. A refused key doesn't.
+- **A used-up limit or empty credit counts as out of capacity**, so a backup takes over at once. After a refused key it takes over too, for normal work once 10 minutes have passed.
 - **An agent that may use any AI** gets a plan first, then the paid key, then the local model. If a plan is signed out, the paid key can be used too. To rule that out, choose one AI for the agent.
 - **You choose the model.** A name that picks another model each time is refused, because nobody could tell what it costs. So is one that can't use tools.
 - **Only providers that don't keep or train on what is sent.** For work that read from Google, only those that keep nothing at all.
@@ -446,7 +446,7 @@ As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.
 - **The home does the work itself, with an OpenRouter key you add for it.** To all rules about computers it is one more computer, so finished work is kept, a job has one owner, and limits count as always. Without a key, work waits, and the page says for which computer.
 - **Computers come first.** The home starts only when no computer that is on could do the job, for a whole minute. One that is busy counts as on. The minute is for a connection that drops for a moment, because the home's questions cost you money.
 - **A job it started it also finishes**, even if a computer comes back meanwhile. A moment later the computer gets the next one.
-- **It keeps to the AIs you chose.** It takes jobs for any AI or for OpenRouter. As a backup it steps in only when the main AI is out of capacity, never because the main one's computer is off.
+- **It keeps to the AIs you chose.** It takes jobs for any AI, if the team may use OpenRouter, or for OpenRouter. As a backup it steps in by the same rules as any other, never because the main one's computer is off.
 - **It has no web, no client's tools and makes no change.** Jobs that may need one of these wait for a computer. So do jobs tied to a computer, and checks of results with links, because it couldn't open them.
 - **The key is locked in the home's storage, and what opens it is kept apart**, in the KV namespace that also has the keys for Google content. It is never shown again, never in the file of a saved home, and only the signed-in user can add it. Deleting it stops the home at once.
 - **One step at a time**, each with a timer of its own: Cloudflare allows 50 requests to others for one wake-up. A step stops after 10 minutes, below the 15 the object surely stays awake.
@@ -539,17 +539,40 @@ Not there yet: events from a client's tools, such as a new email, and checking a
 
 ## Choosing a model
 
-- **Each agent can have its own model**, for the main AI and for the backup. Without a choice it is the standard one: Sonnet for Claude, Codex's own, and for OpenRouter and Ollama the one chosen on the computer.
+- **Each agent can have its own model**, for the main AI and for each backup. Without a choice its level decides: see "Levels, backups and switching".
 - **Claude offers Opus, Sonnet and Haiku.** Its program knows these short names, and moves them on to newer versions by itself. Fable is left out: by Claude's own page it can be charged on top of a plan, and without a person there nobody is asked. The helper refuses it too, whatever a home says.
 - **Codex offers what its own program lists** for the plan it is signed in with (`codex debug models`). That asks no AI. The command is marked as experimental, so if it stops working, only the standard model is offered.
 - **Only the kind of Codex model that was checked is offered.** With `gpt-5.5` nothing got out of the job's folder, but it wasn't told about the job's tools. It is of another kind in Codex's list, and so are left out all that are.
 - **OpenRouter takes any single model by name.** One that picks another each time is refused, because nobody could tell what it costs.
-- **It is the chosen model or none.** If it can't be used, the job counts as failed, and after three tries the work stops and says why. The backup doesn't step in, because the AI isn't out of capacity. The computer's other work goes on. If Claude starts another model than the chosen one, its answer isn't used.
+- **Another model never replaces the chosen one unsaid.** If it can't be started, no failure is counted. The agent's backup goes on, or the work waits, and the user is told to choose another model. If Claude starts another model than the chosen one, its answer isn't used.
 - **A result names the model the AI itself reported.** Codex reports none, so there it is the chosen one, and with the standard one nothing is said. The reviewer never hears it.
 - **A job uses the AI and model of now, with the instructions it started with.** Before, both were those of the start, so a wrong AI could only be put right by starting the work again.
 - **An older helper gets no job with a chosen model**, because it would quietly use the standard one. The page says which computer needs an update.
-- **How hard a model thinks can't be chosen yet.**
-- Not shown with real AIs yet: what Claude and Codex say when a plan doesn't have the model. Their pages don't tell. The tests use the words Claude's program prints and a likely answer of Codex. Any other answer also stops the work, only with less help.
+- **How hard a model thinks can be chosen too**, for the main AI and for each backup. Without a choice the level decides.
+- Not shown with real AIs yet: what Claude and Codex say when a plan doesn't have the model. Their pages don't tell. The tests use the words Claude's program prints and a likely answer of Codex. Any other answer counts as a failure, and after three the work stops and says so.
+
+## Levels, backups and switching
+
+The owner asked for this on 25 December 2026. It replaces the rule that a backup steps in only when the main AI is out of capacity.
+
+- **A level says how much the work asks of an AI: Light, Standard or Strong.** One table in `home/src/shared/models.ts` turns it into a model and an effort for each AI. It has a date and the pages it comes from: https://code.claude.com/docs/en/model-config and https://learn.chatgpt.com/docs/models. Whoever changes a line checks the page again.
+- **Standard is each AI's own standard model.** So every agent from before goes on as it did, and it works on every plan. A model the user chose stays, and then the level says nothing about that AI.
+- **OpenRouter and Ollama keep the model the user chose for them.** A level only changes how hard it thinks, if the model knows that.
+- **An older helper gets Standard work, but no Light or Strong**, because it would quietly do something else. The page says which computer needs an update.
+- **Up to 3 backups, in the user's order.** "Suggest backups" fills in the connected AIs the team may already use: plans first, then what costs money, then the model on a computer. Nothing counts until the user saves it.
+- **The reasons to switch are a limit, a service that is down, a missing sign-in, a missing program, a refused key and a model that can't be started.** At a limit it is at once. For the others, normal work tries the main AI again every 2 minutes, and after 10 minutes a backup goes on. Urgent work doesn't wait.
+- **Never a reason:** an AI that refuses the job or gives nothing useful, a failed check, a denied action, a computer that is off, and one where the AI can't be locked in safely. For the last one nothing is tried again by itself either.
+- **After the 10 minutes only a service that is down is still tried by itself**, every 10 minutes. The rest needs the user, who gets one alert when a backup went on for such a reason.
+- **What Codex and Claude say when their service is down comes from their programs' own messages.** Claude's are on its page about errors. For Codex no official page lists them. Words the helper doesn't know count as a failure, not as down.
+- **With an agent that may use any AI** the others simply go on, as before.
+- **One level lower only for urgent work, and only when nothing works at its own level.** An AI with a model of the user's own isn't lowered. At a limit it doesn't help, because the whole AI rests.
+- **Each team has a list of AIs it may use.** A client's team keeps those that were connected when it was made, or at the update. A new one stays off until the user ticks it. The user's own teams may use a new plan at once. Choosing an AI for a member allows it for the team, and the form says so.
+- **An AI that costs money needs a yes for every team**, by a tick or by choosing it. For the user's own work, adding the key to the home is that yes. Its key must have a spending limit at OpenRouter, or it isn't taken at all. At the update, the user's own teams keep a paid AI that a computer already had, and a client's team doesn't.
+- **A backup gets exactly the same job:** the same tools, notes and things it may ask for. A test compares them.
+- **If it isn't clear whether a change of this work was made, no other AI goes on**, urgent or not. The user looks and says whether it happened. The main AI may be tried again meanwhile.
+- **Once a backup went on, a change that was already made or asked for in the same work is left out**, and the history says so. Only exactly the same one is recognised. A similar one still waits for approval like any other.
+- **A result says which AI, model and effort made it and why it switched.** If the same AI wrote and checked it, it says that. With OpenRouter and Ollama another model counts as another AI. The checker hears none of it.
+- Not tried with real AIs yet: the levels, the efforts and every reason to switch except a limit.
 
 ## Using the teams from Claude
 

@@ -421,6 +421,7 @@ const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "A
   { name: "key", label: "Your OpenRouter key", type: "password", max: 300, optional: !!o.own, hint: (o.own ? "Leave this empty to keep the one that is there. " : "") + "Make one just for this at openrouter.ai, under Keys, and give it a spending limit. Without a limit it isn't taken. Your home keeps it locked and never shows it again." },
   { name: "model", label: "Model", max: 120, value: o.own ? o.own.model : "", hint: "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says." },
   { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
+  { note: "With the key here, teams for your own work may use it. A client's team may only once you tick OpenRouter there, under Change name, limits and AIs." },
 ], (v) => api("own", v).then(() => "#/"));
 
 /** From the bottom of the page to the card at the top, opened. */
@@ -468,10 +469,13 @@ const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" :
 
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const modelName = (models, ai, id) => id ? " (" + (((models[ai] || []).find((m) => m.id === id) || {}).name || id) + ")" : "";
-const aiWords = (a, models) => a.mainAi === "any" ? "any AI" : a.mainAi + modelName(models, a.mainAi, a.mainModel) + (a.backupAi ? ", backup " + a.backupAi + modelName(models, a.backupAi, a.backupModel) : "");
+const aiWords = (a, models) => a.mainAi === "any" ? "any AI" : a.mainAi + modelName(models, a.mainAi, a.mainModel) + a.backups.map((b) => ", then " + b.ai + modelName(models, b.ai, b.model)).join("");
+const LEVELS = { light: "Light", standard: "Standard", strong: "Strong" };
 const sendBackWords = (n) => n ? "A result is sent back at most " + plural(n, "time") + ", then you decide" : "You decide about each result that isn't right";
 const button = (href, text) => el("a", { class: "button", href }, text);
 
+const URGENT = "If an AI has a problem, its backup goes on at once. Otherwise that AI is tried again for 10 minutes first.";
+let urgent = false;
 function askBox(o) {
   if (!o.teams.length) return el("section", {}, el("h2", {}, "Ask a team"), el("p", {}, "You have no team yet."), button("#/new-team", "New team"));
   if (!o.teams.some((t) => t.id === teamId)) teamId = o.teams[0].id;
@@ -487,15 +491,17 @@ function askBox(o) {
   const box = el("textarea", { id: "ask", maxlength: 10000, placeholder: "For example: find 10 suppliers of paper bags" });
   box.value = draft;
   box.addEventListener("input", () => { draft = box.value; });
+  const hurry = el("input", { id: "urgent", type: "checkbox", checked: urgent, onchange: () => { urgent = hurry.checked; } });
   const go = el("button", { class: "main", onclick: async () => {
     if (go.disabled) return;
     go.disabled = true;
-    try { say(""); const r = await api("runs", { team: teamId, request: draft, once }); draft = ""; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
+    try { say(""); const r = await api("runs", { team: teamId, request: draft, once, urgent }); draft = ""; urgent = false; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
     catch (e) { say(e.message); }
     go.disabled = false;
   } }, "Ask the team");
   return el("section", {}, el("h2", {}, "Ask a team"), el("label", { for: "team" }, "Team"), pick, about,
-    el("label", { for: "ask" }, "What should the team do?"), box, go);
+    el("label", { for: "ask" }, "What should the team do?"), box,
+    el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT), go);
 }
 
 /** Each client or project, and its teams under it. Every link says which of the two it is about. */
@@ -529,7 +535,7 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
-        el("p", { class: "soft" }, "Uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        el("p", { class: "soft" }, LEVELS[a.level] + " · uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
         a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
@@ -552,7 +558,9 @@ function teamPage(t) {
         t.rules.some((r) => r.code) ? el("ul", {}, t.rules.filter((r) => r.code).map((r) => el("li", {}, r.text, ruleFrom(r)))) : el("p", {}, "None yet."),
         el("div", { class: "buttons" }, button(at + "/writing", "Change writing rules"))),
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
-        el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
+        el("h2", {}, "AIs this team may use"), el("p", {}, t.ais.filter((x) => x.on || x.by.length).map((x) => x.ai).join(", ") || "None yet."),
+        t.ais.some((x) => x.connected && !x.on && !x.by.length) ? el("p", { class: "soft" }, "Not allowed yet: " + t.ais.filter((x) => x.connected && !x.on && !x.by.length).map((x) => x.ai).join(", ") + ".") : null,
+        el("div", { class: "buttons" }, button(at + "/settings", "Change name, limits and AIs"),
           button(at + "/file", "Save as a file"),
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
 }
@@ -869,6 +877,11 @@ function form(title, back, saveText, fields, save, more) {
       if (f.when) seen(f, line);
       return place(f, line);
     }
+    if (f.button) {
+      const line = el("div", {}, el("button", { type: "button", onclick: () => f.press(inputs) }, f.button), f.hint ? el("p", { class: "hint" }, f.hint) : null);
+      if (f.when) seen(f, line);
+      return place(f, line);
+    }
     const id = "f-" + f.name;
     const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true, autocomplete: f.type === "password" ? "new-password" : null };
     const node = f.options ? el("select", { id }, f.options.map((o) => el("option", { value: o.value, selected: o.value === f.value }, o.text)))
@@ -1003,7 +1016,13 @@ const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "minutes", label: "Most minutes of work for one request", type: "number", min: 1, value: t.limits.minutes, hint: "Only time in which a computer works counts." },
   { name: "sendBacks", label: "How often a result may be sent back", type: "number", min: 0, most: 5, value: t.limits.sendBacks, hint: "By the reviewer or your writing rules. After that, you decide." },
   { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
-], (v) => api("edit/save-team", { team: t.id, ...v }));
+  ...(t.ais.length ? [{ heading: "AIs this team may use" }, { note: "What the team works with is sent to these AIs. A new one stays off for a client's team until you tick it. An AI you choose for a member counts as allowed." }] : []),
+  ...t.ais.map((x, n) => ({ name: "ai" + n, type: "checkbox", value: x.on || x.by.length > 0, label: x.ai, hint: [x.paid ? "Costs money for each question, at most the spending limit of its key." : "", x.by.length ? x.by.join(" and ") + (x.by.length > 1 ? " work with it." : " works with it.") : "", x.connected ? "" : "On no computer right now."].filter(Boolean).join(" ") })),
+], (v) => {
+  const { name, jobs, atOnce, minutes, sendBacks, waitingDays } = v, ticked = t.ais.filter((x, n) => v["ai" + n]).map((x) => x.ai);
+  const same = t.ais.every((x, n) => v["ai" + n] === (x.on || x.by.length > 0));
+  return api("edit/save-team", { team: t.id, name, jobs, atOnce, minutes, sendBacks, waitingDays, ...(same ? {} : { ais: ticked }) });
+});
 
 /** Who keeps to a rule. A reviewer works from the team's rules alone. */
 const keeperField = (t, agent) => ({ name: "agent", label: "Who keeps to it?", value: agent ? String(agent.id) : "", hint: "The reviewer checks by the rules for the whole team only.",
@@ -1034,29 +1053,54 @@ const writingForm = (t) => form("Writing rules", "#/team/" + t.id, "Save", [
 
 /** One field for each AI, because each has its own models. Only the one of the chosen AI shows. */
 const MODELS = {
-  Claude: ["The standard one, Sonnet", "Opus uses more of your plan than Sonnet, and Haiku less."],
-  Codex: ["The standard one of Codex", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
+  Claude: ["The one for the level", "Opus uses more of your plan than Sonnet, and Haiku less."],
+  Codex: ["The one for the level", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
   Ollama: ["The one chosen on the computer", "The ones on your computers."],
   OpenRouter: ["", "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Empty means the one you chose with the key."],
 };
-const modelFields = (t, a, which, label) => Object.entries(MODELS).map(([ai, [standard, hint]]) => {
-  const now = a && a[which + "Ai"] === ai ? a[which + "Model"] : "", all = t.models[ai] || [];
-  return { name: which + "Model" + ai, label, value: now, hint, after: ["mainAi", which + "Ai"], when: (i) => i[which + "Ai"].value === ai && i.mainAi.value !== "any",
-    ...(ai === "OpenRouter" ? { optional: true, max: 120 }
-      : { options: [{ value: "", text: standard }, ...all.map((m) => ({ value: m.id, text: m.name })), ...(now && !all.some((m) => m.id === now) ? [{ value: now, text: now + ", which no computer has now" }] : [])] }) };
-});
+const EFFORTS = [["", "As the level says"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Highest"]].map(([value, text]) => ({ value, text }));
+/** Which model and how hard it thinks, for the main AI and each backup. Folded away: the level is enough for most. */
+const exactFields = (t, which, label, was) => [
+  ...Object.entries(MODELS).map(([ai, [standard, hint]]) => {
+    const now = was && was.ai === ai ? was.model : "", all = t.models[ai] || [];
+    return { in: "exact", name: which + "Model" + ai, label: "Model of " + label, value: now, hint, after: ["ai0", which], when: (i) => i[which].value === ai && i.ai0.value !== "any",
+      ...(ai === "OpenRouter" ? { optional: true, max: 120 }
+        : { options: [{ value: "", text: standard }, ...all.map((m) => ({ value: m.id, text: m.name })), ...(now && !all.some((m) => m.id === now) ? [{ value: now, text: now + ", which no computer has now" }] : [])] }) };
+  }),
+  { in: "exact", name: which + "Effort", label: "How hard " + label + " thinks", value: (was && was.effort) || "", options: EFFORTS, after: ["ai0", which], when: (i) => i.ai0.value !== "any" && i[which].value !== "" },
+];
+const BACKUPS = ["the first backup", "the second backup", "the third backup"];
 
 function agentForm(t, a, o) {
   const back = "#/team/" + t.id, at = back + "/agent/" + (a && a.id);
-  const ais = [...new Set([...o.ais, ...(a ? [a.mainAi, a.backupAi] : [])])].filter((x) => x && x !== "any").map((x) => ({ value: x, text: x }));
+  const had = a && a.mainAi !== "any" ? [{ ai: a.mainAi, model: a.mainModel, effort: a.mainEffort }, ...a.backups] : [];
+  const ais = [...new Set([...o.ais, ...had.map((b) => b.ai)])].map((x) => ({ value: x, text: x }));
+  // Plans first, then what costs money, then the model on a computer. Only what this team may use already.
+  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "Ollama"].indexOf(x) - ["OpenRouter", "Ollama"].indexOf(y));
+  const one = (i) => i.ai0.value !== "any";
+  const suggest = (i) => {
+    const list = good.filter((x) => x !== i.ai0.value);
+    say(list.length ? "" : "No other AI that this team may use is connected.");
+    // From the last to the first, because an empty one hides those after it.
+    for (const n of [1, 2, 3]) { i["ai" + n].value = list[n - 1] || ""; i["ai" + n].dispatchEvent(new Event("change")); }
+  };
   form(a ? "Change " + a.name : "Add a member", back, "Save", [
     { name: "name", label: "Name", max: 60, value: a && a.name },
-    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with. Another AI or model counts for everything that starts from now on." },
-    { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. With one AI chosen, jobs wait for a computer that has it." },
-    ...modelFields(t, a, "main", "Model"),
-    { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Goes on with a job only while the main AI is out of capacity. Never when the main AI is signed out, refused or failed: then you are told." },
-    ...modelFields(t, a, "backup", "Model of the backup"),
-  ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, mainModel: v["mainModel" + v.mainAi] || "", backupModel: v["backupModel" + v.backupAi] || "", ...(a ? { id: a.id, version: a.version } : {}) }),
+    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with. Another level or AI counts for everything that starts from now on." },
+    { name: "level", label: "Level", value: a ? a.level : "standard", options: [{ value: "light", text: "Light: simple, repeated work" }, { value: "standard", text: "Standard: everyday work" }, { value: "strong", text: "Strong: the hardest work, uses more of your plan" }], hint: "Decides which model works and how hard it thinks. A backup works at the same level." },
+    { name: "ai0", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI this team may use" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. Choosing one here also allows it for this team." + (o.ais.includes("OpenRouter") ? " OpenRouter costs money for each question, at most the spending limit of its key." : "") },
+    ...BACKUPS.map((label, n) => ({ name: "ai" + (n + 1), label: ["If it can't go on, use", "Then", "Then"][n], value: had[n + 1] ? had[n + 1].ai : "", options: [{ value: "", text: "No backup" }, ...ais], after: ["ai0", "ai1", "ai2"].slice(0, n + 1), when: (i) => one(i) && (!n || (i.ai1.value !== "" && (n < 2 || i.ai2.value !== ""))),
+      hint: n ? "" : "It goes on when the AI is at its limit, down, signed out, has a refused key or can't start its model. Never because an AI refused a job or a check failed. You are still told what to fix." })),
+    { button: "Suggest backups", press: suggest, after: "ai0", when: one },
+    { group: "exact", title: "Choose exact models" },
+    { in: "exact", note: "Light is " + t.levels.words.light + ".", after: "level", when: (i) => i.level.value === "light" }, { in: "exact", note: "Standard is " + t.levels.words.standard + ".", after: "level", when: (i) => i.level.value === "standard" }, { in: "exact", note: "Strong is " + t.levels.words.strong + ".", after: "level", when: (i) => i.level.value === "strong" },
+    { in: "exact", note: "Checked on " + t.levels.checked + ". With a model of your own, the level no longer counts for that AI.", after: "ai0", when: one }, { in: "exact", note: "Choose one AI above to pick its model yourself.", after: "ai0", when: (i) => !one(i) },
+    ...["the AI", ...BACKUPS].flatMap((label, n) => exactFields(t, "ai" + n, label, had[n])),
+  ], (v) => {
+    const chosen = (n) => { const ai = v["ai" + n]; return { ai, model: v["ai" + n + "Model" + ai] || "", effort: v["ai" + n + "Effort"] || "" }; }, any = v.ai0 === "any", main = chosen(0), backups = [];
+    for (const n of [1, 2, 3]) { if (any || !v["ai" + n]) break; backups.push(chosen(n)); }
+    return api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, level: v.level, mainAi: v.ai0, mainModel: any ? "" : main.model, mainEffort: any ? "" : main.effort, backups, ...(a ? { id: a.id, version: a.version } : {}) });
+  },
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
     a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
       el("div", { class: "buttons" }, button(at + "/skill/" + s.id, "Change"),
@@ -1135,6 +1179,7 @@ function copyForm(t, a, o) {
 const decided = (r, j, d, how) => act(() => api("runs/" + r.id + "/decide", { job: j.id, n: d.n, version: d.version, do: how }));
 const stateWords = { back: "Sent back", user: "Needs you", dropped: "Dropped" };
 
+const madeHow = (d) => d.switched || d.sameAi ? el("p", { class: "soft" }, [d.switched, d.sameAi ? "Written and checked by the same AI, " + d.sameAi + "." : ""].filter(Boolean).join(" ")) : null;
 function result(r, j, d) {
   const key = j.id + "/" + d.n, at = "#/work/" + r.id + "/job/" + j.id + "/result/" + d.n;
   // The buttons come when the job has nothing else to wait for: the last decision is what sends it on.
@@ -1144,7 +1189,7 @@ function result(r, j, d) {
     el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
   return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
-    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")),
+    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d),
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
@@ -1157,7 +1202,7 @@ const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it
 function versionsPage(run, all) {
   main.className = "form";
   main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
-    ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)),
+    ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)), madeHow(v),
       v.title === all[0].title ? null : el("h3", {}, bold(v.title)), formatted(v.text),
       v.said.length ? el("ul", {}, v.said.map((s) => el("li", {}, el("p", { class: "answer" }, (s.by === "You" ? { ok: "You accepted it" }[s.verdict] || "You " + said[s.verdict] : s.by + " " + said[s.verdict]) + (s.notes ? ": " + s.notes : ".")), el("p", { class: "soft" }, time(s.at))))) : null)));
 }
@@ -1229,6 +1274,8 @@ function workPage(r) {
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
         r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
+        r.status === "working" ? el("p", { class: "soft" }, r.urgent ? "Urgent: if an AI has a problem, its backup goes on at once." : "Not urgent: an AI with a problem is tried again for 10 minutes, then its backup goes on.") : null,
+        r.status === "working" ? el("button", { class: "quiet", onclick: act(() => api("runs/" + r.id + "/urgent", { on: !r.urgent })) }, r.urgent ? "Not urgent any more" : "Mark as urgent") : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop")
           : el("div", { class: "buttons" }, el("button", { class: "quiet", onclick: ask(DELETE_WORK, async () => { await api("runs/" + r.id + "/delete", {}); location.hash = "#/"; }) }, "Delete this work"))),
       learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "", proposalBox(r) || "",

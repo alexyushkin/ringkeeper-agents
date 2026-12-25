@@ -47,9 +47,9 @@ To see results sent back, ask for "Find 5 suppliers, send back 2". The reviewer 
 
 To see the lead ask you something first, add "ask me first" to a request.
 
-A member can have a main AI and a backup, under Change on the team's page. The backup goes on with a job only while the main AI is out of capacity. If the main AI is signed out or its key is refused, you are told what to fix instead.
+A member can have a main AI and up to three backups, under **Change** on the team's page. A backup goes on when the main AI is at its limit, down, signed out, has a refused key or can't start its model. You are still told what to fix. It never goes on because an AI refused a job or a check failed. Mark work as urgent if a backup should go on at once.
 
-Next to each AI you can choose its model, for example Opus or Haiku for Claude, or one of those your ChatGPT plan has in Codex. Each result says which model made it, where the AI tells. If a model can't be used, the work stops and says so. It never goes on with another one by itself.
+Each member has a level: Light, Standard or Strong. It decides which model works and how hard it thinks. You can also choose the exact model yourself. Each result says which AI and model made it, and why if it wasn't the main one. A client's work goes only to the AIs you allowed for that team, under **Change name, limits and AIs**.
 
 ## Claude and Codex
 

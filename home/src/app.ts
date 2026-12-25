@@ -13,7 +13,7 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 
 /** What the app may ask of the home's logic. */
 export type CallName =
-  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
+  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "setUrgent" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
   | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "addPhone" | "removePhone" | "testAlert";
 
@@ -143,7 +143,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "GET /api/overview") return json(await call("overview", undefined, Number(new URL(request.url).searchParams.get("work") ?? 1)));
   if (at === "POST /api/runs") {
     const b = await body(request);
-    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? "")));
+    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true));
   }
   if (at === "POST /api/home/save") return json(await call("saveHome", (await body(request)).at));
   if (at === "POST /api/home/restore") return json(await call("restore", await body(request, MAX_PART)));
@@ -205,7 +205,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (change && request.method === "POST") return json(await call("decideChange", Number(change[1]), await body(request)));
   const words = /^\/api\/runs\/(\d{1,12})\/(reply|answer)$/.exec(pathname);
   if (words && request.method === "POST") return json(await call(words[2] === "reply" ? "reply" : "changeAnswer", Number(words[1]), await body(request)));
-  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|forget-google|delete|remove|try-again))?$/.exec(pathname);
+  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|urgent|forget-google|delete|remove|try-again))?$/.exec(pathname);
   if (one) {
     const id = Number(one[2]);
     if (one[1] === "runs" && !one[3] && request.method === "GET") {
@@ -213,6 +213,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
       return run ? json(run) : problem("That work isn't here any more.", 404);
     }
     if (one[1] === "runs" && one[3] === "stop" && request.method === "POST") return json({ stopped: await call("stop", id) });
+    if (one[1] === "runs" && one[3] === "urgent" && request.method === "POST") return json(await call("setUrgent", id, (await body(request)).on === true));
     if (one[1] === "runs" && one[3] === "forget-google" && request.method === "POST") return json(await call("forgetGoogle", id));
     if (one[1] === "runs" && one[3] === "delete" && request.method === "POST") return json(await call("deleteRun", id));
     if (one[1] === "helpers" && one[3] === "remove" && request.method === "POST") return json({ removed: await call("removeHelper", id) });

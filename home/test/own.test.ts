@@ -144,6 +144,7 @@ describe("adding the key", () => {
     const team = core.edit("add-team", { name: "Inbox", newClient: "Harbor Bakery", reviewer: true }).id;
     const { client, agents } = core.teamPage(team)!;
     const a = pair("Office PC", "Claude"), mia = agents.find((x) => x.role === "member")!;
+    core.edit("save-team", { team, name: "Inbox", jobs: 20, minutes: 120, waitingDays: 7, ais: ["Claude", "OpenRouter"] });
     core.linksFrom(a, { links: [{ client: client.id, as: "Harbor Bakery", problem: "", note: "", left: { google: 0, web: 0 }, tools: [{ name: MAIL, from: "Gmail", about: "Searches.", google: true }] }] });
     core.edit("save-tools", { team, agent: mia.id, before: { tools: [], asks: [] }, tools: [MAIL], asks: [] });
     const run = ask("Sort the inbox", team);
@@ -338,8 +339,7 @@ describe("computers come first", () => {
     router.does = () => ({ code: 404 });
     const second = ask();
     await works();
-    assert.deepEqual([page(second).status, core.overview().own!.problem], ["stuck", ""]);
-    assert.match(page(second).note, /nobody for the model made-up\/other/);
+    assert.deepEqual([page(second).status, core.overview().own!.problem], ["working", "OpenRouter can't start the model made-up/other for your home. Choose another model for the agent on the team's page, then press Try again."]);
   });
 
   test("of two jobs it takes only the one that the computer can't do", async () => {

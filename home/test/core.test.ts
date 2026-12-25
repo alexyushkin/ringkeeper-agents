@@ -421,7 +421,7 @@ describe("limits and problems", () => {
       save(a, job, "ai-one", 1);
       assert.equal(back(a, job, "ai-one", "trouble", what), "saved");
       assert.equal(core.takeSignals().look, true, "the others are told at once");
-      assert.equal(core.next(a).status, "nothing", "A gets no more work for that AI");
+      assert.equal(core.next(a).status, "resting", "A gets no more work for that AI until it is tried again");
       assert.match(core.overview([a]).helpers[0].problem, words);
       assert.match(core.overview([a]).runs[0].waitingFor, words, "the user is told what to fix");
       const b = pair("Laptop B", "ai-two");
@@ -443,7 +443,7 @@ describe("limits and problems", () => {
     give(a, "ai-one", 3);
     for (let i = 0; i < 6; i++) {
       assert.equal(back(a, take(a), "ai-one", "trouble", "signed_out"), "saved");
-      assert.equal(core.next(a).status, "nothing");
+      assert.equal(core.next(a).status, "resting");
       if (i % 2) assert.equal(core.tryAgain(a), true);
       else assert.equal(core.next(a, true).status, "job");
     }

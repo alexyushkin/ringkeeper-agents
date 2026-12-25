@@ -163,7 +163,7 @@ describe("a restored home", () => {
     assert.deepEqual([there.did.teams, there.did.work, there.did.stopped, there.did.schedules, there.did.google], [2, 1, 0, 1, 0]);
     const clean = (c: Core) => {
       const t = c.teamPage(team)!;
-      return { ...t, links: [], offers: [], computers: [], connections: [], schedules: t.schedules.map((s) => ({ ...s, nextAt: null, paused: true })) };
+      return { ...t, ais: t.ais.map((x) => ({ ...x, connected: false })), links: [], offers: [], computers: [], connections: [], schedules: t.schedules.map((s) => ({ ...s, nextAt: null, paused: true })) };
     };
     assert.equal(JSON.stringify(clean(there.core)), JSON.stringify(clean(core)));
     assert.deepEqual(there.core.runPage(run), core.runPage(run));
@@ -314,7 +314,7 @@ describe("while it is restored", () => {
   test("a file that is damaged, changed or something else is refused, and changes nothing", () => {
     const f = saved(), there = testHome();
     for (const head of [null, {}, { ...f.head, "ringkeeper-agents": "team" }, { ...f.head, id: "x" }]) assert.throws(() => there.core.restore({ do: "start", head, parts: 3 }), /isn't a file of a saved home/);
-    for (const newer of [{ version: 2 }, { data: 10 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
+    for (const newer of [{ version: 2 }, { data: 11 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
     assert.equal(there.core.overview().teams.length, 1);
     start(there.core, f);
     const teams = f.parts.find((p) => p.table === "teams")!, at = teams.columns.indexOf("limits");
