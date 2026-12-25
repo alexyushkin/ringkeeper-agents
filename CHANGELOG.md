@@ -2,6 +2,14 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.4
+
+- **Short lists use less of your plan.** A list of short lines, such as five subject lines, is asked for in one question instead of one for each line.
+- **Delete work you don't need any more.** The button is next to each piece of work that is over. It asks first, because it can't be undone. Rules and notes your team kept stay.
+- **The list of work has pages.** It shows 10 at a time, and older work can be reached too.
+
+Update both your home and the app on your computers.
+
 ## 0.1.3
 
 - **Update where you look for it.** Your home and the app show their version at the bottom, and the button to update right there.
