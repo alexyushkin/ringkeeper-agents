@@ -57,8 +57,11 @@ jobs:
           ls -la release
       - name: The app as it is packaged (Mac)
         if: runner.os == 'macOS'
+        env:
+          # No certificate is used here: the app is only marked as whole, which Apple's chips insist on.
+          CSC_FOR_PULL_REQUEST: "true"
         run: |
-          npx electron-builder --config electron-builder.config.cjs --mac --$(node -p process.arch) --publish never
+          npx electron-builder --config electron-builder.config.cjs --mac --arm64 --publish never
           ls -la release
           codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Ringkeeper Agents.app"
       - name: The packaged app on a made-up home
