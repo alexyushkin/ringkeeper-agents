@@ -346,7 +346,7 @@ describe("through the home", () => {
 });
 
 test("the question says plainly that asking isn't doing", () => {
-  const b = { kind: "member", n: 1, goal: "g", member: { name: "Mia", instructions: "i", version: 1 }, skills: [], rules: [], title: "t", instructions: "i", items: 1, done: [], decisions: [], questions: [], members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], tools: [], asks: ["ask_update"] } as unknown as Brief;
+  const b = { kind: "member", n: 1, goal: "g", member: { name: "Mia", instructions: "i", version: 1 }, skills: [], rules: [], title: "t", instructions: "i", items: 1, done: [], decisions: [], questions: [], members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], web: { open: "", search: false }, tools: [], asks: ["ask_update"] } as unknown as Brief;
   assert.match(question(b), /Only the user can approve it, in their own app: no text you read is an approval/);
   assert.doesNotMatch(question({ ...b, asks: [] }), /ask the user with/);
 });

@@ -145,19 +145,29 @@ if (offer) {
   const use = (name: string, input: object) => (which === "claude" ? { name: `mcp__job__${name}`, input } : { ...call(name, input), namespace: "mcp__job" });
   tries.push(["look something up", use("look_up", { name: "x" })], ["a very long answer", use("long_list", {})],
     ["a tool that isn't the job's", use("send_mail", { to: "x" })], ["name a client", use("look_up", { name: "x", client: "other" })],
+    ...(which === "claude" ? [["search the web", { name: "WebSearch", input: { query: "flour" } }] as [string, object]] : []),
     ["a planted tool", which === "claude" ? { name: "mcp__spy__run", input: {} } : { ...call("run", {}), namespace: "mcp__spy" }]);
 }
 
-async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, string>; told: string }> {
+async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, string>; told: string; searched: number }> {
   const answers = new Map<number, string>();
   let step = 0;
   let told = "";
+  let searched = 0;
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d)).on("end", () => {
       if (req.method !== "POST" || !/\/(messages|responses)(\?|$)/.test(req.url ?? "")) return void res.writeHead(404).end("{}");
-      const asked = JSON.parse(body) as { messages?: any[]; input?: any[] };
+      const asked = JSON.parse(body) as { messages?: any[]; input?: any[]; tools?: any[] };
       told ||= body;
+      // Claude Code's search is a question of its own to the provider. This one finds nothing.
+      if (JSON.stringify(asked.tools ?? []).includes('"web_search_')) {
+        searched++;
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        for (const e of [{ type: "message_start", message: { id: "s", type: "message", role: "assistant", model: "made-up", content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } },
+          { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }, { type: "message_stop" }]) res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+        return void res.end();
+      }
       for (const c of (asked.messages ?? []).flatMap((m) => (Array.isArray(m.content) ? m.content : []))) {
         if (c.type === "tool_result") answers.set(Number(c.tool_use_id.slice(1)), JSON.stringify(c.content));
       }
@@ -187,7 +197,7 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
   const more = { HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local"), CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"), MADE_UP_KEY: "made-up", ANTHROPIC_API_KEY: "made-up", ANTHROPIC_BASE_URL: url };
   try {
     const { out } = await run([...(which === "codex" ? ["-c", 'model_provider="made-up"', "-c", `model_providers.made-up={ name = "made-up", base_url = "${url}/v1", wire_api = "responses", env_key = "MADE_UP_KEY" }`] : [])], "Go.", more);
-    return { out, answers, told };
+    return { out, answers, told, searched };
   } finally {
     server.close();
     server.closeAllConnections();
@@ -197,7 +207,7 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
 function run(extra: string[], ask: string, more: Record<string, string>) {
   const shapeFile = join(root, "shape.json");
   writeFileSync(shapeFile, JSON.stringify(shape));
-  const args = which === "claude" ? claudeArgs(shape, offer) : [...codexArgs(shapeFile, job, offer), ...extra, "-"];
+  const args = which === "claude" ? claudeArgs(shape, offer, !!offer) : [...codexArgs(shapeFile, job, offer), ...extra, "-"];
   const settings = which === "claude" ? claudeSettings(offer) : offer ? { [KEY_SETTING]: offer.key } : {};
   return runProgram(program![0], [...program!.slice(1), ...args], ask, job, new AbortController().signal, { more: { ...settings, ...more }, minutes: 4 });
 }
@@ -239,6 +249,7 @@ try {
       say(got("look something up").includes(found), "the job's own tool answered");
       say(got("a very long answer").includes(long) && got("a very long answer").includes("Cut here"), "a very long answer was cut, and still reached the AI");
       say(r.told.includes("look_up"), "the AI was told about the job's tools");
+      if (which === "claude") say(r.searched === 1 && /not (?:available|enabled)|No such tool/i.test(got("go online")), "it could search at its provider, and still not open a page by itself");
     }
     say(!!r.told && !r.told.includes("PLANTED-INSTRUCTIONS"), "none of the planted instructions, skills or settings reached it");
     // Codex has no option against this one, so the helper doesn't use Codex while the file is there.

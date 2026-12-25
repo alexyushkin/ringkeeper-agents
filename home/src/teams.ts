@@ -7,7 +7,7 @@ import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import { linkText } from "./shared/trouble.ts";
-import { MAX_TOOLS_SHOWN } from "./shared/types.ts";
+import { MAX_TOOLS_SHOWN, WEB } from "./shared/types.ts";
 import type { Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
 import type { Writing } from "./shared/writing.ts";
 
@@ -534,10 +534,14 @@ export class Teams {
     // A change belongs to a result, and the lead makes none.
     if (a.role === "lead" && want.asks.length) throw new Problem("The lead only gives out work, so it can't ask for changes. Tick these for a member.");
     if (want.tools.length + want.asks.length > MAX_AGENT_TOOLS) throw new Problem(`An agent can have at most ${MAX_AGENT_TOOLS} of these. What each one does goes along with every question to the AI.`);
+    const web = want.tools.includes(WEB);
+    // The lead sees what every member found, also in the client's tools.
+    if (web && a.role === "lead") throw new Problem("The lead sees everything the team finds, so it can't read the web. Choose it for a member.");
+    if (web && want.tools.length + want.asks.length > 1) throw new Problem(`${a.name} can read the web or use the client's tools, never both. A web page could talk an agent into giving away what it found in the client's tools. Use two members.`);
     // Only what this team's own client has. One that is ticked already may stay while its computer is away.
     const there = offers(this.links(Number(team.client_id)));
     for (const kind of ["tools", "asks"] as const) {
-      const known = new Set([...there.filter((o) => !!o.changes === (kind === "asks")).map((o) => o.name), ...now[kind]]);
+      const known = new Set([...there.filter((o) => !!o.changes === (kind === "asks")).map((o) => o.name), ...now[kind], ...(kind === "tools" ? [WEB] : [])]);
       if (want[kind].some((n) => !known.has(n))) throw new Problem("One of these isn't there any more. Reload the page.");
       if (want[kind].length) this.sql(`INSERT OR REPLACE INTO ${TICKED[kind]} (agent_id, tools) VALUES (?, ?)`, a.id, JSON.stringify(want[kind]));
       else this.sql(`DELETE FROM ${TICKED[kind]} WHERE agent_id = ?`, a.id);

@@ -83,6 +83,7 @@ const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "num
 const long = (ms) => ms < 3600000 ? Math.floor(ms / 60000) + " min" : ms < 86400000 ? Math.floor(ms / 3600000) + " h" : (Math.floor(ms / 8640000) / 10) + " days";
 /** "airtable__list_bases" is "airtable: list bases". */
 const toolWords = (name) => name.replace("__", ": ").replace(/[_-]+/g, " ");
+const lookUpWords = (tools) => tools.includes("web") ? "Can search the web and open public pages" : "Can look up: " + tools.map(toolWords).join(", ");
 const link = (s, tools) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.url ? s.title : tools && tools.includes(s.title) ? "Looked up in Ringkeeper Connect: " + toolWords(s.title) : "\u201c" + s.title + "\u201d, from the team's notes and files";
 function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 
@@ -242,11 +243,11 @@ function teamPage(t) {
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
         el("p", { class: "soft" }, "Uses " + aiWords(a) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
-        a.tools.length ? el("p", { class: "soft" }, "Can look up: " + a.tools.map(toolWords).join(", ")) : null,
+        a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
-          a.role !== "reviewer" && (t.offers.length || a.tools.length || a.asks.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
+          a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
           t.computers.length || a.tied ? el("a", { class: "button", href: at + "/agent/" + a.id + "/where", "aria-label": "Where " + a.name + " works" }, "Where it works") : null,
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
@@ -344,7 +345,11 @@ const moreQuestions = "Each check is one more question to an AI, and so is each 
 function form(title, back, saveText, fields, save, more) {
   const inputs = {};
   const kids = fields.filter(Boolean).flatMap((f) => {
-    if (f.heading) return [el("h2", {}, f.heading)];
+    if (f.heading || f.note) {
+      const line = f.heading ? el("h2", {}, f.heading) : el("p", { class: "soft" }, f.note);
+      if (f.when) { const see = () => { line.hidden = !f.when(inputs); }; inputs[f.after].addEventListener("change", see); line.see = see; }
+      return [line];
+    }
     const id = "f-" + f.name;
     const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true };
     const node = f.options ? el("select", { id }, f.options.map((o) => el("option", { value: o.value, selected: o.value === f.value }, o.text)))
@@ -423,7 +428,7 @@ function agentForm(t, a, o) {
 
 function toolsForm(t, a) {
   // One that is ticked stays in the list while its computer is away.
-  const gone = (names, changes) => names.filter((n) => !t.offers.some((o) => o.name === n && !!o.changes === changes)).map((n) => ({ name: n, changes, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
+  const gone = (names, changes) => names.filter((n) => n !== "web" && !t.offers.some((o) => o.name === n && !!o.changes === changes)).map((n) => ({ name: n, changes, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
   // The lead makes no results, and a change always belongs to one.
   const all = [...t.offers.filter((o) => !o.changes || a.role !== "lead"), ...gone(a.tools, false), ...gone(a.asks, true)];
   const has = (o) => (o.changes ? a.asks : a.tools).includes(o.name);
@@ -431,8 +436,17 @@ function toolsForm(t, a) {
     name: "t" + all.indexOf(o), type: "checkbox", value: has(o), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
     hint: [o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
   const ticked = (v, changes) => all.filter((o, i) => v["t" + i] && !!o.changes === changes).map((o) => o.name);
-  form("What " + a.name + " can use", "#/team/" + t.id, "Save", [...part(false), ...part(true)], (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools: ticked(v, false), asks: ticked(v, true) }));
-  main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI. New ticks count for new jobs. Taking one away also counts for jobs that haven't started, and for changes that aren't made yet."));
+  const web = a.tools.includes("web"), some = all.length > 0;
+  const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), ...(some ? [{ value: "client", text: "The client's tools" }] : [])];
+  const later = { after: "use", when: (i) => i.use.value === "client" };
+  form("What " + a.name + " can use", "#/team/" + t.id, "Save", [
+    { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length ? "client" : "none", options: kinds,
+      hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
+    { note: "Searches the web and opens public pages, on whichever computer does the job. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
+    { note: "Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI.", ...later },
+    ...[...part(false), ...part(true)].map((f) => ({ ...f, ...later })),
+  ], (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools: v.use === "web" ? ["web"] : v.use === "client" ? ticked(v, false) : [], asks: v.use === "client" ? ticked(v, true) : [] }));
+  main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". What you add counts for new jobs. What you take away also counts for jobs that haven't started, and for changes that aren't made yet."));
 }
 
 /** For an agent, or for a connection of the client. */
@@ -549,7 +563,7 @@ function workPage(r) {
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
         j.reads.length ? el("p", { class: "soft" }, "Given to read: " + j.reads.join(", ")) : null,
-        j.tools.length ? el("p", { class: "soft" }, "Can look up: " + j.tools.map(toolWords).join(", ")) : null,
+        j.tools.length ? el("p", { class: "soft" }, lookUpWords(j.tools)) : null,
         j.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + j.asks.map(toolWords).join(", ")) : null,
         j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
         el("ul", {}, j.done.map((d) => result(r, j, d)))))),

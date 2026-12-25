@@ -4,6 +4,7 @@
 // costs at most the one result being worked on.
 import { Problem, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
+import { WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 import { askAi, briefFor } from "./ai.ts";
@@ -17,6 +18,8 @@ import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
 import { toolsFor } from "./tools.ts";
+import { Web, readsWeb } from "./web.ts";
+import type { Reach } from "./web.ts";
 import type { Tool } from "./tools.ts";
 
 export interface Timing {
@@ -42,6 +45,8 @@ export interface HelperParts {
   tools?: Tool[];
   /** The clients' tools, through Ringkeeper Connect. */
   connect?: Pick<Connect, "toolsFor" | "report" | "hide" | "change">;
+  /** How the web is reached, for tests. */
+  reach?: Reach;
   /** How many jobs at the same time. */
   atOnce?: number;
   /** The helper's own key, so it can be hidden wherever it turns up. */
@@ -169,7 +174,7 @@ export class Helper {
   /** The tools on the job's list. A reviewer judges what is written, so it gets none. */
   private async toolsOf(job: Job, stopped: AbortSignal): Promise<Tool[]> {
     const own = toolsFor(job, this.parts.tools ?? []);
-    const rest = job.kind === "review" ? [] : (job.tools ?? []).filter((n) => !own.some((t) => t.name === n));
+    const rest = job.kind === "review" ? [] : (job.tools ?? []).filter((n) => n !== WEB && !own.some((t) => t.name === n));
     const asks = job.kind === "member" ? (job.asks ?? []) : [];
     if (!rest.length && !asks.length) return own;
     if (!this.parts.connect) throw new NoTools("This job may look things up in ways this computer doesn't have.");
@@ -248,6 +253,9 @@ export class Helper {
       const message = `${troubleText("missing", this.aiName(job), "this computer")}.`;
       return this.giveBack(job, { why: "trouble", what: "missing", message });
     }
+    // The home never puts both on a list. If it did, a page could talk the AI into sending the client's data along.
+    if (job.kind !== "review" && readsWeb(job) && (job.tools!.length > 1 || job.asks?.length)) return this.giveBack(job, { why: "failed", message: "This job was given the web and a client's tools together, which is never allowed." });
+    const web = readsWeb(job) ? new Web(job, this.parts.reach) : null;
     const folder = this.parts.store.jobFolder(job);
     const alive = setInterval(() => void this.stillMine(job), this.timing.alive);
     let a: Answer;
@@ -263,6 +271,7 @@ export class Helper {
         used.add(t.id ?? t.name);
         return found;
       } }));
+      if (web) tools.push(web.tool);
       a = await askAi(ai, briefFor(job), folder, stopped, tools, hide());
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
@@ -291,10 +300,12 @@ export class Helper {
         }
         const n = job.left[0];
         const read = (job.reads ?? []).map((r) => r.title);
-        const item = readItem(value, [...read, ...tools.filter((t) => !t.asks).map((t) => t.name)]);
+        const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name)]);
         // The home knows a tool by its name on the list. One that never answered is no source, so what leans on it is a guess.
         for (const s of item.sources) if (!s.url && !read.includes(s.title)) s.title = tools.find((t) => t.name === s.title)?.id ?? s.title;
-        const real = item.sources.filter((s) => s.url || read.includes(s.title) || used.has(s.title));
+        // On the web only a page that was opened is a source. What a search showed, or the AI remembers, isn't.
+        if (web) for (const s of item.sources) if (s.url) s.readAt = web.readAt(s.url, s.readAt) ?? "";
+        const real = item.sources.filter((s) => (s.url && s.readAt) || read.includes(s.title) || used.has(s.title));
         for (const p of item.points) {
           const at = p.source === undefined ? -1 : real.indexOf(item.sources[p.source]);
           if (at >= 0) p.source = at;

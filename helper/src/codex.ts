@@ -30,6 +30,7 @@ const SETTINGS: Record<string, string> = {
   // On Windows only this kind can block reading without an administrator. Where it is missing, Codex refuses all files.
   "windows.sandbox": '"mxc"',
   approval_policy: '"never"',
+  // Its AI can only search through the code runner, which is off. So a job that reads the web opens pages through the helper.
   web_search: '"disabled"',
   // Not even instructions the AI left in the job's folder in an earlier step.
   project_doc_max_bytes: "0",

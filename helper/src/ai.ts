@@ -43,6 +43,8 @@ export interface Brief {
   tools: string[];
   /** The names of those with which it asks the user for a change. */
   asks: string[];
+  /** Which web pages it can open, and whether it can search too. */
+  web: { open: "" | "any" | "links"; search: boolean };
 }
 
 /** The name of a step in lists and files. */
@@ -58,6 +60,8 @@ export type Answer =
 
 export interface Ai {
   name: string;
+  /** Its program can search the web, on its provider's computers and not on this one. */
+  searches?: true;
   /** Looks whether it can be used here, without asking the AI anything. null: all good. */
   ready?(): Promise<Extract<Answer, { status: "trouble" }> | null>;
   /** `folder` is the job's own folder, the only place the AI works in. `offer`: how its program reaches the step's tools. */
@@ -77,7 +81,7 @@ export function briefFor(job: Job): Brief {
     members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...wanted(i.changes) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: job.reads ?? [], shelf: job.shelf ?? [],
-    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes) } : null, check: job.check ?? [], others: job.others ?? [], tools: [], asks: [],
+    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes) } : null, check: job.check ?? [], others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },
   };
 }
 
@@ -119,7 +123,8 @@ export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortS
   let offer: Awaited<ReturnType<typeof offerTools>> | undefined;
   try {
     if (tools.length) offer = await offerTools(tools, signal, hide);
-    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name) }, folder, signal, offer);
+    const open = tools.find((t) => t.web)?.web ?? "";
+    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
   } finally {

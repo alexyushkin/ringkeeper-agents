@@ -85,6 +85,9 @@ export interface Change {
 export const MAX_CHANGES = 5;
 export const MAX_DETAILS = 20_000;
 
+/** Stands on a job's list of tools when its agent may read the public web. It is never there with a client's tools. */
+export const WEB = "web";
+
 /** How much text of notes and files one job can get. All of it goes along with every question to the AI. */
 export const MAX_JOB_TEXT = 200_000;
 
