@@ -221,7 +221,8 @@ function sameProgram(pid: number, program: string): boolean {
   if (!program) return true;
   const r = process.platform === "win32"
     ? spawnSync("tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"], { windowsHide: true, encoding: "utf8" })
-    : spawnSync("ps", ["-p", String(pid), "-o", "comm="], { encoding: "utf8" });
-  const said = r.status === 0 ? (process.platform === "win32" ? /^"([^"]+)"/.exec(r.stdout.trim())?.[1] : basename(r.stdout.trim())) : "";
-  return !said || said.toLowerCase() === program.toLowerCase();
+    // How it was started. Its short name says nothing: on Linux every Node calls itself "MainThread".
+    : spawnSync("ps", ["-p", String(pid), "-o", "args="], { encoding: "utf8" });
+  const said = r.status === 0 ? r.stdout.trim().toLowerCase() : "";
+  return !said || said.includes(program.toLowerCase());
 }
