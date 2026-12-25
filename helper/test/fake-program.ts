@@ -61,6 +61,8 @@ if (which === "claude") {
     end({ api_error_status: 429, result: "You've hit your session limit · resets 3pm (America/New_York)" });
   } else if (trouble === "limit in words") end({ api_error_status: 429, result: "You've hit your weekly limit · resets 3pm (America/New_York)" });
   else if (trouble === "busy") end({ api_error_status: 529, result: "API Error: 529 Overloaded" });
+  else if (trouble === "down") end({ api_error_status: 500, result: "API Error: 500 Internal server error. This is a server-side issue, usually temporary — try again in a moment." });
+  else if (trouble === "no way there") end({ result: "Unable to connect to API. Check your internet connection" });
   else if (trouble === "refused") end({ api_error_status: 401, result: "Invalid API key · Fix external API key" });
   else if (trouble === "expired") end({ result: "Not logged in · Please run /login" });
   else if (trouble === "no model") end({ api_error_status: 404, result: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run --model to pick a different model.` });
@@ -79,6 +81,8 @@ print({ type: "thread.started", thread_id: "0" });
 print({ type: "turn.started" });
 if (trouble === "limit" || trouble === "limit in words") failed("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 2:46 PM.");
 if (trouble === "busy") failed("exceeded retry limit, last status: 429 Too Many Requests");
+if (trouble === "down") failed("exceeded retry limit, last status: 502 Bad Gateway");
+if (trouble === "no way there") failed("stream disconnected before completion: error sending request for url (https://example.com/v1/responses)");
 if (trouble === "refused" || trouble === "expired") failed("unexpected status 401 Unauthorized: invalid, url: https://example.com/v1/responses");
 if (trouble === "no model") failed(`unexpected status 400 Bad Request: {"detail":"The '${model}' model is not supported when using Codex with a ChatGPT account."}`);
 if (trouble === "error") failed("unexpected status 400 Bad Request: You've hit your usage limit");

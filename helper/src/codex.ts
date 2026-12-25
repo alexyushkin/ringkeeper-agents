@@ -7,10 +7,10 @@ import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
-import { isModel } from "../../home/src/shared/models.ts";
-import type { Model } from "../../home/src/shared/models.ts";
+import { isEffort, isModel } from "../../home/src/shared/models.ts";
+import type { Effort, Model } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
-import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
+import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
 import type { Offer } from "./tools.ts";
@@ -54,11 +54,11 @@ const withTools = (offer: Offer): Record<string, string> => ({
   [`mcp_servers.${SERVICE}.omit_tools_from`]: '["code_mode"]',
 });
 
-export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = [], model = ""): string[] => [
+export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = [], model = "", effort?: Effort): string[] => [
   "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--skip-git-repo-check", "--json",
   "--output-schema", shapeFile, "-C", folder, ...(model ? ["--model", model] : []),
   ...OFF.flatMap((f) => ["--disable", f]),
-  ...Object.entries({ ...SETTINGS, ...(offer ? withTools(offer) : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
+  ...Object.entries({ ...SETTINGS, ...(offer ? withTools(offer) : {}), ...(effort ? { model_reasoning_effort: JSON.stringify(effort) } : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
   // It has no tool to open a picture, so each one goes along with the question. By its name
   // alone: Codex tells the AI the path, and the full one holds the name of the user's account.
   ...pictures.map((p) => `--image=${p}`),
@@ -99,8 +99,9 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
   const written = new Set<string>();
   return {
     name: CODEX, ready, models,
-    async ask(brief, folder, signal, offer, model = "") {
-      if (model && !isModel(model)) return { status: "failed", message: "That isn't the name of a model." };
+    async ask(brief, folder, signal, offer, model = "", wanted) {
+      const effort = isEffort(wanted) ? wanted : undefined;
+      if (model && !isModel(model)) return { status: "failed", what: "model", message: "That isn't the name of a model." };
       const wrong = await ready();
       if (wrong) return wrong;
       // Written once: another job's Codex may be reading it.
@@ -108,9 +109,10 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const shapeFile = join(settings, `codex-answer-${name}.json`);
       if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(shape));
       written.add(shapeFile);
-      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? []), model), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
+      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? []), model, effort), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
-      return readCodex(ran.out, settings, brief, model, offer);
+      const a = readCodex(ran.out, settings, brief, model, offer);
+      return a.status === "ok" && effort ? { ...a, effort } : a;
     },
   };
 }
@@ -138,7 +140,8 @@ function readCodex(out: string, settings: string, brief: Brief, model: string, o
   const said = String(end?.error?.message ?? "");
   if (/^(You['’]ve hit your usage limit|Quota exceeded)/.test(said)) return atLimit(CODEX, resetTime(said));
   if (/\b401 Unauthorized\b|^Your (access token|session)|log ?in again|sign in again/i.test(said)) return SIGNED_OUT;
-  if (model && /\bmodel\b[^\n]{0,120}\b(not supported|not available|not exist|not found|not have access|requires a newer version)/i.test(said)) return { status: "failed", message: `Codex says your plan or this version of it can't use the model ${model}. Choose another one for this agent.` };
-  if (/last status: (429|503)\b|high demand|at capacity/.test(said)) return busy(CODEX);
+  if (model && /\bmodel\b[^\n]{0,120}\b(not supported|not available|not exist|not found|not have access|requires a newer version)/i.test(said)) return noModel(`Codex says your plan or this version of it can't use the model ${model}. Choose another one for this agent.`);
+  // An answer that was cut off for what is in it isn't a service that is down.
+  if (/\bstatus:? (429|5\d\d)\b|high demand|at capacity|^(Connection failed|stream disconnected before completion: (?!Incomplete response))/.test(said)) return busy(CODEX);
   return { status: "failed", message: "Codex stopped with an error." };
 }

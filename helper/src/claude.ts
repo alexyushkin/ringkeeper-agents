@@ -1,12 +1,14 @@
 // Claude, through the official Claude Code program and the sign-in the user made in it. The helper never sees that sign-in.
-// Options checked on December 24, 2026 against https://code.claude.com/docs/en/cli-reference and version 2.1.325.
+// Options checked on December 25, 2026 against https://code.claude.com/docs/en/cli-reference and version 2.1.325, and what it
+// says when something is wrong against https://code.claude.com/docs/en/errors.
 import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
-import { CLAUDE_MODELS, CLAUDE_STANDARD, isModel } from "../../home/src/shared/models.ts";
+import { CLAUDE_MODELS, CLAUDE_STANDARD, isEffort, isModel } from "../../home/src/shared/models.ts";
+import type { Effort } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
-import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
+import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
 import type { Offer } from "./tools.ts";
@@ -44,7 +46,7 @@ const withTools = (offer: Offer): string[] => [
   "--setting-sources", "", "--mcp-config", JSON.stringify({ mcpServers: { [SERVICE]: { type: "http", url: offer.url, headers: { Authorization: `Bearer \${${KEY_SETTING}}` } } } }),
 ];
 
-export const claudeArgs = (shape: object, offer?: Offer, search = false, model = CLAUDE_STANDARD): string[] => [
+export const claudeArgs = (shape: object, offer?: Offer, search = false, model = CLAUDE_STANDARD, effort?: Effort): string[] => [
   "-p",
   // File tools can't leave the working folder, and the settings files of the user and of the folder are ignored.
   "--restricted",
@@ -53,7 +55,7 @@ export const claudeArgs = (shape: object, offer?: Offer, search = false, model =
   // No command line: only these tools exist. Whatever would need a question is refused.
   "--tools", [...FILE_TOOLS, ...(search ? [SEARCH] : [])].join(","), "--allowedTools", ...FILE_TOOLS, ...(search ? [SEARCH] : []), ...(offer ? toolNames(offer) : ["--disallowedTools", "mcp__*"]),
   "--permission-mode", "dontAsk", "--permission-prompts", "none",
-  "--no-session-persistence", "--model", model,
+  "--no-session-persistence", "--model", model, ...(effort ? ["--effort", effort] : []),
   "--output-format", "stream-json", "--verbose", "--json-schema", JSON.stringify(shape),
 ];
 
@@ -73,15 +75,17 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
   };
   return {
     name: CLAUDE, searches: true, ready,
-    async ask(brief, folder, signal, offer, chosen) {
+    async ask(brief, folder, signal, offer, chosen, wanted) {
+      const effort = isEffort(wanted) ? wanted : undefined;
       const model = chosen || CLAUDE_STANDARD;
       // Another one could be paid for on top of the plan.
-      if (!CLAUDE_MODELS.some((m) => m.id === model)) return { status: "failed", message: `Claude isn't used with the model ${model} here. Choose another one, or update Ringkeeper Agents on this computer.` };
+      if (!CLAUDE_MODELS.some((m) => m.id === model)) return noModel(`Claude isn't used with the model ${model} here. Choose another one, or update Ringkeeper Agents on this computer.`);
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model)], question(brief), folder, signal, { more: claudeSettings(offer) });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model, effort)], question(brief), folder, signal, { more: claudeSettings(offer) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
-      return readClaude(ran.out, settings, brief, model, offer);
+      const a = readClaude(ran.out, settings, brief, model, offer);
+      return a.status === "ok" && effort ? { ...a, effort } : a;
     },
   };
 }
@@ -99,7 +103,7 @@ function readClaude(out: string, settings: string, brief: Brief, model: string, 
   // Without them it would have to guess.
   if ([...tools, ...(brief.web.search ? [SEARCH] : [])].some((t) => !start.tools.includes(t))) return { status: "failed", message: "Claude didn't get the tools for this job." };
   // The short name of a model is part of its full one. Anything else would be quietly another model.
-  if (typeof start.model === "string" && !start.model.includes(model)) return { status: "failed", message: `Claude started ${isModel(start.model) ? start.model : "another model"} instead of the chosen ${model}, so its answer wasn't used.` };
+  if (typeof start.model === "string" && !start.model.includes(model)) return noModel(`Claude started ${isModel(start.model) ? start.model : "another model"} instead of the chosen ${model}, so its answer wasn't used.`);
   noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
     input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,
@@ -115,7 +119,7 @@ function readClaude(out: string, settings: string, brief: Brief, model: string, 
     return atLimit(CLAUDE, typeof refused?.resetsAt === "number" ? refused.resetsAt * 1000 : resetTime(said));
   }
   if (end.api_error_status === 401 || /^(Not logged in|Invalid API key|Authentication required|OAuth token|Your Claude session has expired)/.test(said)) return SIGNED_OUT;
-  if (/^There['’]s an issue with the selected model/.test(said)) return { status: "failed", message: `Claude says your plan or this version of it can't use the model ${model}. Choose another one for this agent.` };
-  if ([429, 503, 529].includes(end.api_error_status)) return busy(CLAUDE);
+  if (/^There['’]s an issue with the selected model/.test(said)) return noModel(`Claude says your plan or this version of it can't use the model ${model}. Choose another one for this agent.`);
+  if (end.api_error_status === 429 || (end.api_error_status >= 500 && end.api_error_status < 600) || /^(API Error: )?(5\d\d |Repeated 529|Unable to connect to API|Request timed out|No response from API)/.test(said)) return busy(CLAUDE);
   return { status: "failed", message: "Claude stopped with an error." };
 }

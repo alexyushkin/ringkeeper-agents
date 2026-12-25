@@ -5,8 +5,9 @@ import type { Core } from "./core.ts";
 import type { KeyRing, KeyStore } from "./google.ts";
 import { NOWHERE, seal, unseal, unsealable } from "./sealed.ts";
 import { briefFor } from "./shared/brief.ts";
-import { OPENROUTER, OPENROUTER_URL, chat, chosenOnly, fits, look } from "./shared/chat.ts";
+import { OPENROUTER, OPENROUTER_URL, chat, chosenOnly, effortFor, fits, look } from "./shared/chat.ts";
 import type { ChatEnd, Send, Service, Used } from "./shared/chat.ts";
+import type { Effort } from "./shared/models.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
@@ -44,7 +45,7 @@ export class OwnWork {
   private readonly parts: OwnParts;
   private readonly send: Send;
   /** What it is at. A job has many steps, and each one is started by itself. */
-  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string } | null = null;
+  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort } | null = null;
   private opened: { sealed: string; key: string } | null = null;
   /** Stops the question that is open now. */
   private stop: AbortController | null = null;
@@ -186,8 +187,9 @@ export class OwnWork {
     const key = await this.key();
     if (!key) return { status: "trouble", what: "key_refused", detail: "Your home can't open the key it keeps. Add the key again." };
     const s = this.service(model, key);
+    this.at!.effort = undefined;
     const wrong = await look(s, this.send, signal);
-    if (wrong) return wrong;
+    if (wrong) return job.model ? chosenOnly(wrong) : wrong;
     const pictures: { name: string; data: string }[] = [];
     const brief = briefFor(job);
     for (const r of job.reads ?? []) {
@@ -196,12 +198,14 @@ export class OwnWork {
       const file = brief.reads.find((x) => x.title === r.title)?.file;
       if (got.status === "ok" && file) pictures.push({ name: file, data: got.data });
     }
+    const effort = job.effort && (await effortFor(s, job.effort, this.send, signal));
+    if (effort) this.at!.effort = s.effort = effort;
     const { name, shape } = shapeFor(brief);
     const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools: [], use: async () => "" }, this.send, signal, (u: Used) => core.ownUsed(0, u));
     return job.model ? chosenOnly(end) : end;
   }
 
-  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: OPENROUTER, ...(this.at?.model ? { model: this.at.model } : {}) });
+  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: OPENROUTER, ...(this.at?.model ? { model: this.at.model } : {}), ...(this.at?.effort ? { effort: this.at.effort } : {}) });
 
   /** Tells the home. Whatever it can't use counts as a failure, so the same mistake doesn't go on forever. */
   private async tell(name: string, fn: () => { status: string; message: string }, last: boolean): Promise<boolean> {
@@ -222,9 +226,9 @@ export class OwnWork {
 
   private async keep(job: Job, end: ChatEnd): Promise<boolean> {
     const { core } = this.parts;
-    if (end.status === "limit") return this.giveBack(job, { why: "limit", until: end.until, message: end.message });
+    if (end.status === "limit") return this.giveBack(job, { why: "limit", until: end.until, message: end.message, ...(end.what ? { what: end.what } : {}) });
     if (end.status === "trouble") return this.giveBack(job, { why: "trouble", what: end.what, message: end.detail ?? "" }, end.detail);
-    if (end.status === "failed") return this.giveBack(job, { why: "failed", message: end.message });
+    if (end.status === "failed") return this.giveBack(job, { why: "failed", message: end.message, ...(end.what ? { what: end.what } : {}) });
     try {
       const value = hideSecretsIn(end.value, this.opened ? [this.opened.key] : []);
       if (job.kind === "lead") {

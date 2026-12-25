@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import { request as plain } from "node:http";
 import { request as locked } from "node:https";
 import { join } from "node:path";
-import { OLLAMA, OPENROUTER, OPENROUTER_URL, chat, chosenOnly, fits, installed, look } from "../../home/src/shared/chat.ts";
+import { OLLAMA, OPENROUTER, OPENROUTER_URL, chat, chosenOnly, effortFor, fits, installed, look } from "../../home/src/shared/chat.ts";
 import type { ChatTool, Send, Service } from "../../home/src/shared/chat.ts";
 import { stepName } from "./ai.ts";
 import type { Ai } from "./ai.ts";
-import { isModel } from "../../home/src/shared/models.ts";
+import { isEffort, isModel } from "../../home/src/shared/models.ts";
+import type { Effort } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { noteUse } from "./real-ai.ts";
 import type { Offer } from "./tools.ts";
@@ -77,6 +78,8 @@ async function reach(offer: Offer, signal: AbortSignal): Promise<{ tools: ChatTo
 export function chatAi(standard: Service, settings: string): Ai {
   /** The chosen models that were looked at and are right for a team. */
   const good = new Set<string>();
+  /** How hard each model can be told to think, by the model and what was wanted. */
+  const efforts = new Map<string, Effort | "">();
   return {
     name: standard.name,
     ...(standard.name === OLLAMA ? { models: async () => (await installed(standard, send, AbortSignal.timeout(30_000))).filter(isModel).map((id) => ({ id, name: id })) } : {}),
@@ -84,21 +87,27 @@ export function chatAi(standard: Service, settings: string): Ai {
       const wrong = await look(standard, send, AbortSignal.timeout(30_000));
       return wrong?.status === "trouble" ? wrong : null;
     },
-    async ask(brief, folder, asked, offer, model = "") {
-      if (model && !isModel(model)) return { status: "failed", message: "That isn't the name of a model." };
-      const s = model ? { ...standard, model } : standard;
+    async ask(brief, folder, asked, offer, model = "", wanted) {
+      if (model && !isModel(model)) return { status: "failed", what: "model", message: "That isn't the name of a model." };
+      const s = { ...standard, ...(model ? { model } : {}) };
       const signal = AbortSignal.any([asked, AbortSignal.timeout(MINUTES * 60_000)]);
       const wrong = await look(s, send, signal);
       if (wrong) return model ? chosenOnly(wrong) : wrong;
       // The standard one was looked at when it was chosen on this computer.
       const not = model && !good.has(model) ? await fits(s, send, signal) : "";
-      if (not) return { status: "failed", message: not };
+      if (not) return { status: "failed", what: "model", message: not };
       if (model) good.add(model);
+      if (isEffort(wanted)) {
+        const key = `${wanted} ${s.model}`;
+        if (!efforts.has(key)) efforts.set(key, await effortFor(s, wanted, send, signal));
+        const effort = efforts.get(key);
+        if (effort) s.effort = effort;
+      }
       const { name, shape } = shapeFor(brief);
       const { tools, use } = offer ? await reach(offer, signal) : { tools: [], use: async () => "" };
       const pictures = brief.reads.flatMap((r) => (r.file ? [{ name: r.file, data: readFileSync(join(folder, r.file)).toString("base64") }] : []));
       const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools, use }, send, signal, (u) => noteUse(settings, `${s.name} ${s.model}`, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), u));
-      return end.status === "ok" ? { ...end, model: s.model } : model ? chosenOnly(end) : end;
+      return end.status === "ok" ? { ...end, model: s.model, ...(s.effort ? { effort: s.effort } : {}) } : model ? chosenOnly(end) : end;
     },
   };
 }
