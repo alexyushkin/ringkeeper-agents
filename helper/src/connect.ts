@@ -8,7 +8,7 @@ import { hideSecrets } from "../../home/src/shared/secrets.ts";
 import { MAX_TOOLS_SHOWN } from "../../home/src/shared/types.ts";
 import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
 import { googles, opensAddresses, reads, runsCode } from "./reads.ts";
-import { TOOL_NAME, ToolSays } from "./tools.ts";
+import { NotReached, TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
 /** One client in the home, and which client that is in Connect on this computer. */
@@ -158,18 +158,18 @@ export class Connect {
   /** The client and the tool come from here. What the AI wrote is only ever the tool's own fields. */
   private async run(link: Link, tool: string, input: Record<string, unknown>, signal: AbortSignal): Promise<string> {
     // Taken back or changed while the AI works: it ends at once.
-    if (!this.links().some((l) => l.client === link.client && l.id === link.id)) throw new ToolSays("This can't be looked up any more.");
+    if (!this.links().some((l) => l.client === link.client && l.id === link.id)) throw new NotReached("This can't be looked up any more.");
     let r: Result;
     try {
       r = await this.ask(CALL, { client: link.id, tool, arguments: input }, signal);
     } catch (e) {
       if (e instanceof ConnectSays) this.say(e.message);
-      throw new ToolSays("This can't be looked up right now. Go on without it, and say what is missing.");
+      throw new NotReached("This can't be looked up right now. Go on without it, and say what is missing.");
     }
     // Connect's own words can name other clients, so they stay on this computer. Only what is marked as this client's goes on.
     if (r._meta?.["ringkeeper/client"] !== link.id || !labelOf(r)) {
       this.say(`Ringkeeper Connect didn't run ${tool} for ${link.clientName}: ${plain(texts(r).join(" "), 300)}`);
-      throw new ToolSays("This can't be looked up right now. Go on without it, and say what is missing.");
+      throw new NotReached("This can't be looked up right now. Go on without it, and say what is missing.");
     }
     const found = (r.content ?? []).slice(1).map((c) => c.text ?? c.resource?.text ?? "(Something that isn't text. It can't be shown yet.)").join("\n") || "Nothing.";
     if (r.isError) throw new ToolSays(found);

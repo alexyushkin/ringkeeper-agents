@@ -63,7 +63,7 @@ export interface Tie {
 export type TiedTo = { id: number; name: string; removed: boolean }[] | null;
 
 /** "airtable__list_orders" belongs to the connection "airtable". */
-const connectionOf = (tool: string) => tool.slice(0, Math.max(0, tool.indexOf("__")));
+export const connectionOf = (tool: string) => tool.slice(0, Math.max(0, tool.indexOf("__")));
 
 /** What a job was given when it was made: skills with their version, rules, and notes and files. */
 interface Gets {

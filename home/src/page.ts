@@ -139,8 +139,9 @@ function changeBox(c, more) {
   const go = (text, how, kind) => el("button", { class: kind, onclick: decide(() => api("changes/" + c.id, { do: how })) }, text);
   return el("div", { class: "item" + (c.state === "asked" || c.state === "unsure" ? " decide" : "") }, el("div", { class: "row" }, el("h3", {}, c.what), tag(c.state, changeWords[c.state])),
     el("p", { class: "soft" }, c.member + " asks for this" + (more ? "" : ", for " + c.client)), more,
-    c.state === "asked" ? null : el("p", {}, c.outcome), c.state === "asked" && c.note ? el("p", {}, c.note) : null, c.same ? el("p", {}, c.same) : null,
-    el("p", { class: "answer" }, "Why: " + seen(c.why)), el("p", { class: "soft" }, c.state === "asked" ? "Exactly this will be sent:" : "The details:"), details(c),
+    c.state === "asked" ? null : el("p", {}, c.outcome), c.state === "asked" && c.note ? el("p", {}, c.note) : null, c.same ? el("p", {}, c.same) : null, c.look && c.state === "unsure" ? el("p", {}, c.look) : null,
+    c.found ? el("details", { open: true }, el("summary", {}, "What was found"), el("p", { class: "answer" }, seen(c.found))) : null,
+    el("p", { class: "answer" }, "Why: " + seen(c.why)), el("p", { class: "soft" }, c.state === "asked" ? "Exactly this will be sent:" : "The details:"), details(c), c.look && c.state === "asked" ? el("p", { class: "soft" }, c.look) : null,
     c.said ? el("details", {}, el("summary", {}, "What the tool answered"), el("p", { class: "answer" }, c.said)) : null,
     c.state === "asked" ? el("div", { class: "buttons" }, c.locked ? null : go("Approve", "approve", "main"), go("Decline", "decline")) : null,
     c.state === "unsure" ? el("div", { class: "buttons" }, go("It happened", "happened"), go("It didn't", "not")) : null);

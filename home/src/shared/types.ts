@@ -43,6 +43,32 @@ export interface Proposal {
   /** Exactly what is sent to it. */
   input: Record<string, unknown>;
   why: string;
+  look?: Look;
+}
+
+/** Where a change would show, once it is made: a question to a tool that only looks. */
+export interface Look {
+  tool: string;
+  input: Record<string, unknown>;
+}
+/** With the change's own details, to compare with. */
+export interface Looking extends Look {
+  clientId: number;
+  details: Record<string, unknown>;
+}
+export const MAX_LOOK = 5_000;
+
+/** Whether what the change says is there. none: nothing that holds all of it. all: exactly that, and no more of it.
+ * other: anything in between, or an answer that can't be compared. */
+export const SEEN = ["none", "all", "other"] as const;
+export type Seen = (typeof SEEN)[number];
+/** What a computer found when it looked for a change that may have gone through. closed: it couldn't look. */
+export interface Found {
+  change: number;
+  seen: Seen | "closed";
+  /** What was there that comes closest, for the user. */
+  said: string;
+  report?: ToolReport;
 }
 
 /** The same with what became of it, from the home's own log. */
@@ -192,7 +218,9 @@ export interface Job {
 export type NextAnswer =
   | { status: "job"; job: Job }
   /** A change the user approved, by its number. Its details come when the computer starts it. */
-  | { status: "change"; id: number }
+  | { status: "change"; id: number; look?: Looking }
+  /** One that may have gone through: look whether it is there. Nothing is changed. */
+  | { status: "look"; id: number; look: Looking }
   | { status: "nothing" }
   | { status: "resting"; until: number };
 

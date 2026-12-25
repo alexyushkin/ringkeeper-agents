@@ -161,8 +161,8 @@ describe("sent once", () => {
     const state = store.state();
     const sent: unknown[] = [], told: unknown[] = [];
     const parts = () => ({ state, store, retry: [5, 20] as [number, number], say: () => {},
-      client: { start: start as never, changed: (async (b: unknown) => (told.push(b), changed())) as never },
-      connect: { report: async () => ({ links: [] }), change: async (...x: unknown[]) => (sent.push([...x, store.state().change?.step]), { how: "done" as const, said: "ok" }) } });
+      client: { start: start as never, changed: (async (b: unknown) => (told.push(b), changed())) as never, found: (async () => ({ status: "saved" })) as never },
+      connect: { toolsFor: async () => [], report: async () => ({ links: [] }), change: async (...x: unknown[]) => (sent.push([...x, store.state().change?.step]), { how: "done" as const, said: "ok" }) } });
     return { store, state, sent, told, parts, maker: new Maker(parts()) };
   };
   const newIn = () => { const f = newFolder(); folders.push(f); return f; };
@@ -226,11 +226,11 @@ describe("through the home", () => {
     team = w.home.core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery", reviewer: false }).id;
   });
   afterEach(() => w.close());
-  const wants = (text = "I asked for a change."): Ai => {
+  const wants = (text = "I asked for a change.", look = (_n: number): object => ({})): Ai => {
     const quick = quickAi("one");
     return { ...quick, ask: async (brief, dir, signal, offer) => {
       briefs.push(brief);
-      for (const name of brief.asks) await fetch(offer!.url, { method: "POST", headers: { Authorization: `Bearer ${offer!.key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { why: "The bakery wrote so.", change: { order: brief.n } } } }) });
+      for (const name of brief.asks) await fetch(offer!.url, { method: "POST", headers: { Authorization: `Bearer ${offer!.key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { why: "The bakery wrote so.", change: { order: brief.n }, ...look(brief.n) } } }) });
       const a = await quick.ask(brief, dir, signal);
       if (a.status === "ok" && brief.kind === "member") (a.value as { text: string }).text = text;
       return a;
@@ -241,12 +241,12 @@ describe("through the home", () => {
     store.saveSettings({ ...store.settings()!, links: [harbor] });
     return new Connect(() => [harbor], fake.folder);
   };
-  const open = async (items: number, ai = wants(), name = "Laptop A") => {
+  const open = async (items: number, ai = wants(), name = "Laptop A", tools: string[] = []) => {
     const a = await w.pair(name, "one");
     const h = w.start(a.folder, "one", [ai], 1, { connect: chosen(a.folder) });
     await until("the list", () => w.home.core.teamPage(team)!.offers.length);
     const mia = w.home.core.teamPage(team)!.agents.find((x) => x.name === "Mia")!;
-    w.home.core.edit("save-tools", { team, agent: mia.id, before: { tools: mia.tools, asks: mia.asks }, tools: [], asks: [UPDATE] });
+    w.home.core.edit("save-tools", { team, agent: mia.id, before: { tools: mia.tools, asks: mia.asks }, tools, asks: [UPDATE] });
     run = w.home.core.ask(team, `Find ${items} orders`, `once-change-${Math.random().toString(36).slice(2)}`).id;
     await until("the questions", () => w.home.core.overview().needs.length === items);
     return { ...a, ...h };
@@ -318,6 +318,17 @@ describe("through the home", () => {
     press("happened");
     await until("the answer", () => w.page(run).status === "done");
     assert.equal(fake.ran.length, 1);
+  });
+
+  test("no clear answer, but the agent said where it would show: the computer finds it, and the user isn't asked", async () => {
+    const list = "airtable__list_orders", there: object[] = [];
+    fake.clients[1].tools.find((t) => t.name === list)!.answer = () => (fake.cut = false, JSON.stringify({ orders: there }));
+    await open(1, wants(undefined, () => ({ look: { tool: list, input: {} } })), "Laptop A", [list]);
+    tool().answer = (i) => (there.push(i), fake.cut = true, "Saved.");
+    press("approve");
+    await until("the answer", () => w.page(run).status === "done");
+    assert.deepEqual([fake.ran.map((r) => r.tool), there], [[list, UPDATE, list], [{ order: 1 }]]);
+    assert.match(briefs.at(-1)!.results[0].items[0].changes![0].outcome, /^It was made\. No answer came back, so a computer looked/);
   });
 
   test("stopped while a change is on its way: it waits for the answer and tells the home", async () => {

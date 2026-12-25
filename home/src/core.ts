@@ -1,7 +1,7 @@
 // The home's logic over plain SQL. It knows nothing about Cloudflare, so tests run it on Node's built-in SQLite.
 // The pattern (an injected sql function, a clock and a transaction) follows alexyushkin/ringkeeper-board,
 // cloud/src/core.ts at 042d0f8c53c02d6650a9813e4e2033ec42a38d63. The logic here is new.
-import { APPROVAL_LASTS, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
+import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
 import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
@@ -9,11 +9,11 @@ import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
-import { TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
+import { TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, TeamPage, Tie } from "./teams.ts";
-import { ENDINGS } from "./shared/types.ts";
-import type { DoneItem, Ending, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, Proposal, SaveAnswer, SaveItem, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
+import { ENDINGS, SEEN } from "./shared/types.ts";
+import type { DoneItem, Ending, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -174,6 +174,9 @@ export interface ShownChange {
   /** Why the user is asked again. */
   note: string;
   said: string;
+  /** Whether a computer looks if it happened, and what came of that. found: what came closest, as the tool said it. */
+  look: string;
+  found: string;
   /** What is known about one that is exactly the same. */
   same: string;
   /** Something like it may have gone through, and has to be looked at first. */
@@ -464,8 +467,17 @@ export class Core {
       this.seen(h);
       const now = this.now();
       // A change needs no AI, so it never waits for one.
-      const change = can.changes ? this.nextChange(helperId) : undefined;
-      if (change) return { status: "change", id: Number(change.id) };
+      if (can.changes) {
+        // Looking comes first: the next change could make it harder to tell what the last one did.
+        const lost = this.changes.toLook().find((a) => this.lookFor(a, helperId));
+        if (lost) {
+          this.changes.looksNow(lost, helperId);
+          return { status: "look", id: Number(lost.id), look: this.lookFor(lost, helperId)! };
+        }
+        const change = this.nextChange(helperId);
+        const look = change && this.lookFor(change, helperId);
+        if (change) return { status: "change", id: Number(change.id), ...(look ? { look } : {}) };
+      }
       if (can.full) return { status: "nothing" };
       const able = usable(h);
       const ais = free(h, now);
@@ -625,10 +637,14 @@ export class Core {
     if (!wanted.length) return;
     const client = this.clientOf(t.run_id);
     const may = this.teams.jobTools(Number(t.agent_id), t.gets, "asks");
+    const sees = this.teams.jobTools(Number(t.agent_id), t.gets);
     const has = this.teams.linkOf(helperId, client)?.tools.filter((x) => x.changes) ?? [];
     const good = wanted.flatMap((w) => {
       const tool = may.includes(w.tool) ? has.find((x) => x.name === w.tool) : undefined;
-      return tool && !holdsSecret(w.input) ? [{ tool: w.tool, input: w.input, why: hideSecrets(w.why), from: tool.from }] : [];
+      if (!tool || holdsSecret(w.input)) return [];
+      // Only where the change itself is made, and only with a tool this agent may look things up with.
+      const look = w.look && sees.includes(w.look.tool) && connectionOf(w.look.tool) === connectionOf(w.tool) && !holdsSecret(w.look.input) ? { look: w.look } : {};
+      return [{ tool: w.tool, input: w.input, why: hideSecrets(w.why), from: tool.from, ...look }];
     });
     this.changes.plan(t, n, client, good);
     const left = wanted.length - good.length;
@@ -663,7 +679,7 @@ export class Core {
       const what = changeName(a);
       if (sent.do === "approve") this.changes.to(a, "approved");
       else if (sent.do === "decline") this.changes.to(a, "declined");
-      else this.changes.to(a, sent.do === "happened" ? "done" : "failed", { byUser: true });
+      else this.changes.to(a, sent.do === "happened" ? "done" : "failed", { by: BY.user });
       const said = { approve: "You approved a change.", decline: "You declined a change.", happened: "You looked, and this change happened.", not: "You looked, and this change didn't happen." }[String(sent.do)];
       this.event(Number(a.run_id), `${said} ${what}.`, { task: Number(a.task_id) });
       this.goOn(a);
@@ -701,12 +717,13 @@ export class Core {
 
   /** Writes down that this computer makes the change now, before it is sent. From here on nobody else gets it, and
    * neither does this one again, unless it says for sure that it never sent it. */
-  startChange(helperId: number, id: number): StartAnswer {
+  startChange(helperId: number, id: number, before?: Seen): StartAnswer {
     return this.tx(() => {
       this.expire();
       const a = this.changes.get(id);
       if (!a || !this.mayMake(a, helperId)) return { status: "moved", message: "This change isn't to be made any more, or another computer makes it." };
       this.changes.to(a, "started", { helper: helperId });
+      this.changes.sawBefore(a, SEEN.find((s) => s === before));
       this.event(Number(a.run_id), `${this.helperName(helperId)} makes the change. ${changeName(a)}.`, { task: Number(a.task_id), helper: helperId });
       this.signals.news = true;
       return { status: "go", clientId: Number(a.client_id), tool: String(a.tool), input: JSON.parse(String(a.details)) as Record<string, unknown>, what: changeName(a) };
@@ -726,11 +743,11 @@ export class Core {
       const about = { task: Number(a.task_id), helper: helperId };
       const tell = (text: string) => this.event(Number(a.run_id), text, about);
       if (a.by_user && (from === "done" || from === "failed")) {
-        // The user has decided meanwhile. The computer knows better, but only if it knows for sure.
+        // The user has decided meanwhile, or another computer has looked. This one knows better, but only if it knows for sure.
         const real = how === "unsure" ? from : how === "done" ? "done" : "failed";
         if (real === from) return { status: "already", message: "This was settled before." };
         this.changes.to(a, real, { said });
-        tell(`${name} answered after all: this change ${real === "done" ? "was made" : "wasn't made"}. You had said otherwise. ${what}.`);
+        tell(`${name} answered after all: this change ${real === "done" ? "was made" : "wasn't made"}. ${a.by_user === BY.look ? "It had looked otherwise" : "You had said otherwise"}. ${what}.`);
         this.signals.news = true;
         return { status: "saved", message: "It is written down." };
       }
@@ -769,8 +786,47 @@ export class Core {
   /** It was sent, or may have been, and nobody knows how it ended. Nobody makes it again until that is known. */
   private maybeMade(a: Row, why: string, said = ""): void {
     this.changes.to(a, "unsure", { said });
-    this.event(Number(a.run_id), `${why}, so this change may or may not have been made. Nobody repeats it. Look in the tool, then say what you found. ${changeName(a)}.`, { task: Number(a.task_id), helper: num(a.helper_id) });
+    this.event(Number(a.run_id), `${why}, so this change may or may not have been made. Nobody repeats it. ${this.changes.look(a) ? "A computer looks whether it is there, and you can look too" : "Look in the tool, then say what you found"}. ${changeName(a)}.`, { task: Number(a.task_id), helper: num(a.helper_id) });
     this.goOn(a);
+  }
+
+  /** What this computer needs to look whether a change is there, if it can and may. */
+  private lookFor(a: Row, helperId: number): Looking | undefined {
+    const l = this.changes.look(a);
+    const t = this.task(a.task_id)!;
+    if (!l || !this.teams.jobTools(Number(t.agent_id), t.gets).includes(String(l.tool)) || !allowed(this.tiesOf(t, [String(l.tool)]), helperId)) return undefined;
+    if (!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => !x.changes && x.name === l.tool)) return undefined;
+    return { clientId: Number(a.client_id), tool: String(l.tool), input: JSON.parse(String(l.input)) as Looking["input"], details: JSON.parse(String(a.details)) as Looking["details"] };
+  }
+
+  /** What a computer found when it looked. Only this settles a change without the user: what it says wasn't there just
+   * before it was sent, exactly that is there now, and no other change could have put it there. That nothing is there
+   * proves nothing: it can still show up. */
+  foundChange(helperId: number, sent: Found): SaveAnswer {
+    return this.tx(() => {
+      const a = this.changes.get(sent.change);
+      const l = a && this.changes.look(a);
+      if (!a || !l || num(l.helper_id) !== helperId) return { status: "moved", message: MOVED };
+      if (a.status !== "unsure") return { status: "already", message: "This was settled before." };
+      const name = this.helperName(helperId);
+      const about = { task: Number(a.task_id), helper: helperId };
+      this.signals.news = true;
+      if (sent.seen === "closed") {
+        this.teams.linksFrom(helperId, sent.report);
+        if (this.lookFor(a, helperId)) this.changes.looked(a, name, null);
+        else this.changes.notLooked(a);
+        this.signals.look = true;
+      } else if (sent.seen === "all" && l.before === "none" && !this.changes.mixed(a)) {
+        this.changes.to(a, "done", { by: BY.look });
+        this.event(Number(a.run_id), `${name} looked and found exactly this, which wasn't there before. So the change was made. ${changeName(a)}.`, about);
+        this.goOn(a);
+      } else {
+        const said = hideSecrets(typeof sent.said === "string" ? sent.said : "").slice(0, MAX_SAID).toWellFormed();
+        if (l.found === null) this.event(Number(a.run_id), `${name} looked, but can't tell for sure whether the change was made. ${changeName(a)}.`, about);
+        this.changes.looked(a, name, said);
+      }
+      return { status: "saved", message: "It is written down." };
+    });
   }
 
   /** What an agent noted becomes the team's only now: its results passed, so nothing sent back or dropped leaves a note. */
@@ -1126,6 +1182,7 @@ export class Core {
       this.signals = { look: true, news: true };
     }
     for (const a of this.openChanges("started")) if (Number(a.hold_until) <= now) this.maybeMade(a, `${this.helperName(num(a.helper_id))} went quiet while making a change`);
+    if (this.changes.dueLooks()) this.signals.look = true;
     for (const a of this.openChanges("approved")) {
       if (Number(a.approved_at) + APPROVAL_LASTS > now) continue;
       this.changes.to(a, "asked", { note: "You approved this before, but no computer could make it within 24 hours. So you are asked again." });
@@ -1339,8 +1396,20 @@ export class Core {
       ? "A change that is exactly the same may already have been made. Say first whether it happened." : `${like.status === "approved" ? "You already approved" : "You are also asked for"} another one that is exactly the same.`;
     return {
       id: Number(a.id), ...told, outcome: told.outcome.replace("the user has", "you have").replace("The user", "You").replace("the user", "you"), member: this.memberName(t), client: String(this.sql("SELECT name FROM clients WHERE id = ?", a.client_id)[0].name),
-      state: a.status as ChangeState, note: String(a.note), same, locked: a.status === "asked" && this.changes.locked(a),
+      state: a.status as ChangeState, note: String(a.note), look: this.lookShown(a), found: a.status === "unsure" ? String(this.changes.look(a)?.found ?? "") : "", same, locked: a.status === "asked" && this.changes.locked(a),
     };
+  }
+
+  /** What the computers do about not knowing, in words. */
+  private lookShown(a: Row): string {
+    const l = this.changes.look(a);
+    if (!l) return "";
+    const where = changeName({ source: a.source, tool: l.tool });
+    if (a.status === "asked") return `If no answer comes back, a computer looks with "${where}" whether it happened.`;
+    if (a.status !== "unsure") return "";
+    const again = l.next_at === null ? "" : " It is looked up again in a while.";
+    if (l.found === null) return l.next_at === null ? `A computer was to look with "${where}", but no answer came.` : `A computer looks with "${where}" whether it happened, as soon as one that can is on.`;
+    return `${l.found_by} looked with "${where}" and can't tell for sure. ${l.found ? "The closest it found is below." : "Nothing there looks like this change."}${again}`;
   }
 
   runPage(id: number, online: number[] = []): RunPage | null {

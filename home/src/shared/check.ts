@@ -1,6 +1,6 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import { MAX_CHANGES, MAX_DETAILS } from "./types.ts";
+import { MAX_CHANGES, MAX_DETAILS, MAX_LOOK } from "./types.ts";
 import type { GivenJob, Item, LeadMove, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
@@ -94,7 +94,9 @@ export function readChanges(v: unknown): Proposal[] {
   return all.map((c) => {
     if (!isObject(c) || !isObject(c.input)) throw new Problem("A change isn't readable.");
     if (JSON.stringify(c.input).length > MAX_DETAILS) throw new Problem("The details of a change are too long.");
-    return { tool: text(c.tool, "What to change", 64), input: c.input, why: text(c.why, "Why something should change", 1_000) };
+    const look = c.look;
+    if (look !== undefined && (!isObject(look) || !isObject(look.input) || JSON.stringify(look.input).length > MAX_LOOK)) throw new Problem("How to look for a change afterwards isn't readable.");
+    return { tool: text(c.tool, "What to change", 64), input: c.input, why: text(c.why, "Why something should change", 1_000), ...(look ? { look: { tool: text(look.tool, "Where to look", 64), input: look.input as Record<string, unknown> } } : {}) };
   });
 }
 
