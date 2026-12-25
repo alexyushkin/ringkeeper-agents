@@ -37,7 +37,7 @@ You need [Node.js](https://nodejs.org) 24 or newer. Nothing is sent to Cloudflar
 3. Press **Add a computer**. In `helper/`, run the command it shows, then `npm run helper -- start`. Or use the app, see below.
 4. Ask the team for something, such as "Find 10 suppliers of paper bags".
 
-Under **Teams** you can make more teams, each for one client, and set who is in them: instructions, skills, AI, rules and limits. A reviewer checks the results without knowing who made them, and your home checks your writing rules itself.
+Under **Clients and their teams** you can make more teams, each for one client, and set who is in them: instructions, skills, AI, rules and limits. A reviewer checks the results without knowing who made them, and your home checks your writing rules itself.
 
 To see the laptop switch, add a second computer with `--ai two --folder data-second`, start it with `--folder data-second`, and close the first one while it works. After about 5 minutes the second one carries on. Press **Remove** on the first one to move the work at once.
 

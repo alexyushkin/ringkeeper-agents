@@ -80,6 +80,18 @@ describe("clients and teams", () => {
     assert.ok(!core.overview().clients.some((c) => c.id === empty));
   });
 
+  test("a team's new name leaves its limits and its client's name alone, and the other way round", () => {
+    const team = bakery();
+    const limits = { jobs: 7, atOnce: 3, minutes: 45, waitingDays: 4, sendBacks: 1 };
+    edit("save-team", { team, name: "Lead research", ...limits });
+    // As the page's form Rename team sends it.
+    edit("save-team", { team, ...core.teamPage(team)!.limits, name: "Suppliers" });
+    const t = core.teamPage(team)!;
+    assert.deepEqual([t.name, t.client.name, t.limits], ["Suppliers", "Harbor Bakery", limits]);
+    edit("save-client", { id: t.client.id, name: "Harbor Bakery and Café" });
+    assert.deepEqual([core.teamPage(team)!.name, core.teamPage(team)!.limits], ["Suppliers", limits]);
+  });
+
   test("a team can't be moved to another client", () => {
     const team = bakery();
     const before = core.teamPage(team)!.client.id;

@@ -79,6 +79,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
 .answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
+.client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 .item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
 `;
@@ -340,7 +341,7 @@ const button = (href, text) => el("a", { class: "button", href }, text);
 function askBox(o) {
   if (!o.teams.length) return el("section", {}, el("h2", {}, "Ask a team"), el("p", {}, "You have no team yet."), button("#/new-team", "New team"));
   if (!o.teams.some((t) => t.id === teamId)) teamId = o.teams[0].id;
-  const pick = el("select", { id: "team" }, o.teams.map((t) => el("option", { value: t.id, selected: t.id === teamId }, t.name + ", for " + t.client)));
+  const pick = el("select", { id: "team" }, o.teams.map((t) => el("option", { value: t.id, selected: t.id === teamId }, t.client + ": " + t.name)));
   const about = el("p", { class: "soft" });
   const tell = () => {
     const t = o.teams.find((x) => x.id === teamId);
@@ -363,14 +364,16 @@ function askBox(o) {
     el("label", { for: "ask" }, "What should the team do?"), box, go);
 }
 
+/** Each client or project, and its teams under it. Every link says which of the two it is about. */
 function teamList(o) {
-  return el("section", {}, el("h2", {}, "Teams"),
+  return el("section", {}, el("h2", {}, "Clients and their teams"),
     o.clients.map((c) => {
       const mine = o.teams.filter((t) => t.clientId === c.id);
-      return el("div", {}, el("div", { class: "row" }, el("h3", {}, c.name), el("a", { href: "#/client/" + c.id, "aria-label": "Rename " + c.name }, "Rename")),
-        mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("a", { href: "#/team/" + t.id }, t.name), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."));
+      return el("div", { class: "client" }, el("div", { class: "row" }, el("h3", {}, c.name), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client")),
+        el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("div", { class: "row" }, el("a", { href: "#/team/" + t.id }, t.name), el("a", { href: "#/team/" + t.id + "/name", "aria-label": "Rename the team " + t.name + ", for " + c.name }, "Rename team")), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
+        el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"))));
     }),
-    el("div", { class: "buttons" }, button("#/new-team", "New team")));
+    el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
 }
 
 // ---------- Setting up a team ----------
@@ -387,8 +390,8 @@ function teamPage(t) {
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "For: " + t.client.name),
-        el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"))),
+      el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "Client or project: " + t.client.name),
+        el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"), button(at + "/name", "Rename team"))),
       el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
@@ -690,8 +693,11 @@ function form(title, back, saveText, fields, save, more) {
   for (const k of kids) if (k.see) k.see();
 }
 
+/** Which client the user pressed "Add a team" under. */
+let addFor = null;
+const teamFor = (o) => addFor === "new" || o.clients.some((c) => c.id === addFor) ? addFor : o.clients[0].id;
 const clientFields = (o) => [
-  { name: "client", label: "Who is it for?", hint: "A team works for one client, and that can't be changed later.", value: String(o.clients[0].id), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
+  { name: "client", label: "Which client or project is it for?", hint: "A team works for one client or project, and that can't be changed later.", value: String(teamFor(o)), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
   { name: "newClient", label: "The new client's name", max: 60, optional: true, after: "client", when: (i) => i.client.value === "new" },
 ];
 const forClient = (v) => v.client === "new" ? { newClient: v.newClient } : { client: Number(v.client) };
@@ -716,7 +722,9 @@ function newTeamPage(o, ready) {
   box.value = thought.request;
   box.addEventListener("input", () => { thought.request = box.value; });
   const fresh = el("input", { id: "fresh", maxlength: 60 }), freshLine = el("div", { hidden: true }, el("label", { for: "fresh" }, "The new client's name"), fresh);
-  const who = el("select", { id: "for", onchange: () => { freshLine.hidden = who.value !== "new"; } }, o.clients.map((c) => el("option", { value: c.id }, c.name)), el("option", { value: "new" }, "A new client…"));
+  const who = el("select", { id: "for", onchange: () => { addFor = who.value === "new" ? "new" : Number(who.value); freshLine.hidden = who.value !== "new"; } }, o.clients.map((c) => el("option", { value: c.id }, c.name)), el("option", { value: "new" }, "A new client…"));
+  who.value = String(teamFor(o));
+  freshLine.hidden = who.value !== "new";
   const go = el("button", { class: "main", onclick: async () => {
     if (go.disabled) return;
     go.disabled = true;
@@ -729,7 +737,7 @@ function newTeamPage(o, ready) {
     catch (e) { say(e.message); file.value = ""; window.scrollTo(0, 0); }
   } });
   main.replaceChildren(el("div", { class: "col" },
-    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Who is it for?"), who, freshLine,
+    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Which client or project is it for?"), who, freshLine,
       el("p", { class: "hint" }, "One of your computers asks its AI once and proposes the lead, the members, their jobs and the limits. You change what you like and save it."), el("div", { class: "buttons" }, go)),
     el("section", {}, el("h2", {}, "Start empty"), el("p", {}, "A lead and one member. You write the rest."), el("div", { class: "buttons" }, button("#/new-team/empty", "Start empty")))),
   el("div", { class: "col" }, el("section", {}, el("h2", {}, "Start with a ready team"), el("ul", {}, Object.entries(ready).map(([id, p]) => el("li", {}, el("h3", {}, p.name), el("p", {}, p.about), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/ready/" + id, "aria-label": "Look at " + p.name }, "Look at it")))))),
@@ -781,9 +789,13 @@ function filePage(id, plan) {
 function clientForm(o, id) {
   const c = o.clients.find((x) => x.id === id);
   if (!c) throw new Error("That client isn't here any more.");
-  form("Rename client", "#/", "Save", [{ name: "name", label: "Client name", max: 60, value: c.name }], (v) => api("edit/save-client", { id, name: v.name }),
+  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client or project", max: 60, value: c.name, hint: c.own ? "Your home came with this one for your own work, so it can't be removed. A client can have a place of its own: press New client or project on the first page." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
     c.own ? [] : [el("section", {}, el("button", { class: "quiet", onclick: ask("Remove " + c.name + "?", async () => { await api("edit/remove-client", { id }); location.hash = "#/"; }) }, "Remove this client"))]);
 }
+
+const teamNameForm = (t) => form("Rename team", "#/team/" + t.id, "Save", [
+  { name: "name", label: "Team name", max: 60, value: t.name, hint: "This team works for " + t.client.name + ". The client's own name is changed on the first page." },
+], (v) => api("edit/save-team", { team: t.id, ...t.limits, name: v.name }));
 
 const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "name", label: "Team name", max: 60, value: t.name },
@@ -1119,6 +1131,7 @@ function pageFor(hash) {
   if (hash === "#/own") return { form: true, load: () => api("overview"), draw: ownForm };
   if (hash === "#/home-file") return { form: true, load: () => api("overview"), draw: homeFilePage };
   if (hash === "#/new-team") return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) };
+  if ((m = of(/^#\/new-team\/for\/(\d+|new)$/))) { addFor = m[1] === "new" ? "new" : Number(m[1]); return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) }; }
   if (hash === "#/new-team/empty") return { form: true, load: () => api("overview"), draw: emptyTeamForm };
   if (hash === "#/new-team/file") return { form: true, load: () => api("overview"), draw: (o) => { if (looked) planForm(o, looked, { back: "#/new-team", file: true }); else location.hash = "#/new-team"; } };
   if ((m = of(/^#\/new-team\/ready\/([a-z-]+)$/))) return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: ([o, all]) => { if (!all[m[1]]) throw new Error("That team isn't here any more."); planForm(o, all[m[1]], { back: "#/new-team" }); } };
@@ -1128,6 +1141,7 @@ function pageFor(hash) {
   } };
   if ((m = of(/^#\/team\/(\d+)\/file$/))) return { form: true, load: () => api("teams/" + m[1] + "/file"), draw: (d) => filePage(m[1], d.plan) };
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
+  if ((m = of(/^#\/team\/(\d+)\/name$/))) return { form: true, load: () => team(m[1]), draw: teamNameForm };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
   if ((m = of(/^#\/team\/(\d+)\/schedule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => scheduleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };

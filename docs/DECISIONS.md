@@ -107,6 +107,7 @@ With these choices:
 ## Chosen while building M2
 
 - **A team stays with its client.** It can be renamed, but never moved: its work, notes and connections belong to one client.
+- **The first page shows each client or project with its teams under it.** The client and each team have their own link for a new name, because one link called Rename was taken for the team's.
 - **A change counts for jobs given out from then on.** A job already given out keeps its instructions, AI, skills and rules.
 - **A removed team or member only disappears from the pages.** Finished work stays. A client that ever had a team can't be removed.
 - **A copied agent starts with any AI.** Its AI setting isn't copied, only its instructions and skills. A copied lead becomes a member.

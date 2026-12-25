@@ -95,7 +95,7 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
 
 The home has a team to start with. Under **Ask a team** the person writes what it should do and presses **Ask the team**. Suggest something small, such as "Find 3 suppliers of paper bags". Work on their plan uses some of that plan.
 
-**New team** makes another one, from a description, a ready one, or empty. Each team works for one client.
+Under **Clients and their teams**, **Add a team** makes another one for that client, from a description, a ready one, or empty. **New client or project** makes one for a new client. Each team works for one client, and teams don't see each other's work.
 
 ## Step 4: only if they want it
 
