@@ -1,5 +1,6 @@
-// Which of Connect's tools an agent may have for now: only those that clearly just read. Connect's search doesn't say which
-// ones do, so this goes by the name, and anything unclear counts as a change.
+// What each of Connect's tools is to an agent: something that only looks, something that may change things, or something
+// it never gets. The name alone never decides that. What the tool says about itself and what Connect says about it count
+// too, the strictest of them wins, and whatever isn't clear counts as a change, so it waits for the user.
 // The word lists, nameWords() and the way reads() uses them are copied from alexyushkin/ringkeeper-connect,
 // packages/gateway/src/guard.ts at 724613e0140c88de7da78da87a7fd12f5a85601e (knownRead). The rest is new.
 
@@ -31,13 +32,104 @@ function nameWords(name: string): string[] {
     .filter(Boolean);
 }
 
-/** Whether a tool's name says that it only reads. */
-export function reads(name: string): boolean {
+type Says = "look" | "change" | "unclear";
+
+/** What a tool's name says. */
+function nameSays(name: string): Says {
   const words = nameWords(name);
-  if (words.some((w) => DELETE_WORDS.has(w))) return false;
-  if (words.some((w) => CHANGE_WORDS.has(w) && !NOUN_TOO.has(w))) return false;
+  if (words.some((w) => DELETE_WORDS.has(w)) || words.some((w) => CHANGE_WORDS.has(w) && !NOUN_TOO.has(w))) return "change";
   const first = words.find((w) => READ_WORDS.has(w) || CHANGE_WORDS.has(w));
-  return !!first && READ_WORDS.has(first);
+  return !first ? "unclear" : READ_WORDS.has(first) ? "look" : "change";
+}
+
+/** Whether a tool's name says that it only reads. */
+export const reads = (name: string): boolean => nameSays(name) === "look";
+
+const LOOKS = "get|list|search|read|fetch|find|describe|show|view|count|retrieve|look|query|check|explain|inspect|compare|return|summari[sz]e|preview|estimate|browse|display|see|analy[sz]e";
+const CHANGES = "create|add|update|set|write|edit|send|put|patch|insert|upsert|append|move|rename|publish|unpublish|execute|start|stop|pause|resume|restart|import|upload|merge|apply|invite|assign|approve|reject|submit|save|archive|restore|enable|disable|install|provision|register|reply|forward|duplicate|clone|transfer|refund|pay|schedule|trigger|generate|convert|clear|complete|delete|remove|destroy|drop|purge|erase|wipe|trash|truncate|cancel|reset|modify|change|replace|overwrite|sync|subscribe|unsubscribe|post|mark|record|log";
+const FIRST = new RegExp(`^(?:(?:use this(?: tool| action)? to|this(?: tool| action)?|it|lets? you|allows? you to|can be used to|used to|a tool (?:to|that))\\s+)*(?:quickly |only |safely |just )?(\\w+)`, "i");
+const LOOK_FIRST = new RegExp(`^(?:${LOOKS})(?:e?s)?$|^quer(?:y|ies)$`, "i");
+const CHANGE_FIRST = new RegExp(`^(?:${CHANGES})(?:e?s)?$|^(?:cop|appl|repl|modif)(?:y|ies)$|^runs?$|^makes?$`, "i");
+/** "Gets the messages and marks them as read." */
+const ALSO = new RegExp(`(?:\\b(?:and|or|then|also|will|it|which|that|this(?: tool| action)?)|[,;:(])\\s+(?:also |then |automatically |optionally |can |may |will )*(?:${CHANGES}|cop(?:y|ie)|appl(?:y|ie)|repl(?:y|ie)|modif(?:y|ie)|run|make)s?\\b`, "gi");
+/** Just before it, one of these means that it doesn't, or that somebody else does. */
+const NOT = /\b(?:not|never|no|without|cannot|can't|doesn't|don't|won't|nothing|before|if|when|how|instead of|to|you)\b(?:\W+\w+){0,4}\W*$/i;
+/** Whether it is said anywhere in this sentence without a word before it that takes it back. */
+const plainly = (what: RegExp, sentence: string, back: RegExp) => [...sentence.matchAll(what)].some((m) => !back.test(sentence.slice(Math.max(0, m.index - 80), m.index)));
+/** Advice on when to use it, or on another tool, says nothing about what this one does. */
+const ADVICE = /^(?:use |call |before |after |if |when |to |see |tip|note|example|for example|prefer|always|first|must)/i;
+
+/** "Campaigns in one ad account: id, name and status." It says what comes back, not what is done. Only without any word
+ * for a change in it, not even one that could be a thing. */
+const COMES_BACK = /^(?:(?:the|this|all|each|every|one|who|what|which|where|an?)\b(?! tool| action)|[\w ]{0,40}?\w's |(?:\w+ ){0,2}\w+s,? (?:in|on|of|for|from|with|between|at|this|under)\b)/i;
+const ANY_CHANGE = new RegExp(`\\b(?:${CHANGES.replace(/\b(?:set|start|post|record|schedule)\|/g, "")}|cop(?:y|ie)|appl(?:y|ie)|modif(?:y|ie)|run|make|launch|buy)(?:s|es|ing)?\\b`, "i");
+
+/** A later sentence such as "Then deletes it." One like "Make several calls" is advice, and "Changes nothing." is fine. */
+const DOES = new RegExp(`^(?:it |this(?: tool| action)? |then |also |afterwards,? )*(?:${CHANGES}|cop(?:ie)|appl(?:ie)|repl(?:ie)|modif(?:ie)|run|make)e?s\\b(?! nothing)`, "i");
+
+/** What a tool says about itself in words: the first sentence says what it does, the others can only add a change. */
+function wordsSay(about: string): Says {
+  const said = about.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).slice(0, 40);
+  const first = FIRST.exec(said[0] ?? "")?.[1] ?? "";
+  if (CHANGE_FIRST.test(first)) return "change";
+  for (const [i, s] of said.entries()) {
+    if (i && ADVICE.test(s)) continue;
+    if (plainly(ALSO, s, NOT) || (i > 0 && DOES.test(s))) return "change";
+  }
+  return LOOK_FIRST.test(first) || (COMES_BACK.test(said[0]) && !ANY_CHANGE.test(said[0])) ? "look" : "unclear";
+}
+
+/** What a tool's own server marks it as, if Connect passes that on. */
+function marksSay(marks: unknown): Says {
+  const m = marks && typeof marks === "object" ? (marks as Record<string, unknown>) : {};
+  return m.readOnlyHint === false || m.destructiveHint === true ? "change" : m.readOnlyHint === true ? "look" : "unclear";
+}
+
+/** What Connect itself takes it for, if it says so. */
+const connectSays = (kind: unknown): Says => (kind === undefined || kind === null || kind === "" ? "unclear" : kind === "read" ? "look" : "change");
+
+/** A field such as "mark_as_read" or "create_if_missing" turns looking into a change. "updated_after" doesn't. */
+const TURNS = new Set(["create", "delete", "remove", "send", "mark", "archive", "upsert", "overwrite", "save", "write", "trash"]);
+const turnsIntoChange = (input: unknown) => fields(input).some((f) => {
+  const [first, second] = nameWords(f);
+  return TURNS.has(first) && !["time", "date", "at", "since", "after", "before", "id", "ids", "by"].includes(second);
+});
+
+export interface Shown {
+  /** The action's own name, without its connection. */
+  name: string;
+  about: string;
+  input: unknown;
+  /** What its server marks it as, and what Connect takes it for. Connect 0.2.29 hands on neither. */
+  marks?: unknown;
+  connect?: unknown;
+}
+
+/** look: it only looks, and at least two of those asked say so while none says otherwise. never: it shows or makes keys,
+ * passwords or sign-in settings, so nobody is offered it. Everything else is a change, and waits for the user. */
+export function kindOf(t: Shown): "look" | "change" | "never" {
+  if (showsKeys(t)) return "never";
+  if (runsCode(t.input) || turnsIntoChange(t.input)) return "change";
+  const says = [nameSays(t.name), wordsSay(t.about), marksSay(t.marks), connectSays(t.connect)];
+  return !says.includes("change") && says.filter((s) => s === "look").length >= 2 ? "look" : "change";
+}
+
+/** Words in an action's name that mean it is about getting in: keys, passwords, codes and how people sign in. */
+const KEY_WORDS = new Set([
+  "secret", "secrets", "credential", "credentials", "password", "passwords", "passwd", "passphrase", "passcode", "token", "tokens", "apikey", "apikeys", "key", "keys", "keypair",
+  "oauth", "oauth2", "sso", "saml", "oidc", "auth", "authentication", "login", "logins", "signin", "mfa", "2fa", "otp", "totp", "jwt", "jwks", "cert", "certificate", "certificates", "env", "envs", "dotenv", "vault", "keychain", "kms", "bypass",
+]);
+const KEY_PAIRS = /\b(?:connection string|environment variables?|env vars?|sign in|service account|webhook secret|recovery codes?|access link|invite link|magic link|temporary password)\b/;
+const KEY_ABOUT = /\b(?:(?:api|access|secret|private|signing|encryption|service|service role|publishable|auth|ssh|account|session)[ -]keys?|passwords?|passphrases?|secrets?|credentials?|(?:access|auth|bearer|refresh|api|session|security|id|deploy) tokens?|connection strings?|environment variables?|env vars?|sign-in (?:settings|codes?|links?)|recovery codes?|oauth (?:clients?|apps?|settings|providers?))\b/gi;
+/** It needs one, or leaves them out. That isn't showing one. */
+const ONLY_NEEDS = /\b(?:requires?|needs?|uses?|using|with|have|not|never|no|without|except|excluding|omits?|hides?)\b(?:\W+\w+){0,3}\W*$/i;
+const KEY_FIELDS = new Set(["password", "passwd", "passphrase", "secret", "clientsecret", "apikey", "privatekey", "accesstoken", "refreshtoken", "credentials", "connectionstring"]);
+
+function showsKeys(t: Shown): boolean {
+  const words = nameWords(t.name);
+  if (words.some((w) => KEY_WORDS.has(w)) || KEY_PAIRS.test(words.join(" "))) return true;
+  if (t.about.split(/(?<=[.!?;])\s+/).some((s) => plainly(KEY_ABOUT, s, ONLY_NEEDS))) return true;
+  return fields(t.input).some((f) => KEY_FIELDS.has(nameWords(f).join("")));
 }
 
 /** Every field a tool can be given, also inside other fields. */

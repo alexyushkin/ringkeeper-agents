@@ -15,7 +15,7 @@ import type { Arrived } from "./starts.ts";
 import { fromFile, readPlan } from "./shared/plan.ts";
 import type { TeamPlan } from "./shared/plan.ts";
 import { STARTERS } from "./starters.ts";
-import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
+import { KINDS, hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
@@ -32,7 +32,7 @@ import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, connectionOf, limitsO
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, EVENT_TITLE, SEEN, WEB } from "./shared/types.ts";
-import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
+import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -106,6 +106,9 @@ const TABLES = [
     by_whom TEXT NOT NULL, agent_id INTEGER, verdict TEXT NOT NULL, notes TEXT NOT NULL, made_at INTEGER NOT NULL,
     PRIMARY KEY (task_id, n, version, k)) WITHOUT ROWID`,
   // No helper and no AI means the user made this version, by editing the one before.
+  // Which actions a job used, how often, and what the filter kept from the AI: how many of which kind, never the thing itself.
+  `CREATE TABLE IF NOT EXISTS uses (task_id INTEGER NOT NULL, action TEXT NOT NULL, times INTEGER NOT NULL, failed INTEGER NOT NULL,
+    hidden TEXT NOT NULL, PRIMARY KEY (task_id, action)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS results (task_id INTEGER NOT NULL, version INTEGER NOT NULL, helper_id INTEGER, ai TEXT,
     data TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (task_id, version)) WITHOUT ROWID`,
   // What the lead asked the user, and what the user said. The question is an AI's text, the answer the user's own.
@@ -333,6 +336,8 @@ export interface RunPage {
     reads: string[];
     /** What it may look up, and what it may ask the user to change, by the names in Connect. */
     tools: string[]; asks: string[];
+    /** What it did look up so far, and how much the filter kept from the AI. */
+    used: UsedAction[];
     /** While it is worked on: where, and on which AI. */
     on: string }[];
   events: { at: number; text: string }[];
@@ -393,7 +398,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (version === "6" || version === "7") return this.set("version", String(DATA));
+    if (["6", "7", "8"].includes(String(version))) return this.set("version", String(DATA));
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
     this.set("salt", randomBytes(16).toString("hex"));
     if (version) {
@@ -957,7 +962,7 @@ export class Core {
       // Its key goes too.
       if (this.google.of(id)) this.google.wipe(id);
       const jobs = "(SELECT id FROM tasks WHERE run_id = ?)";
-      for (const t of ["progress", "checks", "results"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
+      for (const t of ["progress", "checks", "results", "uses"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
       for (const t of ["questions", "events", "proposals"]) this.sql(`DELETE FROM ${t} WHERE run_id = ?`, id);
       this.sql("DELETE FROM looks WHERE action_id IN (SELECT id FROM actions WHERE run_id = ?)", id);
       this.sql("UPDATE actions SET details = '{}', why = '', note = '', said = '' WHERE run_id = ?", id);
@@ -1302,6 +1307,7 @@ export class Core {
       const version = Number(before?.version ?? 0) + 1;
       this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item);
       this.planChanges(t, n, helperId, wanted);
+      this.addUses(t, sent.used);
       // Checked right here, one result at a time, so no single request has a lot to do.
       const texts = [item.title, item.text, ...item.points.map((p) => p.text)];
       const why = broken(texts, item.text, rules);
@@ -1340,8 +1346,10 @@ export class Core {
         t = this.task(sent.job)!;
       }
       const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model);
-      if (t.kind === "lead") return this.leadTurn(t, helperId, ai, sent.move);
-      if (t.kind === "review") return this.reviewed(t, helperId, ai, sent.verdicts);
+      // One that is refused comes again as given back, with the same list.
+      const noted = (a: SaveAnswer) => (a.status === "saved" && this.addUses(t!, sent.used), a);
+      if (t.kind === "lead") return noted(this.leadTurn(t, helperId, ai, sent.move));
+      if (t.kind === "review") return noted(this.reviewed(t, helperId, ai, sent.verdicts));
       const now = this.newest(t);
       // One that was sent back when it was saved counts as made: this helper did its part.
       const left = this.numbers(t).filter((n) => !now.has(n) || (now.get(n)!.state === "back" && Number(now.get(n)!.handover) !== sent.handover));
@@ -1891,6 +1899,7 @@ export class Core {
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       const ai = this.aiName(helperId, sent.ai, t);
       const said = oneLine(String(sent.message ?? ""), 300);
+      this.addUses(t, sent.used);
       if (t.status === "waiting") this.jobTo(t, "working", {});
       const held = this.task(sent.job)!;
       if (sent.why === "limit") {
@@ -2290,6 +2299,7 @@ export class Core {
         id: Number(t.id), kind: t.kind as Job["kind"], member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
         note: String(t.note), items: Number(t.items), done: this.shown(t), waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
         reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets), asks: this.teams.toolsListed(t.gets, "asks"),
+        used: this.sql("SELECT action, times, failed, hidden FROM uses WHERE task_id = ? ORDER BY action", t.id).map((u) => ({ action: String(u.action), times: Number(u.times), failed: Number(u.failed), hidden: JSON.parse(String(u.hidden)) as Record<string, number> })),
         on: check ? (on(check) ? `${on(check)}, checked by ${check.member}` : "") : on(t),
       };
     });
@@ -2479,6 +2489,19 @@ export class Core {
   /** Whether this helper still has this job. A quiet helper keeps it until someone else takes it, one that gave it back or finished doesn't. */
   private holds(t: Row, helperId: number, handover: unknown): boolean {
     return (t.status === "working" || (t.status === "waiting" && Number(t.given_back) !== handover)) && num(t.helper_id) === helperId && Number(t.handover) === handover;
+  }
+
+  /** What a computer says a job used. It counts up, and only for what is on the job's list. */
+  private addUses(t: Row, used: unknown): void {
+    const may = new Set([...this.teams.toolsListed(t.gets), ...(t.kind === "review" ? [WEB] : [])]);
+    const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, 10_000) : 0);
+    for (const u of Array.isArray(used) ? (used.slice(0, 250) as Partial<UsedAction>[]) : []) {
+      if (!u || typeof u.action !== "string" || !may.has(u.action) || !count(u.times)) continue;
+      const before = this.sql("SELECT times, failed, hidden FROM uses WHERE task_id = ? AND action = ?", t.id, u.action)[0];
+      const hidden = before ? (JSON.parse(String(before.hidden)) as Record<string, number>) : {};
+      for (const [kind, n] of Object.entries(u.hidden && typeof u.hidden === "object" ? u.hidden : {})) if (KINDS.has(kind) && count(n)) hidden[kind] = (hidden[kind] ?? 0) + count(n);
+      this.sql("INSERT OR REPLACE INTO uses (task_id, action, times, failed, hidden) VALUES (?, ?, ?, ?, ?)", t.id, u.action, Number(before?.times ?? 0) + count(u.times), Number(before?.failed ?? 0) + count(u.failed), JSON.stringify(hidden));
+    }
   }
 
   private late(t: Row | undefined, helperId: number, what: string): SaveAnswer {

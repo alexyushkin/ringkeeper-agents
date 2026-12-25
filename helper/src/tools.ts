@@ -5,7 +5,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
-import { hideSecrets } from "../../home/src/shared/secrets.ts";
+import { findSecrets } from "../../home/src/shared/secrets.ts";
+import type { Hidden } from "../../home/src/shared/secrets.ts";
 import { MAX_JOB_TEXT } from "../../home/src/shared/types.ts";
 import type { Job } from "../../home/src/shared/types.ts";
 
@@ -54,6 +55,8 @@ export const TOOL_NAME = /^[a-z][a-z0-9_-]{0,49}$/;
 export const toolsFor = (job: Job, here: Tool[]): Tool[] => (job.kind === "review" ? [] : here.filter((t) => job.tools?.includes(t.name)));
 
 type Said = { text: string; wrong?: true };
+/** Hears of each use of a tool that looks something up: whether it worked, and what was hidden from the AI. */
+export type Note = (tool: Tool, worked: boolean, hidden: Hidden) => void;
 
 export function problemWith(tool: Pick<Tool, "input">, input: unknown): string {
   if (!input || typeof input !== "object" || Array.isArray(input)) return "What you asked isn't readable.";
@@ -64,7 +67,7 @@ export function problemWith(tool: Pick<Tool, "input">, input: unknown): string {
 }
 
 /** hide: what must never come out, such as the helper's own key. */
-function desk(tools: Tool[], signal: AbortSignal, hide: string[]): (name: unknown, input: unknown) => Promise<Said> {
+function desk(tools: Tool[], signal: AbortSignal, hide: string[], note: Note): (name: unknown, input: unknown) => Promise<Said> {
   let uses = 0;
   let left = MAX_JOB_TEXT;
   const no = (text: string): Said => ({ text, wrong: true });
@@ -83,10 +86,14 @@ function desk(tools: Tool[], signal: AbortSignal, hide: string[]): (name: unknow
         tool.run((input ?? {}) as Record<string, unknown>, enough).then(done, failed);
       });
     } catch (e) {
-      return no(e instanceof ToolSays ? hideSecrets(e.message, hide).slice(0, 1_000) : "It didn't work this time.");
+      const said = findSecrets(e instanceof ToolSays ? e.message : "It didn't work this time.", hide);
+      if (!tool.asks) note(tool, false, said.hidden);
+      return no(said.text.slice(0, 1_000));
     }
     // Hidden before it is cut: half a key wouldn't be noticed.
-    text = hideSecrets(text, hide);
+    const clean = findSecrets(text, hide);
+    text = clean.text;
+    if (!tool.asks) note(tool, true, clean.hidden);
     const most = Math.min(MAX_TOOL_TEXT, left);
     if (text.length > most) text = `${text.slice(0, most).toWellFormed()}\n(Cut here, because it is too long. Ask for less at a time.)`;
     left -= text.length;
@@ -108,12 +115,12 @@ async function read(req: IncomingMessage): Promise<Record<string, any> | null> {
 
 /** Offers these tools until close(). Only this computer can reach them, and only with the key.
  * Both programs speak the Model Context Protocol: https://modelcontextprotocol.io/specification */
-export async function offerTools(tools: Tool[], signal: AbortSignal, hide: string[] = []): Promise<Offer & { close(): void }> {
+export async function offerTools(tools: Tool[], signal: AbortSignal, hide: string[] = [], note: Note = () => {}): Promise<Offer & { close(): void }> {
   const names = tools.map((t) => t.name);
   if (names.some((n) => !TOOL_NAME.test(n)) || new Set(names).size !== names.length) throw new Error("A tool's name can't be used.");
   const key = randomBytes(32).toString("hex");
   const pass = Buffer.from(`Bearer ${key}`);
-  const use = desk(tools, signal, [...hide, key]);
+  const use = desk(tools, signal, [...hide, key], note);
   const answer = async (m: Record<string, any>): Promise<object | null> => {
     if (m.method === "initialize") return { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: SERVICE, version: "1" } };
     if (m.method === "ping") return {};

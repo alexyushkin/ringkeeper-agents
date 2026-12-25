@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.5
+
+- **Stricter about your clients' tools.** An action counts as looking something up only if its name and its description both say so, and nothing speaks against it. Everything else waits for your approval. Actions that show keys, passwords or sign-in settings are never offered.
+- **A better filter for keys and passwords.** It checks what comes back from every action before the AI sees it, and knows many more kinds. It can't catch everything.
+- **See what was used.** The page of each work lists every action it used and how much the filter hid.
+
 ## 0.1.4
 
 - **Short lists use less of your plan.** A list of short lines, such as five subject lines, is asked for in one question instead of one for each line.

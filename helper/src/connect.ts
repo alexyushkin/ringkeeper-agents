@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { hideSecrets } from "../../home/src/shared/secrets.ts";
 import { MAX_TOOLS_SHOWN } from "../../home/src/shared/types.ts";
 import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
-import { googles, opensAddresses, reads, runsCode } from "./reads.ts";
+import { googles, kindOf, opensAddresses } from "./reads.ts";
 import { NotReached, TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -201,7 +201,8 @@ export class Connect {
       this.say(`Ringkeeper Connect about ${tool} for ${link.clientName}: ${plain(all.join(" "), 500)}`);
       return { how: r.isError && notRun(all[0] ?? "") ? "refused" : "unsure", said: "" };
     }
-    const said = all.slice(1).join("\n");
+    // What a service answers to a change can hold a new key.
+    const said = hideSecrets(all.slice(1).join("\n"), this.hide());
     if (r.isError) return { how: UNCLEAR.test(said) ? "unsure" : "failed", said };
     const blocked = all.length === 2 ? blockedBy(all[1]) : null;
     if (blocked) this.say(`Ringkeeper Connect about ${tool} for ${link.clientName}: ${plain(all[1], 500)}`);
@@ -315,7 +316,7 @@ function readList(l: Look, as: string, said: string): void {
   if (!from) throw new Error("no list");
   const empty = said.startsWith("[]", from);
   const to = empty ? from + 2 : said.indexOf("\n]", from) + 2;
-  const all = (JSON.parse(said.slice(from, to)) as { name?: unknown; description?: unknown; arguments?: unknown }[]).filter((t) => typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name));
+  const all = (JSON.parse(said.slice(from, to)) as { name?: unknown; description?: unknown; arguments?: unknown; annotations?: unknown; kind?: unknown }[]).filter((t) => typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name));
   const rest = said.slice(to);
   l.starting = /\nStill starting /.test(rest);
   l.note = plain(/\nNot working right now[^:]*: ([^\n]*)/.exec(rest)?.[1] ?? "", 300);
@@ -330,16 +331,18 @@ function readList(l: Look, as: string, said: string): void {
     const shared = !!label?.[1].endsWith(every);
     const own = label ? (shared ? label[1].slice(0, -every.length) : label[1].startsWith(`${as}'s `) ? label[1].slice(as.length + 3) : label[1]) : id;
     const input = (t.arguments && typeof t.arguments === "object" ? t.arguments : {}) as Record<string, unknown>;
-    return { name, id, googles: !!label?.[2], action: cut > 0 ? name.slice(cut + 2) : name, from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input };
+    return { name, id, googles: !!label?.[2], action: cut > 0 ? name.slice(cut + 2) : name, from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input, marks: t.annotations, connect: t.kind };
   });
   for (const id of new Set(tools.map((t) => t.id))) {
     const mine = tools.filter((t) => t.id === id);
     const google = googles(mine[0].from, id, mine.map((t) => t.about));
     for (const t of mine) {
-      const changes = !reads(t.action) || runsCode(t.input);
+      const kind = kindOf({ name: t.action, about: t.about, input: t.input, marks: t.marks, connect: t.connect });
+      const changes = kind !== "look";
       // Of Google's only its own tools, and only to read: a change there could send or share something.
       const own = t.googles && !changes && !opensAddresses(t.input);
-      if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")} ${t.about}`))) l.left.google++;
+      if (kind === "never") l.left.keys = (l.left.keys ?? 0) + 1;
+      else if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")} ${t.about}`))) l.left.google++;
       else if (opensAddresses(t.input)) l.left.web++;
       else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, google: own, input: shapeOf(t.input) });
     }

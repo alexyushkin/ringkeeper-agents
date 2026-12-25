@@ -224,6 +224,30 @@ describe("who gets the job", () => {
     assert.deepEqual([done.tools, done.done[0].sources[0].title, done.done[0].points[0].basis], [["airtable__list_orders"], "airtable__list_orders", "checked"]);
   });
 
+  test("the user sees each action a job used and what was hidden from the AI, and nothing else a computer says about that", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    tick(["airtable__list_orders", "airtable__get_order"]);
+    const run = ask(a);
+    let job = next(a)!;
+    const used = () => core.runPage(run)!.jobs.find((j) => j.kind === "member")!.used;
+    assert.deepEqual(used(), []);
+    const orders = { action: "airtable__list_orders", times: 3, failed: 1, hidden: { "a password": 2 } };
+    back(a, job, { why: "limit", until: home.clock.now + HOUR, used: [orders, { ...orders, action: "airtable__delete_order" }, { ...orders, times: 0 }, null, { action: "airtable__get_order", times: 1, failed: -4, hidden: { "hunter2 of the mill": 1, "a key": 1.5 } }] as never });
+    back(a, job, { why: "limit", used: [orders] });
+    const expected = [{ action: "airtable__get_order", times: 1, failed: 0, hidden: {} }, orders];
+    assert.deepEqual(used(), expected, "sent twice it counts once, and only the kinds the home knows are kept");
+    home.clock.now += 2 * HOUR;
+    job = next(a)!;
+    const save = () => core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { title: "T", text: "T", points: [], sources: [], decisions: [], questions: [] }, used: [{ ...orders, hidden: { "a password": 1, "a key": 1 } }] });
+    assert.deepEqual([save().status, save().status], ["saved", "already"]);
+    assert.deepEqual(used()[1], { action: "airtable__list_orders", times: 6, failed: 2, hidden: { "a password": 3, "a key": 1 } });
+    assert.ok(!JSON.stringify(job).includes("used"), "it is for the user, no job gets it");
+    core.stop(run);
+    core.deleteRun(run);
+    assert.equal(home.sql("SELECT * FROM uses").length, 0, "it goes with the work");
+  });
+
   test("a source of a result the job was given may be named again. The home refuses one of any other job", () => {
     const a = pair("Laptop A");
     says(a, link(client, ["airtable__list_orders"]));

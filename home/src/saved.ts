@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 8;
+export const DATA = 9;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -23,6 +23,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
     "created_at", "ended_at", "failed_on", "others_until", "given_back", "gets", "waits_for", "ai", "checks"] },
   { table: "progress", key: ["task_id", "n", "version"], rest: ["state", "handover", "helper_id", "ai", "item", "saved_at"], few: 50 },
   { table: "checks", key: ["task_id", "n", "version", "k"], rest: ["by_whom", "agent_id", "verdict", "notes", "made_at"] },
+  { table: "uses", key: ["task_id", "action"], rest: ["times", "failed", "hidden"] },
   { table: "results", key: ["task_id", "version"], rest: ["helper_id", "ai", "data", "made_at"], few: 10 },
   { table: "questions", key: ["run_id", "n"], rest: ["task_id", "question", "answer", "asked_at", "answered_at"] },
   { table: "events", key: ["run_id", "n"], rest: ["at", "task_id", "helper_id", "ai", "text"] },
@@ -60,7 +61,7 @@ const SET: Record<string, (now: number, r: Row) => Row> = {
 };
 /** These hold lists or fields. A broken one would stop the whole home from opening. */
 const PARSED = new Set(["runs.limits", "teams.limits", "tasks.failed_on", "tasks.gets", "tasks.waits_for", "progress.item", "results.data", "actions.details", "looks.input", "proposals.data",
-  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers"]);
+  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden"]);
 
 /** About how much goes into one part. */
 const PART = 400_000;
