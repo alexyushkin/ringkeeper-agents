@@ -2,7 +2,7 @@
 
 Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 
-**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can look things up in your tools through Ringkeeper Connect, tried only with made-up ones so far. They can't change anything there yet.
+**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can look things up in your tools through Ringkeeper Connect, tried only with made-up ones so far. They can also ask you for a change there: nothing is changed or sent until you approve exactly that.
 
 ## Two parts
 
@@ -38,13 +38,15 @@ After installing or updating one of them, run `npm run check-locks -- claude` or
 
 ## Your clients' tools
 
-With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools. In `helper/`:
+With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:
 
 1. `npm run helper -- link` shows your clients in the home and in Connect.
 2. `npm run helper -- link "Harbor Bakery" "Harbor"` says that they are the same client. The team can never reach another one.
-3. In the home, open the team, press **What it can look up** on an agent and tick what it needs.
+3. In the home, open the team, press **What it can use** on an agent and tick what it needs.
 
-Only looking things up works so far, and nothing from Google. `npm run helper -- unlink "Harbor Bakery"` takes it back.
+When an agent asks for a change, it waits under **Needs you** at the top of the home's first page, with exactly what will be sent and why. One computer makes it once after you press **Approve**. If no clear answer comes back, nobody repeats it: you look in the tool and say whether it happened.
+
+Nothing from Google works yet, and nothing that opens a web address. `npm run helper -- unlink "Harbor Bakery"` takes it back.
 
 ## Tests
 

@@ -36,13 +36,14 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 |---|---|---|
 | links | What one computer can reach for one client in Ringkeeper Connect, as it last said: what the client is called there, the names of the tools, and what is wrong | one computer and one client |
 | agent_tools | The tools the user ticked for an agent | one agent |
+| agent_asks | The tools with which an agent may ask the user for a change | one agent |
+| actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 
 ## Added later
 
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
-| actions | One row per outside change: details, approval, whether it ran | one job | M3 |
 | schedules | When a team runs by itself | one team | M4 |
 
 That is 21, seven more than in the step 0 report. "rules" takes the place of "memory". The new ones:
@@ -53,6 +54,8 @@ That is 21, seven more than in the step 0 report. "rules" takes the place of "me
 - **documents**, because notes outlast a run and belong to the whole team. Files are kept, listed on jobs and shared in the same way, so both are in one table.
 - **questions**, because the work waits for each one until it is answered.
 - **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
+- **agent_asks**, apart from agent_tools, so that nothing ticked for asking can ever be used without asking.
+- **actions**, because a change to a live service has to be known for certain, whatever becomes of the job. The details in a row are never changed: other details are another row, with a question of their own.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept

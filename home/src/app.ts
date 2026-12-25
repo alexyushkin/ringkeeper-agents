@@ -3,12 +3,12 @@ import type { Core } from "./core.ts";
 import { APP_CSS, APP_JS, homePage, noPasswordPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import { Problem } from "./shared/check.ts";
-import type { FinishJob, GiveBack, SaveItem, ToolReport } from "./shared/types.ts";
+import type { Ending, FinishJob, GiveBack, SaveItem, ToolReport } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer";
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -139,6 +139,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const all = await call("versions", Number(work[1]), Number(work[2]), Number(work[3]));
     return all?.length ? json(all) : problem("That result isn't here any more.", 404);
   }
+  const change = /^\/api\/changes\/(\d{1,12})$/.exec(pathname);
+  if (change && request.method === "POST") return json(await call("decideChange", Number(change[1]), await body(request)));
   const words = /^\/api\/runs\/(\d{1,12})\/(reply|answer)$/.exec(pathname);
   if (words && request.method === "POST") return json(await call(words[2] === "reply" ? "reply" : "changeAnswer", Number(words[1]), await body(request)));
   const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove|try-again))?$/.exec(pathname);
@@ -175,10 +177,12 @@ async function helperRoute(
   const sent = request.method === "POST" ? await body(request) : {};
   if (at === "POST /helper/next") {
     const holding = Array.isArray(sent.holding) ? sent.holding.filter((n): n is number => Number.isInteger(n)).slice(0, 50) : [];
-    return json(await call("next", helper, sent.started === true, holding));
+    return json(await call("next", helper, sent.started === true, holding, undefined, { changes: sent.changes === true, full: sent.full === true }));
   }
   if (at === "POST /helper/clients") return json(await call("clientNames"));
   if (at === "POST /helper/tools") return json(await call("linksFrom", helper, sent as unknown as ToolReport));
+  if (at === "POST /helper/start") return json(await call("startChange", helper, Number(sent.change)));
+  if (at === "POST /helper/changed") return json(await call("endChange", helper, sent as unknown as Ending));
   if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));

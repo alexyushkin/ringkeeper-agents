@@ -25,12 +25,12 @@ const pair = (name: string, ...ais: string[]) => {
   return core.pair(`code-${codes}`, `key-${codes}`, name, ais.length ? ais : ["ai-one"])!.id;
 };
 const link = (c: number, names: string[], more: Partial<ToolLink> = {}): ToolLink => ({
-  client: c, as: "Harbor Bakery", problem: "", note: "", left: { changes: 0, google: 0, web: 0 }, tools: names.map((name) => ({ name, from: "Airtable", about: "Looks." })), ...more,
+  client: c, as: "Harbor Bakery", problem: "", note: "", left: { google: 0, web: 0 }, tools: names.map((name) => ({ name, from: "Airtable", about: "Looks." })), ...more,
 });
 const says = (helper: number, ...links: ToolLink[]) => core.linksFrom(helper, { links });
 const idOf = (team: number, name: string) => core.teamPage(team)!.agents.find((a) => a.name === name)!.id;
 const has = (team: number, name: string) => core.teamPage(team)!.agents.find((a) => a.name === name)!.tools;
-const tick = (tools: unknown, { team = bakery, name = "Mia", before = has(team, name) as unknown }: { team?: number; name?: string; before?: unknown } = {}) => core.edit("save-tools", { team, agent: idOf(team, name), before, tools });
+const tick = (tools: unknown, { team = bakery, name = "Mia", before = { tools: has(team, name) } as unknown }: { team?: number; name?: string; before?: unknown } = {}) => core.edit("save-tools", { team, agent: idOf(team, name), before, tools });
 const refused = (why: RegExp, ...args: Parameters<typeof tick>) => {
   const all = () => JSON.stringify(home.sql("SELECT * FROM agent_tools"));
   const was = all();
@@ -96,7 +96,7 @@ describe("ticking", () => {
     refused(/at most 20/, many);
     tick([many[0]]);
     tick([]);
-    refused(/changed/i, [many[0], many[1]], { before: [many[0]] });
+    refused(/changed/i, [many[0], many[1]], { before: { tools: [many[0]] } });
   });
 
   test("what is ticked can stay while its computer is away", () => {

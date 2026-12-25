@@ -48,12 +48,14 @@ button.quiet{border-color:transparent;color:var(--soft)}
 button:disabled{opacity:.5;cursor:default}
 a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
 .soft{color:var(--soft);font-size:.9rem}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
-.tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit{color:var(--warn)}.tag.stuck,.tag.asking,.tag.user,.tag.back{color:var(--bad)}.tag.checking{color:var(--main)}
+.tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit,.tag.changing,.tag.approved,.tag.started{color:var(--warn)}.tag.stuck,.tag.asking,.tag.user,.tag.back,.tag.asked,.tag.unsure,.tag.failed{color:var(--bad)}.tag.checking{color:var(--main)}
 .problem{background:var(--card);border:1px solid var(--bad);border-left-width:5px;border-radius:8px;padding:.6rem .8rem;margin:1rem}
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
 .answer{white-space:pre-wrap}details{margin-top:.35rem}summary{cursor:pointer}
+.details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
+.item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
 `;
 
@@ -62,7 +64,7 @@ export const APP_JS = String.raw`
 "use strict";
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
-const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
+const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", changing: "Making a change", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
 let shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
@@ -98,13 +100,71 @@ const act = (fn) => async () => { try { say(""); await fn(); } catch (e) { say(e
 
 function runRow(r) {
   return el("li", {},
-    el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou ? "asking" : r.waitingFor ? "waiting" : r.status)),
+    el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
     el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt)),
-    r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null,
+    r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
     r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
 const needYou = (n) => n === 1 ? "One result needs your decision." : n + " results need your decision.";
+const needChange = (n) => n === 1 ? "One change needs your decision." : n + " changes need your decision.";
+
+// ---------- What waits for the user ----------
+
+/** Text exactly as it will be sent: signs that can't be seen, or that turn the text around, are named. */
+const seen = (s) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]|\udb40[\udc00-\uddef]/g, (c) => "[hidden sign " + c.codePointAt(0).toString(16) + "]");
+function details(c) {
+  const all = Object.entries(c.details);
+  if (!all.length) return el("p", { class: "soft" }, "It is sent without details.");
+  return el("dl", { class: "details" }, all.flatMap(([k, v]) => {
+    const text = seen(typeof v === "string" ? v : JSON.stringify(v, null, 2)), key = "change/" + c.id + "/" + k;
+    return [el("dt", {}, seen(k)), el("dd", {}, text.length <= 1500 ? text || "(empty)" : [text.slice(0, 1000) + "…",
+      el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } }, el("summary", {}, "All of it, " + text.length + " characters"), text)])];
+  }));
+}
+
+// When something in the list was decided, the next one moves up. A second tap must not decide that one.
+let listed = "", movedAt = 0, deciding = false;
+function moved(ids) { const now = ids.join(); if (now !== listed) { listed = now; movedAt = Date.now(); } }
+const decide = (fn) => async () => {
+  if (deciding || Date.now() - movedAt < 800) return;
+  deciding = true;
+  try { say(""); await fn(); } catch (e) { say(e.message); window.scrollTo(0, 0); }
+  await show();
+  deciding = false;
+};
+const changeWords = { asked: "Needs you", unsure: "Needs you", approved: "Approved", started: "Being made", done: "Made", failed: "Not made", declined: "Declined", dropped: "Not made", planned: "Not asked yet" };
+
+function changeBox(c, more) {
+  const go = (text, how, kind) => el("button", { class: kind, onclick: decide(() => api("changes/" + c.id, { do: how })) }, text);
+  return el("div", { class: "item" + (c.state === "asked" || c.state === "unsure" ? " decide" : "") }, el("div", { class: "row" }, el("h3", {}, c.what), tag(c.state, changeWords[c.state])),
+    el("p", { class: "soft" }, c.member + " asks for this" + (more ? "" : ", for " + c.client)), more,
+    c.state === "asked" ? null : el("p", {}, c.outcome), c.state === "asked" && c.note ? el("p", {}, c.note) : null, c.same ? el("p", {}, c.same) : null,
+    el("p", { class: "answer" }, "Why: " + seen(c.why)), el("p", { class: "soft" }, c.state === "asked" ? "Exactly this will be sent:" : "The details:"), details(c),
+    c.said ? el("details", {}, el("summary", {}, "What the tool answered"), el("p", { class: "answer" }, c.said)) : null,
+    c.state === "asked" ? el("div", { class: "buttons" }, c.locked ? null : go("Approve", "approve", "main"), go("Decline", "decline")) : null,
+    c.state === "unsure" ? el("div", { class: "buttons" }, go("It happened", "happened"), go("It didn't", "not")) : null);
+}
+
+/** One list for all teams, the oldest first. Changes of one team with the same tool stand together, each with its own buttons. */
+function needsBox(o) {
+  const groups = [];
+  for (const n of o.needs) {
+    const same = n.kind === "change" && groups.find((g) => g[0].kind === "change" && g[0].team === n.team && g[0].client === n.client && g[0].change.what === n.change.what && g[0].change.state === n.change.state);
+    if (same) same.push(n); else groups.push([n]);
+  }
+  moved(o.needs.map((n) => n.kind + (n.change ? n.change.id : n.run + "/" + (n.job || "") + "/" + (n.item ? n.item.n : n.n))));
+  const about = (n) => [el("p", { class: "soft" }, n.team + ", for " + n.client + " · since " + time(n.at) + " · ", el("a", { href: "#/work/" + n.run }, "Open the work")),
+    n.holds ? el("p", {}, el("strong", {}, "Holds up other work. "), n.holds) : null];
+  const one = (n) => {
+    if (n.kind === "change") return changeBox(n.change, about(n));
+    if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), el("p", { class: "answer" }, n.question),
+      el("div", { class: "buttons" }, button("#/work/" + n.run + "/reply", "Answer"), el("button", { class: "quiet", onclick: decide(() => api("runs/" + n.run + "/reply", { n: n.n, decide: true })) }, "Let the lead decide")));
+    return el("div", { class: "item" }, about(n), el("ul", {}, result({ id: n.run }, { id: n.job, status: "asking", tools: n.item.sources.filter((s) => !s.url).map((s) => s.title).filter((t) => t.includes("__")) }, n.item)));
+  };
+  return el("section", {}, el("h2", {}, "Needs you" + (o.needs.length ? " (" + o.needs.length + ")" : "")),
+    groups.length ? el("ul", {}, groups.map((g) => el("li", {}, g.length > 1 ? el("p", { class: "soft" }, g.length + " similar changes. Each one is decided by itself.") : null, g.map(one)))) : el("p", {}, "Nothing right now."));
+}
 
 function computers(o) {
   const code = pairing && pairing.until > o.now ? el("div", {},
@@ -182,8 +242,9 @@ function teamPage(t) {
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
         el("p", { class: "soft" }, "Uses " + aiWords(a) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
         a.tools.length ? el("p", { class: "soft" }, "Can look up: " + a.tools.map(toolWords).join(", ")) : null,
+        a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
-          a.role !== "reviewer" && (t.offers.length || a.tools.length) ? button(at + "/agent/" + a.id + "/tools", "What it can look up") : null,
+          a.role !== "reviewer" && (t.offers.length || a.tools.length || a.asks.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
@@ -205,9 +266,9 @@ function teamPage(t) {
 /** What the client's connections are, computer by computer. The choice itself is made on that computer. */
 function connectBox(t) {
   const soft = (s) => el("p", { class: "soft" }, s);
-  const more = (l) => [l.left.changes ? plural(l.left.changes, "tool") + " that can change something" : "", l.left.google ? plural(l.left.google, "tool") + " for Google" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
-  return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can't change anything there. You choose what each agent gets."),
-    t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to choose from"),
+  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
+  return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. You choose what each agent gets."),
+    t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to look things up" + (l.changes ? " and " + l.changes + " that can change something" : "")),
       l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered yet: " + more(l).join(", ") + ".") : null))) : null,
     el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
       el("p", {}, "On the computer with Ringkeeper Connect, open the helper's folder and type this, with the client's name as it is in Connect:"),
@@ -355,14 +416,16 @@ function agentForm(t, a, o) {
 
 function toolsForm(t, a) {
   // One that is ticked stays in the list while its computer is away.
-  const gone = a.tools.filter((n) => !t.offers.some((o) => o.name === n)).map((n) => ({ name: n, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
-  const all = [...t.offers, ...gone];
-  const from = [...new Set(all.map((o) => o.from))];
-  const fields = from.flatMap((f) => [{ heading: f }, ...all.filter((o) => o.from === f).map((o) => ({
-    name: "t" + all.indexOf(o), type: "checkbox", value: a.tools.includes(o.name), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
+  const gone = (names, changes) => names.filter((n) => !t.offers.some((o) => o.name === n && !!o.changes === changes)).map((n) => ({ name: n, changes, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
+  // The lead makes no results, and a change always belongs to one.
+  const all = [...t.offers.filter((o) => !o.changes || a.role !== "lead"), ...gone(a.tools, false), ...gone(a.asks, true)];
+  const has = (o) => (o.changes ? a.asks : a.tools).includes(o.name);
+  const part = (changes) => [...new Set(all.filter((o) => !!o.changes === changes).map((o) => o.from))].flatMap((f) => [{ heading: f + (changes ? ": changes, only after you approve each one" : ": look things up") }, ...all.filter((o) => o.from === f && !!o.changes === changes).map((o) => ({
+    name: "t" + all.indexOf(o), type: "checkbox", value: has(o), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
     hint: [o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
-  form("What " + a.name + " can look up", "#/team/" + t.id, "Save", fields, (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: a.tools, tools: all.filter((o, i) => v["t" + i]).map((o) => o.name) }));
-  main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI. New ticks count for new jobs. Taking one away also counts for jobs that haven't started."));
+  const ticked = (v, changes) => all.filter((o, i) => v["t" + i] && !!o.changes === changes).map((o) => o.name);
+  form("What " + a.name + " can use", "#/team/" + t.id, "Save", [...part(false), ...part(true)], (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools: ticked(v, false), asks: ticked(v, true) }));
+  main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI. New ticks count for new jobs. Taking one away also counts for jobs that haven't started, and for changes that aren't made yet."));
 }
 
 function skillForm(t, a, id) {
@@ -397,7 +460,8 @@ function result(r, j, d) {
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
     more, d.version > 1 || d.why || d.canEdit ? el("p", { class: "soft" }, d.version > 1 || d.why ? el("a", { href: at }, plural(d.version, "version") + " and what was said") : null, d.canEdit && (d.version > 1 || d.why) ? " · " : null,
-      d.canEdit ? el("a", { href: at + "/edit", "aria-label": "Edit result " + d.n }, "Edit") : null) : null);
+      d.canEdit ? el("a", { href: at + "/edit", "aria-label": "Edit result " + d.n }, "Edit") : null) : null,
+    d.asks.map((c) => changeBox(c)));
 }
 
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
@@ -409,8 +473,11 @@ function versionsPage(run, all) {
       v.said.length ? el("ul", {}, v.said.map((s) => el("li", {}, el("p", { class: "answer" }, (s.by === "You" ? { ok: "You accepted it" }[s.verdict] || "You " + said[s.verdict] : s.by + " " + said[s.verdict]) + (s.notes ? ": " + s.notes : ".")), el("p", { class: "soft" }, time(s.at))))) : null)));
 }
 
+/** Back to the list on the front page, if that is where the user came from. */
+const backTo = (run) => fromHome ? "#/" : "#/work/" + run;
+
 function decideForm(run, job, n, how, all) {
-  const v = all[0], back = "#/work/" + run;
+  const v = all[0], back = backTo(run);
   const send = (more) => api("runs/" + run + "/decide", { job, n, version: v.version, do: how, ...more });
   if (how === "edit") return form("Edit result " + n, back, "Save as the new version", [
     { name: "title", label: "Name", max: 500, value: v.title },
@@ -423,8 +490,8 @@ const answerForm = (r) => form("Edit the final answer", "#/work/" + r.id, "Save 
   { name: "text", label: "Answer", max: 20000, long: true, value: r.answers[0].text, hint: "The version before is kept." },
 ], (v) => api("runs/" + r.id + "/answer", { version: r.answers[0].version, text: v.text }));
 
-const replyForm = (r, q) => form("Answer the lead", "#/work/" + r.id, "Send the answer", [
-  { name: "text", label: "Your answer", max: 4000, long: true, hint: "The lead uses it for the rest of this work. It doesn't approve any action." },
+const replyForm = (r, q) => form("Answer the lead", backTo(r.id), "Send the answer", [
+  { name: "text", label: "Your answer", max: 4000, long: true, hint: "The lead uses it for the rest of this work. It doesn't approve any change." },
 ], (v) => api("runs/" + r.id + "/reply", { n: q.n, text: v.text }), [el("section", {}, el("h2", {}, "The question"), el("p", { class: "answer" }, q.question))]);
 
 function questionBox(r) {
@@ -448,13 +515,15 @@ function workPage(r) {
   const jobs = r.jobs.filter((j) => j.kind === "member");
   // While something is being worked on, only the job itself says what it waits for.
   const needs = r.status === "working" ? jobs.filter((j) => j.status === "asking").flatMap((j) => j.done).filter((d) => d.state === "user").length : 0;
+  const changes = jobs.flatMap((j) => j.done).flatMap((d) => d.asks).filter((c) => c.state === "asked" || c.state === "unsure");
+  moved(changes.map((c) => c.id));
   const asks = r.status === "working" && r.questions.some((q) => q.answer === null);
   const waiting = r.jobs.some((j) => j.status === "working") ? null : r.jobs.find((j) => j.waitingFor);
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
-        needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null,
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
+        needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
       ...questionBox(r).filter(Boolean), answerBox(r) || "",
@@ -463,6 +532,7 @@ function workPage(r) {
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
         j.reads.length ? el("p", { class: "soft" }, "Given to read: " + j.reads.join(", ")) : null,
         j.tools.length ? el("p", { class: "soft" }, "Can look up: " + j.tools.map(toolWords).join(", ")) : null,
+        j.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + j.asks.map(toolWords).join(", ")) : null,
         j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
         el("ul", {}, j.done.map((d) => result(r, j, d)))))),
     el("div", { class: "col" },
@@ -476,10 +546,12 @@ function homeView(o) {
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
   const side = computers(o);
+  const waits = JSON.stringify(o.needs);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : needsBox(o);
   // The box to type in stays as it is while the rest is refreshed.
-  if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); }
-  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
-  parts = { teams, work, side };
+  if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
+  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
+  parts = { teams, work, side, waits, needs };
 }
 
 /** Which page the address asks for. form: it isn't redrawn while it is open. */
@@ -516,7 +588,7 @@ function pageFor(hash) {
   return { load: () => api("overview"), draw: homeView };
 }
 
-let showing = 0, openForm = "";
+let showing = 0, openForm = "", fromHome = false, lastHash = location.hash;
 async function show() {
   const hash = location.hash;
   if (openForm && openForm === hash) return;
@@ -542,7 +614,7 @@ function connect() {
 }
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
-window.addEventListener("hashchange", () => { say(""); openForm = ""; window.scrollTo(0, 0); show(); });
+window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; window.scrollTo(0, 0); show(); });
 document.getElementById("out").addEventListener("click", act(async () => { await api("sign-out", {}); location.reload(); }));
 show(); connect();
 `;

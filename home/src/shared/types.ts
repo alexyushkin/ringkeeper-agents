@@ -36,6 +36,29 @@ export interface NewNote {
   text: string;
 }
 
+/** A change an agent would like in one of the client's tools. It is only a wish: the user decides, and then the home has it made. */
+export interface Proposal {
+  /** The tool's name in Connect. */
+  tool: string;
+  /** Exactly what is sent to it. */
+  input: Record<string, unknown>;
+  why: string;
+}
+
+/** The same with what became of it, from the home's own log. */
+export interface Change {
+  what: string;
+  details: Record<string, unknown>;
+  why: string;
+  outcome: string;
+  /** What the service answered. */
+  said: string;
+}
+
+/** How many changes one result can ask for, and how long the details of one can be. */
+export const MAX_CHANGES = 5;
+export const MAX_DETAILS = 20_000;
+
 /** How much text of notes and files one job can get. All of it goes along with every question to the AI. */
 export const MAX_JOB_TEXT = 200_000;
 
@@ -64,6 +87,8 @@ export interface DoneItem extends Item {
   helper: string;
   ai: string;
   savedAt: number;
+  /** The changes it asked for. */
+  changes?: Change[];
 }
 
 /** A result to make again: what it was, and why it came back. For the lead: its answer to the user. */
@@ -73,6 +98,8 @@ export interface Fix {
   text: string;
   sources: Source[];
   why: string[];
+  /** The changes it asked for. They are gone unless the new one asks again. */
+  changes?: Proposal[];
 }
 
 /** A result as the reviewer gets it. Who made it, where, on which AI, the maker's notes and which points were marked as
@@ -83,6 +110,8 @@ export interface ToCheck {
   text: string;
   points: string[];
   sources: Source[];
+  /** The changes the user will be asked for, if this result passes. */
+  changes?: { what: string; details: Record<string, unknown>; why: string }[];
   /** What this reviewer said about the version before. */
   before: string;
   /** What the user said about it. */
@@ -139,7 +168,7 @@ export interface Job {
   decisions: string[];
   questions: string[];
   /** For the lead: who can be given work, and how many more jobs fit in the limit. */
-  members: { name: string; instructions: string; /** What each can look up. */ tools?: string[] }[];
+  members: { name: string; instructions: string; /** What each can look up, and what each can ask the user to change. */ tools?: string[]; asks?: string[] }[];
   jobsLeft: number;
   /** For the lead: everything that came back. For a member: only from the jobs this one waited for. */
   results: { title: string; member: string; items: DoneItem[]; /** Titles of results the user dropped on purpose. */ dropped?: string[] }[];
@@ -151,6 +180,8 @@ export interface Job {
   shelf?: Shelf[];
   /** The names of the tools its agent may use for this job. The helper gives it no others. */
   tools?: string[];
+  /** The names of the tools it may only ask the user for. */
+  asks?: string[];
   /** What was sent back and has to be made again. */
   fix?: Fix[];
   /** For the reviewer: what to check, and the titles of the job's other results. */
@@ -160,8 +191,25 @@ export interface Job {
 
 export type NextAnswer =
   | { status: "job"; job: Job }
+  /** A change the user approved, by its number. Its details come when the computer starts it. */
+  | { status: "change"; id: number }
   | { status: "nothing" }
   | { status: "resting"; until: number };
+
+/** go: it is written down as started, and only this computer may make it now, once. */
+export type StartAnswer = { status: "go"; clientId: number; tool: string; input: Record<string, unknown>; what: string } | { status: "moved"; message: string };
+
+/** What became of a change. done and failed: the service said so. refused: Connect didn't allow it, so nothing was sent.
+ * board: Connect wants the user's yes on their Ringkeeper Board too. closed: Connect couldn't be reached. unsent: the
+ * computer stopped before sending. unsure: it was sent, and no clear answer came. */
+export const ENDINGS = ["done", "failed", "refused", "board", "closed", "unsent", "unsure"] as const;
+export interface Ending {
+  change: number;
+  how: (typeof ENDINGS)[number];
+  said: string;
+  /** For closed: what the computer can reach now. */
+  report?: ToolReport;
+}
 
 /** saved: stored now. already: stored before, nothing changed. moved: the job is no longer this helper's.
  * rejected: something is wrong with the answer itself. */
@@ -173,6 +221,7 @@ export interface SaveItem {
   ai: string;
   n: number;
   item: Item;
+  changes?: Proposal[];
 }
 
 export interface FinishJob {
@@ -211,6 +260,8 @@ export interface ToolOffer {
   about: string;
   /** The user added it in Connect for every client. */
   shared?: true;
+  /** It can change something, so an agent can only ask the user for it. */
+  changes?: true;
 }
 
 /** What one computer can reach for one client. */
@@ -219,8 +270,8 @@ export interface ToolLink {
   /** What the client is called in Connect there. */
   as: string;
   tools: ToolOffer[];
-  /** How many more there are that agents can't have yet, and why. */
-  left: { changes: number; google: number; web: number };
+  /** How many more there are that agents can't have, and why. */
+  left: { google: number; web: number };
   /** closed: Connect isn't open. client: Connect doesn't let this client be used. */
   problem: "" | "closed" | "client";
   /** What Connect says about connections that don't work. */

@@ -138,7 +138,7 @@ With these choices:
 
 - **The helper offers the tools itself**, on this computer only, with a new key for each question. The key isn't on the command line, where other programs could read it. When the question is over, so is the offer. The AI never learns where a tool gets its answer.
 - **Only what is on the job's list exists for the AI.** A question to a tool with a field the tool doesn't have, such as a client, is refused before anything runs. The reviewer gets no tools, because it judges what is written.
-- **Tools only look things up.** A change won't be a tool: it will be a request to the user, in part 3.
+- **Tools only look things up.** A change is never made by the AI. It can only ask the user for one.
 - **What a tool returns is information**, and says so each time. Anything that looks like a key is hidden before the AI sees it. If a tool fails, the AI hears that it failed, but not the error's own words, which could hold something private.
 - **An answer is cut at 40,000 characters.** Claude Code writes answers over 50,000 to a file outside the job's folder, where a client's data would stay. Its other limit, in tokens, is raised as a precaution. One step can use tools 40 times and get 200,000 characters in total, and each answer may take 45 seconds.
 - **Claude with tools runs without `--safe-mode`**, because that also switches off the job's own tools. Two other safeguards take its place: `--restricted`, and switches for the user's own instructions and memory. The lock check plants instructions, skills, agents and connections. With either safeguard alone none of the instructions got in, and without both they did. A job without tools runs exactly as before.
@@ -148,7 +148,7 @@ With these choices:
 - **Every question to Connect names that client, and every answer has to be marked as that client's.** Anything else is thrown away. The helper never switches Connect's active client, so your other apps aren't affected.
 - **Connect's own messages stay on that computer.** They can name your other clients. The AI and the home get only the client's own data, and plain words when something doesn't work. The one exception is Connect's line about connections that don't work, which it writes for that client.
 - **An agent has nothing until you tick it**, on the team's page, at most 20. What each tool does goes along with every question to the AI. A new tick counts for new jobs. Taking one away also counts for jobs that haven't started. A reviewer gets none, and a copied agent starts without any.
-- **Only tools whose name clearly says they read are offered**, by the same word lists Connect uses to guard deletions. Anything unclear counts as a change and waits for part 3. A tool named wrongly by its maker could still change something: Connect doesn't pass on whether a tool only reads. Tools that run what the AI writes, such as SQL, are never offered.
+- **Only tools whose name clearly says they read are offered**, by the same word lists Connect uses to guard deletions. Anything unclear counts as a change, which only you can allow. A tool named wrongly by its maker could still change something: Connect doesn't pass on whether a tool only reads. Tools that run what the AI writes, such as SQL, count as a change too.
 - **Tools that can open any web address aren't offered**, because an agent has a client's tools or the web, never both.
 - **Nothing of Google's is offered until part 6**: not a connection that says it is Google's, not one with many tools that mention it, not a single tool that does.
 - **A tool you added in Connect for every client is offered too**, and says so. Connect can't tell what is in it, so check that before you tick it.
@@ -157,7 +157,24 @@ With these choices:
 - **A tool can be named as a source, if it really gave an answer** for this job. The page then says that it was looked up in Connect. If an AI names one it never used, the helper drops the source and marks the point as assumed.
 - **The helper looks what Connect has** when it starts, every hour, and every minute while something is wrong. The home hears only of changes.
 
+- **A change is asked for with a result, and you are asked once that result has passed.** So a reviewer has seen it first, where there is one. If the result is made again or dropped, so are its changes. At most 5 for each result. The lead can't ask for any.
+- **An approval is for one row in the home's log, and its details never change.** The computer gets the details from the home when it starts, not from the AI and not from its own copy. Other details mean another question.
+- **Before a change is sent, it is written down twice**, first in the home and then on the computer. After that nobody sends it again. If the answer is lost, unclear, or 8 minutes late, it counts as "may have happened" and you are asked to look. If that computer answers later, its answer counts, also after your word.
+- **Changes that are exactly the same are made one after the other**, and none while an earlier one may have happened. The page tells you if the same one was made before.
+- **An approval not used within 24 hours lapses**, and you are asked again. Taking the tool away from the agent also stops changes you approved. Stopping the work stops everything that wasn't started.
+- **What really happened comes from the log.** The lead and later jobs get it next to the results, and are told to go by it and not by what a text says. They wait until each change is over.
+- **Connect can still say no**, and then nothing is sent: its "never" list, "look only", and clients that need a yes on your Ringkeeper Board. With the Board, approve it there first, then in the home again. For a client that is set to ask before deleting, Connect also asks on that computer's screen.
+- **Details with a key or password in them are refused**, not cleaned, because what you approve has to be exactly what is sent. Signs that can't be seen, or that turn text around, are named on the page.
+- **Tools that open a web address can't be asked for either.** You would have to spot client data hidden in a long address.
+- **"Needs you" is one list for all teams**, the oldest first: changes, the lead's questions and results to decide. Changes of one team with the same tool stand together, each with its own buttons. For a moment after the list moves, a tap does nothing, so a double tap can't approve the next one.
+- **A change needs no AI**, so a computer makes it next to its jobs, also when its AI has reached a limit. When you stop the helper in the middle of one, it waits for the answer first.
+
 ## Open
+
+- Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet, and no real AI has asked for one.
+- Whether a change that may have happened really did is yours to find out for now. The helper will look by itself in part 4, and only an exact match will count.
+- A tool can answer that all is well when it isn't. The log can't tell.
+- The Needs you list doesn't alert your phone yet. That comes in M4.
 
 - The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.

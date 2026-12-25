@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
-import type { Job, Reading, Shelf, ToCheck } from "../../home/src/shared/types.ts";
+import type { Change, Job, Proposal, Reading, Shelf, ToCheck } from "../../home/src/shared/types.ts";
 import { NotStarted, runProgram } from "./program.ts";
 import { offerTools } from "./tools.ts";
 import type { Offer, Tool } from "./tools.ts";
@@ -21,12 +21,12 @@ export interface Brief {
   title: string;
   instructions: string;
   items: number;
-  done: { n: number; title: string; text: string }[];
+  done: { n: number; title: string; text: string; changes?: Change[] }[];
   decisions: string[];
   questions: string[];
   members: Job["members"];
   jobsLeft: number;
-  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[] }[]; /** What its member couldn't settle. */ questions: string[]; dropped: string[] }[];
+  results: { title: string; member: string; items: { n: number; title: string; text: string; links: string[]; /** What it asked the user to change, and what became of it. */ changes?: Change[] }[]; /** What its member couldn't settle. */ questions: string[]; dropped: string[] }[];
   /** For the lead: its questions to the user so far, with the answers, and how often it may still ask. */
   asked: { question: string; answer: string }[];
   asksLeft: number;
@@ -35,12 +35,14 @@ export interface Brief {
   /** For the lead: the notes and files it can give to a job. */
   shelf: Shelf[];
   /** This step was done before and came back: what it was, and why. */
-  fix: { title: string; text: string; links: string[]; why: string[] } | null;
+  fix: { title: string; text: string; links: string[]; why: string[]; changes?: Proposal[] } | null;
   /** For the reviewer. It says nothing about who made them, because the home doesn't send that. */
   check: ToCheck[];
   others: string[];
   /** The names of the tools it has for this step. */
   tools: string[];
+  /** The names of those with which it asks the user for a change. */
+  asks: string[];
 }
 
 /** The name of a step in lists and files. */
@@ -65,16 +67,17 @@ export interface Ai {
 export function briefFor(job: Job): Brief {
   const n = job.left[0] ?? 0;
   const links = (i: { sources: { url: string; title: string }[] }) => i.sources.map((s) => s.url || s.title);
+  const wanted = <T>(changes: T[] | undefined) => (changes?.length ? { changes } : {});
   const fix = job.fix?.find((f) => job.kind === "lead" || f.n === n);
   return {
     kind: job.kind, n, goal: job.goal, member: job.member,
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], title: job.title, instructions: job.instructions, items: job.items,
-    done: job.done.map(({ n, title, text }) => ({ n, title, text })), decisions: job.decisions, questions: job.questions,
+    done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
-    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
+    results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...wanted(i.changes) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: job.reads ?? [], shelf: job.shelf ?? [],
-    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why } : null, check: job.check ?? [], others: job.others ?? [], tools: [],
+    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes) } : null, check: job.check ?? [], others: job.others ?? [], tools: [], asks: [],
   };
 }
 
@@ -116,7 +119,7 @@ export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortS
   let offer: Awaited<ReturnType<typeof offerTools>> | undefined;
   try {
     if (tools.length) offer = await offerTools(tools, signal, hide);
-    return await ai.ask({ ...brief, tools: tools.map((t) => t.name) }, folder, signal, offer);
+    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name) }, folder, signal, offer);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
   } finally {

@@ -92,7 +92,8 @@ async function link(store: Store, saved: Settings, off: boolean, name?: string, 
   await home.tell(report);
   const mine = report.links.find((l) => l.client === client.id)!;
   console.log(`On this computer, ${client.name} is now "${chosen.name}" in Ringkeeper Connect. Its teams can never reach another client there.`);
-  console.log(mine.problem ? "It can't be used right now." : `There are ${mine.tools.length} ways to look things up. In your home, open the team and choose which of them each agent gets.`);
+  const changes = mine.tools.filter((t) => t.changes).length;
+  console.log(mine.problem ? "It can't be used right now." : `There are ${mine.tools.length - changes} ways to look things up${changes ? `, and ${changes} to change something once you approve it` : ""}. In your home, open the team and choose which of them each agent gets.`);
 }
 
 async function main(): Promise<number> {
