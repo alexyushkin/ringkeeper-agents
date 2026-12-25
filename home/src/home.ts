@@ -5,6 +5,7 @@ import type { CallName } from "./app.ts";
 import { Core, HOLD } from "./core.ts";
 import type { Row } from "./core.ts";
 import { KeyRing } from "./google.ts";
+import { sendAlerts } from "./push.ts";
 import { Problem } from "./shared/check.ts";
 
 export interface Env {
@@ -16,6 +17,10 @@ export interface Env {
   TEST_HOLD_SECONDS?: string;
   /** For tests only: count the rows read and written. */
   TEST_MEASURE?: string;
+  /** For tests only: a shorter wait before the phone hears of a computer that is off. */
+  TEST_TOLD_SECONDS?: string;
+  /** For tests only: a made-up place that takes alerts. */
+  TEST_ALERTS_TO?: string;
 }
 
 export class HomeObject extends DurableObject<Env> {
@@ -35,7 +40,7 @@ export class HomeObject extends DurableObject<Env> {
     };
     const hold = Number(env.TEST_HOLD_SECONDS) > 0 ? Number(env.TEST_HOLD_SECONDS) * 1000 : HOLD;
     this.keys = new KeyRing(env.KEYS);
-    this.core = new Core(sql, Date.now, (fn) => ctx.storage.transactionSync(fn), hold, this.keys.get);
+    this.core = new Core(sql, Date.now, (fn) => ctx.storage.transactionSync(fn), hold, this.keys.get, Number(env.TEST_TOLD_SECONDS) > 0 ? Number(env.TEST_TOLD_SECONDS) * 1000 : undefined);
     // Answered by Cloudflare without waking this object, so quiet connections cost no running time.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -75,22 +80,25 @@ export class HomeObject extends DurableObject<Env> {
     // Nothing sent over a live connection is ever acted on.
   }
 
-  webSocketClose(ws: WebSocket): void {
+  async webSocketClose(ws: WebSocket): Promise<void> {
     if (!this.ctx.getTags(ws).includes("helper")) return;
     this.ring("page");
     // A job may have waited for this computer's AI. Now another one may go on with the backup.
     this.ring("helper");
+    // From now on work may wait for this computer.
+    await this.after(true);
   }
 
   async alarm(): Promise<void> {
     this.measured.timers++;
     this.wake = null;
     await this.keys.call(this.core, "tick", () => this.core.tick());
-    await this.after();
+    await this.after(true);
   }
 
   private online(): number[] {
-    return this.ctx.getWebSockets("helper").flatMap((ws) => this.ctx.getTags(ws)).map((t) => Number(/^helper:(\d+)$/.exec(t)?.[1])).filter(Boolean);
+    // One that is just closing can still be among them.
+    return this.ctx.getWebSockets("helper").filter((ws) => ws.readyState === WebSocket.OPEN).flatMap((ws) => this.ctx.getTags(ws)).map((t) => Number(/^helper:(\d+)$/.exec(t)?.[1])).filter(Boolean);
   }
 
   private ring(tag: string): void {
@@ -103,10 +111,12 @@ export class HomeObject extends DurableObject<Env> {
     }
   }
 
-  private async after(): Promise<void> {
+  /** changed: something may be different that the home's own data doesn't show, such as the time or who is connected. */
+  private async after(changed = false): Promise<void> {
     const { look, news } = this.core.takeSignals();
     if (look) this.ring("helper");
     if (news) this.ring("page");
+    await this.alerts(news || changed);
     const due = this.core.nextWake();
     if (due === null) return;
     // Only moved earlier, never later: a timer that goes off too soon finds nothing to do and is set again.
@@ -115,6 +125,18 @@ export class HomeObject extends DurableObject<Env> {
     if (this.wake === null || due < this.wake) {
       this.wake = Math.max(due, Date.now() + 1000);
       await this.ctx.storage.setAlarm(this.wake);
+    }
+  }
+
+  /** Alerts never hold up or spoil what was asked for. One that isn't sent is due again in a minute. */
+  private async alerts(look: boolean): Promise<void> {
+    try {
+      if (look) await this.keys.with(this.core, () => this.core.syncAlerts(this.online()));
+      const due = this.core.alertsDue();
+      // What came up in the meantime is looked at right after.
+      if (due.length) this.ctx.waitUntil(sendAlerts(this.core, due, Date.now).then(() => this.after(true)));
+    } catch {
+      console.error("The home couldn't get the alerts ready.");
     }
   }
 }

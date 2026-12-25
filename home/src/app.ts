@@ -1,6 +1,7 @@
 // Every address the home answers, in plain web Requests and Responses, so tests run it without Cloudflare.
 import type { Core } from "./core.ts";
-import { APP_CSS, APP_JS, homePage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
+import { knownService, newAlertKey } from "./push.ts";
+import { ALERTS_JS, APP_CSS, APP_JS, homePage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import { Problem } from "./shared/check.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
@@ -8,7 +9,8 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle";
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle"
+  | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -20,6 +22,8 @@ export interface Home {
 export interface Settings {
   password: string;
   now: () => number;
+  /** For tests only: one more place that takes alerts. */
+  alertsTo?: string;
 }
 
 export const KEY_PREFIX = "rah_";
@@ -95,6 +99,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   };
 
   if (at === "GET /app.js") return asset(APP_JS, "text/javascript");
+  if (at === "GET /alerts.js") return asset(ALERTS_JS, "text/javascript");
   if (at === "GET /app.css") return asset(APP_CSS, "text/css");
   if (pathname.startsWith("/helper/")) return helperRoute(request, at, home, call);
 
@@ -126,6 +131,16 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     return json({ code: `${code.slice(0, 4)}-${code.slice(4)}`, until });
   }
   if (at === "POST /api/sign-out") return new Response("{}", { headers: { ...SAFE, "Content-Type": "application/json", "Set-Cookie": clearCookie() } });
+  if (at === "POST /api/alerts/key") return json({ key: await call("alertsKey", await newAlertKey()) });
+  if (at === "POST /api/alerts/on") {
+    const b = await body(request);
+    const keys = (b.keys && typeof b.keys === "object" ? b.keys : {}) as Record<string, unknown>;
+    const address = String(b.endpoint ?? "");
+    if (!knownService(address, settings.alertsTo)) return problem("The home can't send alerts to this browser. Use Chrome, Edge, Firefox or Safari.");
+    return json(await call("addPhone", { address, key: keys.p256dh, auth: keys.auth, name: b.name, before: b.before }, new URL(request.url).origin));
+  }
+  const alerts = /^\/api\/alerts\/(\d{1,12})\/(off|test)$/.exec(pathname);
+  if (alerts && request.method === "POST") return json(await call(alerts[2] === "off" ? "removePhone" : "testAlert", Number(alerts[1])));
   const edit = /^\/api\/edit\/([a-z-]{1,30})$/.exec(pathname);
   if (edit && request.method === "POST") return json(await call("edit", edit[1], await body(request)));
   const team = /^\/api\/teams\/(\d{1,12})(?:\/(agents|documents)\/(\d{1,12}))?$/.exec(pathname);

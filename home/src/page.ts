@@ -77,6 +77,28 @@ pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;ma
 progress{width:100%;height:.6rem;accent-color:var(--main)}
 `;
 
+// Runs in the browser also while the page is closed, only to show an alert and to open the page from it. What comes in was
+// sealed by this home, and is still only shown as text.
+export const ALERTS_JS = String.raw`
+"use strict";
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(String(d.title || "Ringkeeper Agents"), { body: String(d.body || "Something needs you."), icon: "/icon-192.png", data: { to: String(d.to || "/") }, ...(d.tag ? { tag: String(d.tag), renotify: true } : {}) }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const to = self.location.origin + (/^\/#\/work\/\d+$/.test(e.notification.data.to) ? e.notification.data.to : "/");
+  e.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    try { if (open) { await open.focus(); await open.navigate(to); return; } } catch {}
+    await self.clients.openWindow(to);
+  })());
+});
+`;
+
 // Plain browser JavaScript, kept small. String.raw so backslashes stay as written.
 export const APP_JS = String.raw`
 "use strict";
@@ -471,6 +493,60 @@ function documentForm(t, d, kind) {
 const moreQuestions = "Each check is one more question to an AI, and so is each result that is made again.";
 
 /** One page with fields. Nothing redraws it while someone types; a problem keeps what was typed. */
+// What this device can do about alerts: "" is not known yet, "no", "screen" (an iPhone page that isn't on the Home Screen),
+// "blocked", "off" or "on". Which one it is in the home's list is kept in this browser.
+let alertsHere = "", alertKey = "", alertsReady = null;
+const kept = () => { try { return Number(localStorage.getItem("alerts")) || 0; } catch { return 0; } };
+const keep = (id) => { try { if (id) localStorage.setItem("alerts", id); else localStorage.removeItem("alerts"); } catch {} };
+const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+async function lookAtAlerts() {
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window)) return apple() && !navigator.standalone ? "screen" : "no";
+  if (Notification.permission === "denied") return "blocked";
+  // All of this is done before the button is pressed: a browser wants the question to come right from the press.
+  alertsReady = await navigator.serviceWorker.register("/alerts.js");
+  if (!alertKey) alertKey = (await api("alerts/key", {})).key;
+  return Notification.permission === "granted" && kept() && await alertsReady.pushManager.getSubscription() ? "on" : "off";
+}
+async function setAlertsHere() { try { alertsHere = await lookAtAlerts(); } catch { alertsHere = "no"; } }
+function deviceName() {
+  const ua = navigator.userAgent;
+  const what = /iPhone|iPod/.test(ua) ? "iPhone" : apple() ? "iPad" : /Android/.test(ua) ? (/Mobile/.test(ua) ? "Android phone" : "Android tablet") : /Windows/.test(ua) ? "Windows computer" : /Mac/.test(ua) ? "Mac" : /CrOS/.test(ua) ? "Chromebook" : "Computer";
+  const by = /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "";
+  return what + (by ? ", " + by : "");
+}
+async function alertsOn() {
+  if ((await Notification.requestPermission()) !== "granted") { await setAlertsHere(); throw new Error("Alerts stay off, because this browser wasn't allowed to show them."); }
+  let s;
+  try {
+    const old = await alertsReady.pushManager.getSubscription();
+    if (old) await old.unsubscribe();
+    s = await alertsReady.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(alertKey.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)) });
+  } catch { throw new Error("This browser couldn't turn alerts on. Check that it may show notifications and is online, or use another browser."); }
+  try { keep((await api("alerts/on", { ...s.toJSON(), name: deviceName(), before: kept() })).id); } catch (e) { await s.unsubscribe(); throw e; }
+  await setAlertsHere();
+}
+async function alertsOff(id) {
+  await api("alerts/" + id + "/off", {});
+  if (id !== kept()) return;
+  keep(0);
+  const s = alertsReady && await alertsReady.pushManager.getSubscription();
+  if (s) await s.unsubscribe();
+  await setAlertsHere();
+}
+function alertsBox(o) {
+  const mine = o.phones.find((p) => p.id === kept()), works = alertsHere === "on" && mine && !mine.problem;
+  const how = { screen: "On an iPhone or iPad, put this page on your Home Screen first: tap Share, then Add to Home Screen. Open it from there and turn alerts on.",
+    no: "This browser can't show alerts. Open this page on your phone in Chrome, Edge, Firefox or Safari.", blocked: "This browser blocks alerts from this page. Allow notifications for it in the browser's settings, then reload the page." }[alertsHere];
+  return el("section", {}, el("h2", {}, "Alerts"),
+    el("p", { class: "soft" }, "A device with alerts tells you when a team needs you, and when work has waited 15 minutes for a computer. An alert shows only the team's name and what it needs."),
+    o.phones.length ? el("ul", {}, o.phones.map((p) => el("li", {},
+      el("div", { class: "row" }, el("h3", {}, p.name + (p === mine ? " (this one)" : "")), p.problem ? tag("stuck", "Needs attention") : tag("online", "On")),
+      p.problem ? el("p", {}, p.problem) : null,
+      el("div", { class: "buttons" }, p.problem ? null : el("button", { onclick: act(() => api("alerts/" + p.id + "/test", {})) }, "Send a test"),
+        el("button", { class: "quiet", onclick: act(() => alertsOff(p.id)) }, p.problem ? "Remove" : "Turn off"))))) : null,
+    works ? null : how ? el("p", {}, how) : alertsHere ? el("button", { onclick: act(alertsOn) }, "Turn on alerts on this device") : null);
+}
+
 function form(title, back, saveText, fields, save, more) {
   const inputs = {};
   const kids = fields.filter(Boolean).flatMap((f) => {
@@ -709,7 +785,7 @@ let parts = null;
 function homeView(o) {
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
-  const side = computers(o);
+  const side = el("div", { class: "col" }, computers(o), alertsBox(o));
   const waits = JSON.stringify(o.needs);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : needsBox(o);
   // The box to type in stays as it is while the rest is refreshed.
@@ -786,6 +862,11 @@ function connect() {
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
 window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; window.scrollTo(0, 0); show(); });
-document.getElementById("out").addEventListener("click", act(async () => { await api("sign-out", {}); location.reload(); }));
+document.getElementById("out").addEventListener("click", act(async () => {
+  // Somebody who signs out here doesn't want alerts here either.
+  if (kept()) await alertsOff(kept()).catch(() => {});
+  await api("sign-out", {}); location.reload();
+}));
 show(); connect();
+setAlertsHere().then(show);
 `;
