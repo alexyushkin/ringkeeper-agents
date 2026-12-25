@@ -1,0 +1,22 @@
+{
+  "name": "ringkeeper-agents",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Your own Ringkeeper Agents home. Every build brings the newest version.",
+  "scripts": {
+    "build": "node start.mjs build",
+    "deploy": "node start.mjs deploy"
+  },
+  "cloudflare": {
+    "bindings": {
+      "HOME_PASSWORD": {
+        "description": "Choose a password of **at least 10 characters**. You type it to open your home. Keep it private: anyone with it can use your teams."
+      },
+      "KEYS": {
+        "description": "A small store of its own for what unlocks your keys. Leave it as it is."
+      }
+    }
+  }
+}

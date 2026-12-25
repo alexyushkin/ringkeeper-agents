@@ -1,9 +1,11 @@
 // Every address the home answers, in plain web Requests and Responses, so tests run it without Cloudflare.
+import { NEWER_DATA } from "./core.ts";
 import type { Core } from "./core.ts";
 import { knownService, newAlertKey } from "./push.ts";
 import { ALERTS_JS, APP_CSS, APP_JS, homePage, noPasswordPage, notFoundPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import type { OwnAsk } from "./own.ts";
+import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 import { Problem } from "./shared/check.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
@@ -18,6 +20,8 @@ export interface Home {
   call<K extends CallName>(name: K, ...args: Parameters<Core[K]>): Promise<{ value: ReturnType<Core[K]> } | { problem: string }>;
   /** The key for the home's own work. */
   own(ask: OwnAsk): Promise<{ value: unknown } | { problem: string }>;
+  /** New versions of the home. */
+  updates(ask: UpdatesAsk): Promise<{ value: ShownUpdates } | { problem: string }>;
   /** Opens the live connection: "page", or "helper:<id>". */
   live(request: Request, who: string): Promise<Response>;
 }
@@ -88,6 +92,7 @@ export async function handle(request: Request, settings: Settings, home: Home): 
   } catch (e) {
     if (e instanceof Refused) return e.response;
     if (e instanceof Problem) return problem(e.message);
+    if (e instanceof Error && e.message.includes(NEWER_DATA)) return problem(NEWER_DATA, 503);
     // The details go to the log only, without what was sent.
     console.error("The home had a problem:", e instanceof Error ? e.message.slice(0, 300) : "unknown");
     return problem("The home had a problem. Nothing was changed. Try again in a minute.", 500);
@@ -160,6 +165,11 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const b = at.endsWith("off") ? null : await body(request);
     const r = await home.own(b ? { do: "on", key: String(b.key ?? ""), model: String(b.model ?? "") } : { do: "off" });
     return "problem" in r ? problem(r.problem) : json({ saved: true });
+  }
+  const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;
+  if (updates) {
+    const r = await home.updates(updates === "link" ? { do: updates, link: String((await body(request)).link ?? "") } : { do: updates });
+    return "problem" in r ? problem(r.problem) : json(r.value);
   }
   const alerts = /^\/api\/alerts\/(\d{1,12})\/(off|test)$/.exec(pathname);
   if (alerts && request.method === "POST") return json(await call(alerts[2] === "off" ? "removePhone" : "testAlert", Number(alerts[1])));

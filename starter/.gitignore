@@ -1,0 +1,5 @@
+home/
+home.tar.gz
+node_modules/
+.wrangler/
+.dev.vars

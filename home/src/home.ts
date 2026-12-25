@@ -9,6 +9,8 @@ import { OwnWork } from "./own.ts";
 import type { OwnAsk } from "./own.ts";
 import { sendAlerts } from "./push.ts";
 import { Problem } from "./shared/check.ts";
+import { Updates } from "./updates.ts";
+import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 
 export interface Env {
   HOME: DurableObjectNamespace<HomeObject>;
@@ -25,12 +27,15 @@ export interface Env {
   TEST_ALERTS_TO?: string;
   /** For tests only: a made-up OpenRouter on the same computer. */
   TEST_OPENROUTER?: string;
+  /** For tests only: a made-up GitHub and Cloudflare on the same computer. */
+  TEST_UPDATES?: string;
 }
 
 export class HomeObject extends DurableObject<Env> {
   private readonly core: Core;
   private readonly keys: KeyRing;
   private readonly own: OwnWork;
+  private readonly updates: Updates;
   private wake: number | null | undefined;
   private readonly measured = { calls: 0, rowsRead: 0, rowsWritten: 0, timers: 0 };
 
@@ -47,6 +52,7 @@ export class HomeObject extends DurableObject<Env> {
     this.keys = new KeyRing(env.KEYS);
     this.core = new Core(sql, Date.now, (fn) => ctx.storage.transactionSync(fn), hold, this.keys.get, Number(env.TEST_TOLD_SECONDS) > 0 ? Number(env.TEST_TOLD_SECONDS) * 1000 : undefined);
     this.own = new OwnWork({ core: this.core, ring: this.keys, store: env.KEYS, online: () => this.online(), now: Date.now, url: env.TEST_OPENROUTER });
+    this.updates = new Updates({ core: this.core, store: env.KEYS, now: Date.now, news: () => this.ring("page"), url: env.TEST_UPDATES });
     // Answered by Cloudflare without waking this object, so quiet connections cost no running time.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -75,6 +81,18 @@ export class HomeObject extends DurableObject<Env> {
       throw e;
     } finally {
       await this.after();
+    }
+  }
+
+  /** New versions of the home. The page never waits for GitHub: it is told when there is something new. */
+  async newVersions(ask: UpdatesAsk): Promise<{ value: ShownUpdates } | { problem: string }> {
+    try {
+      const value = await this.updates.ask(ask);
+      if (ask.do === "look") this.ctx.waitUntil(this.updates.look());
+      return { value };
+    } catch (e) {
+      if (e instanceof Problem) return { problem: e.message };
+      throw e;
     }
   }
 

@@ -7,6 +7,7 @@ import type { AlertDue, AlertKey, Cause, Open, Outcome, ShownPhone } from "./ale
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
+import type { UpdatesKept } from "./updates.ts";
 import { DATA, HOME_FILE, SAVED, SavedHome, damaged } from "./saved.ts";
 import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
@@ -310,6 +311,9 @@ export interface RunPage {
   events: { at: number; text: string }[];
 }
 
+/** What the page says when the data is from a newer version than the home that runs. */
+export const NEWER_DATA = "Your home runs an older version than the one it ran before, so it does nothing, to keep your data safe. Update it: in Cloudflare open your home, then Builds, and build it again.";
+
 export class Core {
   private readonly sql: Sql;
   private readonly now: () => number;
@@ -343,6 +347,8 @@ export class Core {
   }
 
   private setUp(): void {
+    // An older home on newer data, such as after going back to an earlier version in Cloudflare: it must not touch anything.
+    if (this.sql("SELECT 1 FROM sqlite_master WHERE name = 'settings'")[0] && Number(this.setting("version")) > DATA) throw new Error(NEWER_DATA);
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
     if (version === String(DATA)) return;
@@ -636,6 +642,14 @@ export class Core {
 
   /** To every rule about computers the home is one more of them, with nothing but OpenRouter. The key is locked, and what
    * opens it isn't in this storage. `said`: what is wrong, in our own words. */
+  updatesKept(): UpdatesKept {
+    return JSON.parse(this.setting("updates") ?? "{}");
+  }
+
+  keepUpdates(k: UpdatesKept): void {
+    this.set("updates", JSON.stringify(k));
+  }
+
   private own(): { id: number; model: string; sealed: string; said?: string } | null {
     return JSON.parse(this.setting("own") ?? "null");
   }
