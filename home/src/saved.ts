@@ -114,7 +114,7 @@ export class SavedHome {
 
   /** Empties every table that a file fills, and those that hang on it. */
   empty(): void {
-    for (const t of [...SAVED.map((s) => s.table), "links", "alerts"]) this.raw(`DELETE FROM ${t}`);
+    for (const t of [...SAVED.map((s) => s.table), "links", "alerts", "apps", "given"]) this.raw(`DELETE FROM ${t}`);
   }
 
   /** Writes one part. The same part twice changes nothing. */

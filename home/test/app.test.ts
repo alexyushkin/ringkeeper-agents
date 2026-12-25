@@ -8,6 +8,7 @@ import { beforeEach, describe, test } from "node:test";
 import { handle, pairingCode } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import * as page from "../src/page.ts";
+import { TOOLS } from "../src/connector.ts";
 import { PASSWORD, plainHome } from "./local-home.ts";
 import { Phone } from "./phone.ts";
 import { testHome } from "./memory.ts";
@@ -288,7 +289,10 @@ describe("the page", () => {
   });
 
   test("uses plain words", () => {
-    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "").replace("Workers & Pages", "")
+    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage(), page.claudePage(), page.claudeProblemPage("x"), JSON.stringify(TOOLS),
+      page.allowPage({ app: "Claude", clients: [{ id: 1, name: "x" }], fields: {}, problem: "", ticked: [], perDay: "" })].join("\n")
+      // Claude Code's own commands, exactly as they have to be typed. "inputSchema" is a name Claude reads, not a person.
+      .replace("claude mcp add --transport http ringkeeper-agents ", "").replace("claude mcp login ringkeeper-agents", "").replaceAll('"inputSchema"', "").replace("Workers &amp; Pages", "").replace("Workers & Pages", "")
       // Names inside the part that reads PDFs. Nobody sees them.
       .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
     // GitHub's own address for the download isn't a text anybody reads.
