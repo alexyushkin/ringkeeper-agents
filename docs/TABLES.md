@@ -39,6 +39,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | agent_asks | The tools with which an agent may ask the user for a change | one agent |
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
+| looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
 
 ## Added later
 
@@ -47,7 +48,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 | schedules | When a team runs by itself | one team | M4 |
 
-That is 22, eight more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 23, nine more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -57,6 +58,7 @@ That is 22, eight more than in the step 0 report. "rules" takes the place of "me
 - **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
 - **agent_asks**, apart from agent_tools, so that nothing ticked for asking can ever be used without asking.
 - **actions**, because a change to a live service has to be known for certain, whatever becomes of the job. The details in a row are never changed: other details are another row, with a question of their own.
+- **looks**, apart from actions, because a row there is the change itself and never holds how it is checked.
 - **ties**, because where something may run is the user's choice, and has to stay when the agent's instructions change or its computer is removed.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 

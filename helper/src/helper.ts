@@ -79,7 +79,7 @@ export class Helper {
   /** Makes approved changes, where Connect is linked. */
   private readonly maker: Maker | null = null;
   private making: Promise<void> | null = null;
-  /** Whether Connect here has anything that changes something. */
+  /** Whether Connect here has anything to make a change with, or to look for one. */
   private canChange = false;
 
   constructor(parts: HelperParts) {
@@ -154,7 +154,7 @@ export class Helper {
         await this.parts.client.tell(report);
         this.told = now;
         // One may be waiting for this computer.
-        this.canChange = report.links.some((l) => l.tools.some((t) => t.changes));
+        this.canChange = report.links.some((l) => l.tools.length);
         if (this.canChange) this.look();
       }
     } catch (e) {
@@ -204,7 +204,11 @@ export class Helper {
     this.answered();
     if (a.status === "job") return this.take(a.job);
     if (a.status === "change") {
-      this.maker!.take(a.id);
+      this.maker!.take(a.id, a.look);
+      return this.makeChange();
+    }
+    if (a.status === "look") {
+      this.maker!.lookFor(a.id, a.look);
       return this.makeChange();
     }
     // Told to look while asking: ask again rather than miss it.
@@ -254,7 +258,7 @@ export class Helper {
     /** The tools that gave an answer, now or for an earlier result of this job. Only those can be a source. */
     const used = new Set([...job.done, ...(job.fix ?? [])].flatMap((d) => d.sources.filter((s) => !s.url).map((s) => s.title)));
     try {
-      tools = (await this.toolsOf(job, stopped)).map((t) => (t.asks ? askingFor(t, wanted, hide()) : { ...t, run: async (input, signal) => {
+      tools = (await this.toolsOf(job, stopped)).map((t, _, all) => (t.asks ? askingFor(t, wanted, hide(), all) : { ...t, run: async (input, signal) => {
         const found = await t.run(input, signal);
         used.add(t.id ?? t.name);
         return found;

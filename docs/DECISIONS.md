@@ -173,11 +173,18 @@ With these choices:
 - **Whether an AI is out of capacity is asked only of computers the job may go to.** So the backup AI takes over on a tied computer, never on another.
 - **Removing a computer doesn't open its work to the others.** The work waits, and the page says to choose another one. A computer added again counts as new.
 - **A copied agent has no tie**, like its tools.
+- **An agent that asks for a change also says where it would show**: one of its own look-up tools of the same connection, and what to ask it. Without that, looking stays with you.
+- **The computer looks just before it sends the change, and the home keeps what it saw.** What was there already can't be this change's doing. If no answer comes back, a computer looks again: at once, after a minute and after ten more. It can be another computer than the one that sent it.
+- **"It happened" is settled without you only if** everything in the change's details stands together in one record, exactly as often as asked for, none of it was found before, and no other change in that connection was made or may have been since. Code compares, not an AI. Tables of data can be compared, plain text can't.
+- **Not finding it settles nothing**, because it can still show up. You see what came closest, and press "It happened" or "It didn't". You can do that at any time, without waiting for the looks.
+- **If the computer that sent it answers after all, its answer counts**, also over what a look found.
+- **A helper that stops before the home was told of the start sends nothing**, and the change is simply still to do.
 
 ## Open
 
 - Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet, and no real AI has asked for one.
-- Whether a change that may have happened really did is yours to find out for now. The helper will look by itself in part 4, and only an exact match will count.
+- Looking for a change after a lost answer was tested with a stand-in service. With Connect's own code only the looking itself ran, because its made-up tools don't keep changes. How often real services answer in a way that can be compared isn't known yet. Where they don't, you are asked.
+- A look sees what the tool shows. If a record with the very same details was there before but wasn't in that answer, and is in the later one, the change counts as made although it may not have been. An answer that says it has more to show is never used as proof that something wasn't there.
 - A tool can answer that all is well when it isn't. The log can't tell.
 - The Needs you list doesn't alert your phone yet. That comes in M4.
 

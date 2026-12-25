@@ -3,12 +3,12 @@ import type { Core } from "./core.ts";
 import { APP_CSS, APP_JS, homePage, noPasswordPage, signInPage } from "./page.ts";
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import { Problem } from "./shared/check.ts";
-import type { Ending, FinishJob, GiveBack, SaveItem, ToolReport } from "./shared/types.ts";
+import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange";
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -181,8 +181,9 @@ async function helperRoute(
   }
   if (at === "POST /helper/clients") return json(await call("clientNames"));
   if (at === "POST /helper/tools") return json(await call("linksFrom", helper, sent as unknown as ToolReport));
-  if (at === "POST /helper/start") return json(await call("startChange", helper, Number(sent.change)));
+  if (at === "POST /helper/start") return json(await call("startChange", helper, Number(sent.change), sent.before as Seen | undefined));
   if (at === "POST /helper/changed") return json(await call("endChange", helper, sent as unknown as Ending));
+  if (at === "POST /helper/found") return json(await call("foundChange", helper, sent as unknown as Found));
   if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));

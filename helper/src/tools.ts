@@ -25,6 +25,8 @@ export interface Tool {
 
 /** Why a tool couldn't answer, in words the AI may see. The words of any other error stay here. */
 export class ToolSays extends Error {}
+/** Nobody asked the tool, or it isn't known what it said. */
+export class NotReached extends ToolSays {}
 
 /** What an AI's program is told, so it can reach them. */
 export interface Offer {
