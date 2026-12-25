@@ -243,8 +243,10 @@ function teamPage(t) {
         el("p", { class: "soft" }, "Uses " + aiWords(a) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
         a.tools.length ? el("p", { class: "soft" }, "Can look up: " + a.tools.map(toolWords).join(", ")) : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
+        a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
           a.role !== "reviewer" && (t.offers.length || a.tools.length || a.asks.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
+          t.computers.length || a.tied ? el("a", { class: "button", href: at + "/agent/" + a.id + "/where", "aria-label": "Where " + a.name + " works" }, "Where it works") : null,
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
@@ -263,6 +265,8 @@ function teamPage(t) {
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
 }
 
+const tiedWords = (tied) => tied.map((h) => h.name + (h.removed ? " (removed)" : "")).join(" or ") + (tied.every((h) => h.removed) ? ". Choose another computer, or this waits." : "");
+
 /** What the client's connections are, computer by computer. The choice itself is made on that computer. */
 function connectBox(t) {
   const soft = (s) => el("p", { class: "soft" }, s);
@@ -270,6 +274,8 @@ function connectBox(t) {
   return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. You choose what each agent gets."),
     t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to look things up" + (l.changes ? " and " + l.changes + " that can change something" : "")),
       l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered yet: " + more(l).join(", ") + ".") : null))) : null,
+    t.connections.length ? [el("h3", {}, "Where each one is used"), soft("For all teams of " + t.client.name + "."), el("ul", {}, t.connections.map((c) => el("li", {}, el("div", { class: "row" },
+      el("span", {}, c.name + ": " + (c.tied ? "only on " + tiedWords(c.tied) : "any computer that has it")), el("a", { href: "#/team/" + t.id + "/connection/" + encodeURIComponent(c.id) + "/where", "aria-label": "Choose computers for " + c.name }, "Choose")))))] : null,
     el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
       el("p", {}, "On the computer with Ringkeeper Connect, open the helper's folder and type this, with the client's name as it is in Connect:"),
       el("pre", {}, 'npm run helper -- link "' + t.client.name + '" "' + (t.links.length ? t.links[0].as : t.client.name) + '"'),
@@ -428,6 +434,17 @@ function toolsForm(t, a) {
   main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI. New ticks count for new jobs. Taking one away also counts for jobs that haven't started, and for changes that aren't made yet."));
 }
 
+/** For an agent, or for a connection of the client. */
+function whereForm(t, name, tied, whose) {
+  const on = (tied || []).map((h) => h.id);
+  form("Where " + name + (whose.agent ? " works" : " is used"), "#/team/" + t.id, "Save", [
+    { name: "only", label: "Computers", value: tied ? "only" : "any", options: [{ value: "any", text: "Any computer" }, { value: "only", text: "Only the ones I tick" }],
+      hint: whose.agent ? "For example when the files or sign-ins " + name + " needs are only on one of them." : "Counts for every team of " + t.client.name + ", for looking things up and for changes you approve." },
+    ...t.computers.map((h) => ({ name: "h" + h.id, type: "checkbox", value: on.includes(h.id), label: h.name, after: "only", when: (i) => i.only.value === "only" })),
+  ], (v) => api("edit/save-tie", { team: t.id, ...whose, before: tied && on, only: v.only === "only", helpers: t.computers.filter((h) => v["h" + h.id]).map((h) => h.id) }));
+  main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "While none of the ticked computers is on, the work waits. A backup AI doesn't move it to another computer either. This counts at once, also for jobs that wait now. One that is being worked on is finished where it is."));
+}
+
 function skillForm(t, a, id) {
   const s = a.skills.find((x) => x.id === id);
   if (id !== null && !s) throw new Error("That skill isn't here any more.");
@@ -582,6 +599,12 @@ function pageFor(hash) {
     const a = t.agents.find((x) => x.id === Number(m[2]));
     if (!a) throw new Error("That agent isn't here any more.");
     toolsForm(t, a);
+  } };
+  if ((m = of(/^#\/team\/(\d+)\/(agent|connection)\/([^/]+)\/where$/))) return { form: true, load: () => team(m[1]), draw: (t) => {
+    const id = decodeURIComponent(m[3]), mine = m[2] === "agent";
+    const x = mine ? t.agents.find((a) => a.id === Number(id)) : t.connections.find((c) => c.id === id);
+    if (!x) throw new Error(mine ? "That agent isn't here any more." : "That connection isn't here any more.");
+    whereForm(t, x.name, x.tied, mine ? { agent: x.id } : { connection: x.id });
   } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };

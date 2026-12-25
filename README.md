@@ -46,6 +46,8 @@ With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) ope
 
 When an agent asks for a change, it waits under **Needs you** at the top of the home's first page, with exactly what will be sent and why. One computer makes it once after you press **Approve**. If no clear answer comes back, nobody repeats it: you look in the tool and say whether it happened.
 
+If something may only run on certain computers, choose them on the team's page: **Where it works** for an agent, or **Choose** next to a connection. While none of them is on, the work waits, and the page says for which one.
+
 Nothing from Google works yet, and nothing that opens a web address. `npm run helper -- unlink "Harbor Bakery"` takes it back.
 
 ## Tests

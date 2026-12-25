@@ -47,8 +47,23 @@ export const TEAM_TABLES = [
   `CREATE TABLE IF NOT EXISTS agent_tools (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
   // The same for what an agent may ask the user to change. Kept apart, so nothing ticked here is ever used without asking.
   `CREATE TABLE IF NOT EXISTS agent_asks (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
+  // The only computers for an agent's jobs, or for one connection of a client. No row: any computer. A computer that was
+  // removed stays in its row, so removing it never opens the work to the others.
+  `CREATE TABLE IF NOT EXISTS ties (what TEXT NOT NULL, id INTEGER NOT NULL, connection TEXT NOT NULL, helpers TEXT NOT NULL,
+    PRIMARY KEY (what, id, connection)) WITHOUT ROWID`,
   ...DOCUMENT_TABLES,
 ];
+
+/** One rule about where something may run. who: whose it is, in words. */
+export interface Tie {
+  who: string;
+  helpers: number[];
+}
+/** As the page shows it. Null: any computer. */
+export type TiedTo = { id: number; name: string; removed: boolean }[] | null;
+
+/** "airtable__list_orders" belongs to the connection "airtable". */
+const connectionOf = (tool: string) => tool.slice(0, Math.max(0, tool.indexOf("__")));
 
 /** What a job was given when it was made: skills with their version, rules, and notes and files. */
 interface Gets {
@@ -69,7 +84,11 @@ export interface TeamPage extends TeamDocuments {
   name: string;
   client: { id: number; name: string };
   limits: Limits;
-  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[]; tools: string[]; asks: string[] }[];
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[]; tools: string[]; asks: string[]; tied: TiedTo }[];
+  /** The computers there are to choose from. */
+  computers: { id: number; name: string }[];
+  /** The client's connections, for all of its teams. */
+  connections: { id: string; name: string; tied: TiedTo }[];
   /** What the client's connections are on each computer that has any, and all that can be ticked. */
   links: { computer: string; as: string; tools: number; changes: number; left: ToolLink["left"]; problem: string; note: string }[];
   offers: (ToolOffer & { on: string[] })[];
@@ -169,6 +188,61 @@ export class Teams {
     return listed.filter((n) => now.includes(n));
   }
 
+  // ---------- Tied to computers ----------
+
+  private tie(what: "agent" | "connection", id: number, connection = ""): number[] | null {
+    const r = this.sql("SELECT helpers FROM ties WHERE what = ? AND id = ? AND connection = ?", what, id, connection)[0];
+    return r ? (JSON.parse(String(r.helpers)) as number[]) : null;
+  }
+
+  /** Every rule about where a job may run: its agent's own, and that of each connection it uses. It counts as it is now,
+   * also for jobs given out before. */
+  ties(agentId: number, name: string, client: number, tools: string[]): Tie[] {
+    const mine = this.tie("agent", agentId);
+    return [...(mine ? [{ who: name, helpers: mine }] : []), ...[...new Set(tools.map(connectionOf))].flatMap((c) => {
+      const helpers = this.tie("connection", client, c);
+      return helpers ? [{ who: this.connectionName(client, c), helpers }] : [];
+    })];
+  }
+
+  private connectionName(client: number, id: string): string {
+    return this.links(client).flatMap((l) => l.link.tools).find((t) => connectionOf(t.name) === id)?.from ?? id.replace(/[_-]+/g, " ");
+  }
+
+  private tiedTo(helpers: number[] | null): TiedTo {
+    return helpers && helpers.map((id) => {
+      const h = this.sql("SELECT name, status FROM helpers WHERE id = ?", id)[0];
+      return { id, name: String(h.name), removed: h.status !== "paired" };
+    });
+  }
+
+  private connections(client: number): TeamPage["connections"] {
+    const all = new Set([...this.links(client).flatMap((l) => l.link.tools.map((t) => connectionOf(t.name))), ...this.sql("SELECT connection FROM ties WHERE what = 'connection' AND id = ?", client).map((r) => String(r.connection))]);
+    return [...all].filter(Boolean).map((id) => ({ id, name: this.connectionName(client, id), tied: this.tiedTo(this.tie("connection", client, id)) }));
+  }
+
+  /** Ties an agent of this team, or a connection of its client, to computers. only: false lifts it. `before` is what the
+   * page showed, so an old page can't open what was closed since. */
+  private saveTie(sent: Sent): { id: number } {
+    const team = this.team(sent.team);
+    const client = Number(team.client_id);
+    const agent = sent.connection === undefined ? Number(this.agent(Number(team.id), sent.agent).id) : null;
+    const connection = agent === null ? String(sent.connection) : "";
+    if (agent === null && !this.connections(client).some((c) => c.id === connection)) throw new Problem("That connection isn't there any more. Reload the page.");
+    const [what, id] = agent === null ? (["connection", client] as const) : (["agent", agent] as const);
+    const ids = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n)))].toSorted((a, b) => a - b) : null);
+    const now = this.tie(what, id, connection);
+    const want = sent.only === true ? (ids(sent.helpers) ?? []) : sent.only === false ? null : undefined;
+    if (want === undefined) throw new Problem("Something went wrong on this page. Reload it and try again.");
+    if (JSON.stringify(want) === JSON.stringify(now)) return { id };
+    if (JSON.stringify(ids(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
+    if (want && !want.length) throw new Problem("Tick at least one computer, or choose any computer.");
+    if (want?.some((h) => !this.sql("SELECT 1 FROM helpers WHERE id = ? AND status = 'paired'", h).length)) throw new Problem("One of these computers isn't there any more. Reload the page.");
+    if (want) this.sql("INSERT OR REPLACE INTO ties (what, id, connection, helpers) VALUES (?, ?, ?, ?)", what, id, connection, JSON.stringify(want));
+    else this.sql("DELETE FROM ties WHERE what = ? AND id = ? AND connection = ?", what, id, connection);
+    return { id };
+  }
+
   /** A list can be long, and every look for work and every page asks for it several times. So it is fetched once for each change. */
   private readonly known = new Map<string, { at: number; link: ToolLink }>();
 
@@ -258,8 +332,10 @@ export class Teams {
       id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
-        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks"),
+        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks"), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
+      computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
+      connections: this.connections(Number(t.client_id)),
       rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
       writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id),
     };
@@ -295,6 +371,7 @@ export class Teams {
       case "save-skill": return this.saveSkill(sent);
       case "remove-skill": return this.removeSkill(sent);
       case "save-tools": return this.saveTools(sent);
+      case "save-tie": return this.saveTie(sent);
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
       case "save-writing": return this.saveWriting(sent);
@@ -322,6 +399,7 @@ export class Teams {
     // Removed teams count too: their finished work still belongs to this client.
     if (this.sql("SELECT 1 FROM teams WHERE client_id = ? LIMIT 1", id).length) throw new Problem("This client has or had a team, so it stays with that team's work.");
     this.sql("DELETE FROM links WHERE client_id = ?", id);
+    this.sql("DELETE FROM ties WHERE what = 'connection' AND id = ?", id);
     this.sql("DELETE FROM clients WHERE id = ?", id);
     return { id };
   }
