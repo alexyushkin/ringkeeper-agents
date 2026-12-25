@@ -8,7 +8,7 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange";
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -148,7 +148,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (change && request.method === "POST") return json(await call("decideChange", Number(change[1]), await body(request)));
   const words = /^\/api\/runs\/(\d{1,12})\/(reply|answer)$/.exec(pathname);
   if (words && request.method === "POST") return json(await call(words[2] === "reply" ? "reply" : "changeAnswer", Number(words[1]), await body(request)));
-  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|remove|try-again))?$/.exec(pathname);
+  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|forget-google|remove|try-again))?$/.exec(pathname);
   if (one) {
     const id = Number(one[2]);
     if (one[1] === "runs" && !one[3] && request.method === "GET") {
@@ -156,6 +156,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
       return run ? json(run) : problem("That work isn't here any more.", 404);
     }
     if (one[1] === "runs" && one[3] === "stop" && request.method === "POST") return json({ stopped: await call("stop", id) });
+    if (one[1] === "runs" && one[3] === "forget-google" && request.method === "POST") return json(await call("forgetGoogle", id));
     if (one[1] === "helpers" && one[3] === "remove" && request.method === "POST") return json({ removed: await call("removeHelper", id) });
     if (one[1] === "helpers" && one[3] === "try-again" && request.method === "POST") return json({ ready: await call("tryAgain", id) });
   }

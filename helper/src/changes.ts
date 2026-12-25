@@ -21,6 +21,8 @@ export interface AtChange {
   id: number;
   step: "asked" | "sent" | "over";
   what: string;
+  /** Until when what the tool answers may be kept, if the work read from Google. */
+  google?: number;
   ending?: Omit<Ending, "change">;
 }
 
@@ -174,6 +176,7 @@ export class Maker {
       else {
         c.step = "sent";
         c.what = a.what;
+        if (a.google) c.google = a.google;
         this.keep();
         say(`Making a change you approved. ${a.what}.`);
         const ending = await connect.change(a.clientId, a.tool, a.input);

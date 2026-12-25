@@ -150,7 +150,7 @@ With these choices:
 - **An agent has nothing until you tick it**, on the team's page, at most 20. What each tool does goes along with every question to the AI. A new tick counts for new jobs. Taking one away also counts for jobs that haven't started. A reviewer gets none, and a copied agent starts without any.
 - **Only tools whose name clearly says they read are offered**, by the same word lists Connect uses to guard deletions. Anything unclear counts as a change, which only you can allow. A tool named wrongly by its maker could still change something: Connect doesn't pass on whether a tool only reads. Tools that run what the AI writes, such as SQL, count as a change too.
 - **Tools that can open any web address aren't offered**, because an agent has a client's tools or the web, never both.
-- **Nothing of Google's is offered until part 6**: not a connection that says it is Google's, not one with many tools that mention it, not a single tool that does.
+- **Of Google's, only its own tools are offered, and only those that clearly just read.** Connect says which ones are Google's own. Everything else that mentions Google stays out, such as Connect's older Google account tool, and so does everything that sends, shares or changes something there. The page says how many are left out.
 - **A tool you added in Connect for every client is offered too**, and says so. Connect can't tell what is in it, so check that before you tick it.
 - **A job goes only to a computer that has everything on its list**, for that client. If none has, the page says what is missing and where. Only such computers count when the home decides whether the main AI is out of capacity.
 - **If Connect is closed when a job starts, the job goes back without counting as failed**, and starts again when Connect is open. If it closes in the middle, the AI goes on without it and says what is missing.
@@ -197,7 +197,27 @@ With these choices:
 - **A picture isn't sent with the job.** The computer that has the job loads it, and the home looks each time whether that team may still see it. It is in the job's folder only while the job is worked on.
 - **Claude opens a picture itself. Codex gets it with the question**, by its name alone: Codex tells the AI the path, and the full one holds the name of your account on the computer.
 
+Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Tools Addendum](https://workspace.google.com/terms/ai-tools/) was changed on December 21, 2026 and counts from February 1, 2027.
+
+- **From the moment a job that may read from Google is given out, everything written in that work counts as Google's**: titles, results, questions, answers, checks, changes and what happened. The home can't tell which sentence came from an email, so it doesn't try. What you asked for, and what was written before, stays.
+- **After 30 days all of it is deleted**, an hour early to be sure. That includes the final answer, and what you wrote into it. The page shows the day from the start and says to copy what you need. That the work was done, by whom and when, stays.
+- **It is also deleted when Google is disconnected.** Google allows no extra time for that. When no computer has the client any more, it happens at once. When only its Google is missing, the home waits an hour, because a connection can be away for a moment. Connect being closed or having trouble doesn't count.
+- **You can delete it earlier** with a button on the work's page.
+- **It is locked with a key that isn't in the home's storage.** Cloudflare can put that storage back as it was up to 30 days ago, so deleting there isn't enough. The key is in Workers KV, which has no history, and is destroyed together with the content. It also destroys itself after 30 days, even if the home never runs again.
+- **Each work has its own key, not each day**, unlike the plan. So one client's content can go at once without touching another's. It costs one written key for each work that reads from Google, of 1,000 a day on the free plan.
+- **Without a place for keys nothing is read from Google**, and the job says what is missing.
+- **Notes for the team aren't kept from such a work.** They would go into later work, where nobody could tell any more what came from Google, and when.
+- **Of a change, the tool, the times and what became of it stay**, and a fingerprint of the details. The details can't be read from it. It only shows that another change is exactly the same, so nothing is made twice.
+- **The computer keeps its copies no longer than the home.** A helper that was off for a month deletes them when it starts, also without reaching the home. They go too when the client is unlinked or the computer is removed. The helper's window doesn't show the titles of such jobs.
+
 ## Open
+
+- Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.
+- Google's pages don't say whether sending an email to Claude or Codex counts as passing it on to somebody else, nor whether what an AI writes about it counts as Google's. The first needs an answer before others use this. The second is treated as yes.
+- What Google asks of an app that many people sign in with wasn't looked at. That sign-in is Connect's, and it has to be settled before a public launch.
+- Text you copy out yourself, or a change you approve that puts something from Google into another tool, isn't tracked. That is your decision.
+- A helper that is never started again can't delete its copies. At most the jobs it was working on when it stopped are left there.
+- The home's place for keys is made by the first deploy. That ran on Cloudflare's simulator only.
 
 - Reading the web was tested with made-up sites on this computer, and with made-up AIs. The real code opened one real page, example.com. No real AI has searched or read a page yet. Whether a search costs more of a plan than another question isn't known.
 - A page can hide text from people in ways the helper doesn't see, such as with a style sheet, and the AI would read it. It is still only information: it can't approve anything or add access.

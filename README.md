@@ -56,7 +56,9 @@ When an agent asks for a change, it waits under **Needs you** at the top of the 
 
 If something may only run on certain computers, choose them on the team's page: **Where it works** for an agent, or **Choose** next to a connection. While none of them is on, the work waits, and the page says for which one.
 
-Nothing from Google works yet, and no tool of a client that opens a web address. `npm run helper -- unlink "Harbor Bakery"` takes it back.
+From Google, only its own tools that read can be used, such as searching Gmail. Google allows keeping what they find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The page shows the day, and you can delete it earlier. It is also deleted when Google is disconnected.
+
+Tools that open a web address can't be used. `npm run helper -- unlink "Harbor Bakery"` takes it back.
 
 ## Tests
 

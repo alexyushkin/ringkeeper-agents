@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { Overview, RunPage } from "../../home/src/core.ts";
-import { newFolder, removeFolder, runHelper, until } from "./kit.ts";
+import { everything, newFolder, removeFolder, runHelper, until } from "./kit.ts";
 
 const HOME = fileURLToPath(new URL("../../home/", import.meta.url));
 export const PASSWORD = "a-made-up-password";
@@ -75,6 +75,9 @@ export class SimulatedHome {
   edit = async (what: string, sent: Record<string, unknown>) => (await this.api<{ id: number }>(`edit/${what}`, sent)).id;
   helper = async (name: string) => (await this.api<Overview>("overview")).helpers.find((h) => h.name === name);
   online = async (name: string) => !!(await this.helper(name))?.online;
+
+  /** Everything Cloudflare's simulator keeps on disk for this home, as it is there. */
+  stored = () => everything(this.data);
 
   private folder(): string {
     const f = newFolder();

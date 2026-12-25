@@ -41,6 +41,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
+| google | That a run may have read from Google, since when, what its key is called, and whether its texts were deleted. The key itself is in Workers KV, not in any table | one run |
 
 ## Added later
 
@@ -49,7 +50,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 | schedules | When a team runs by itself | one team | M4 |
 
-That is 23, nine more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 24, ten more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -60,11 +61,13 @@ That is 23, nine more than in the step 0 report. "rules" takes the place of "mem
 - **agent_asks**, apart from agent_tools, so that nothing ticked for asking can ever be used without asking.
 - **actions**, because a change to a live service has to be known for certain, whatever becomes of the job. The details in a row are never changed: other details are another row, with a question of their own.
 - **looks**, apart from actions, because a row there is the change itself and never holds how it is checked.
+- **google**, because the 30 days, the key and the deletion belong to the whole run, and have to be known after its texts are gone.
 - **ties**, because where something may run is the user's choice, and has to stay when the agent's instructions change or its computer is removed.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept
 
+- **Google's 30 days.** Every text of a run in the table google is stored locked, in every table that has texts of a run. `PLACES` in `home/src/google.ts` lists them, and a test looks through the whole storage for any that is missing.
 - **Between teams.** Notes, files and rules carry their team's number, and every read asks for one team. The only way to another team's note or file is through a share.
 - **Sharing.** Only a button pressed by the signed-in user makes a share. The home checks that both teams have the same client when it is made and again each time it is read.
 - **Inside a team.** Every member gets the team rules. An agent's own lessons go only to that agent. Everything else a member gets is listed on its job (a new column on tasks in M2), and the home sends nothing that isn't on the list. Connections are kept per agent, and a job is given only its own agent's. The job lists the names of its tools, and the helper gives it no others.

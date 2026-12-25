@@ -2,13 +2,19 @@
 import { DatabaseSync } from "node:sqlite";
 import { Core } from "../src/core.ts";
 import type { Row, Sql } from "../src/core.ts";
+import { KeyRing } from "../src/google.ts";
+import type { KeyStore } from "../src/google.ts";
 
 export interface TestHome {
   core: Core;
   sql: Sql;
   clock: { now: number };
-  /** Opens the same data again, as after an update of the home. */
-  reopen(): Core;
+  /** The keys, as Cloudflare would keep them apart from the home's storage. */
+  keys: Map<string, string>;
+  /** Fetches, makes and destroys keys, as home.ts does around each call. A new one after reopen(). */
+  ring: () => KeyRing;
+  /** Opens the same data again, as after an update of the home. null: with nowhere to keep keys. */
+  reopen(keys?: KeyStore | null): Core;
 }
 
 /** Turns what is stored into how a home before version 5 kept it: one version of a result, and nobody checked it. */
@@ -45,8 +51,14 @@ export function testHome(hold?: number, reviewer = false): TestHome {
     }
   };
   const clock = { now: Date.UTC(2027, 0, 4, 9) };
-  const open = () => new Core(sql, () => clock.now, tx, hold);
+  const keys = new Map<string, string>();
+  const store: KeyStore = { get: async (k: string) => keys.get(k) ?? null, put: async (k: string, v: string) => void keys.set(k, v), delete: async (k: string) => void keys.delete(k) };
+  let ring: KeyRing;
+  const open = (other: KeyStore | null = store) => {
+    ring = new KeyRing(other ?? undefined);
+    return new Core(sql, () => clock.now, tx, hold, ring.get);
+  };
   const core = open();
   if (!reviewer) sql("DELETE FROM agents WHERE role = 'reviewer'");
-  return { core, sql, clock, reopen: open };
+  return { core, sql, clock, keys, ring: () => ring, reopen: open };
 }

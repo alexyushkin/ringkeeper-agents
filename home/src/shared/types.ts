@@ -216,6 +216,8 @@ export interface Job {
   /** The notes and files this job was given. For the lead: which ones there are to give. */
   reads?: Reading[];
   shelf?: Shelf[];
+  /** This work read from Google, or may now: until when anything of this job may be kept. */
+  google?: number;
   /** The names of the tools its agent may use for this job. The helper gives it no others. */
   tools?: string[];
   /** The names of the tools it may only ask the user for. */
@@ -237,7 +239,7 @@ export type NextAnswer =
   | { status: "resting"; until: number };
 
 /** go: it is written down as started, and only this computer may make it now, once. */
-export type StartAnswer = { status: "go"; clientId: number; tool: string; input: Record<string, unknown>; what: string } | { status: "moved"; message: string };
+export type StartAnswer = { status: "go"; /** Until when what the tool answers may be kept, if this work read from Google. */ google?: number; clientId: number; tool: string; input: Record<string, unknown>; what: string } | { status: "moved"; message: string };
 
 /** What became of a change. done and failed: the service said so. refused: Connect didn't allow it, so nothing was sent.
  * board: Connect wants the user's yes on their Ringkeeper Board too. closed: Connect couldn't be reached. unsent: the
@@ -302,6 +304,8 @@ export interface ToolOffer {
   shared?: true;
   /** It can change something, so an agent can only ask the user for it. */
   changes?: true;
+  /** One of Google's own tools. What it finds is kept for 30 days at most. */
+  google?: true;
 }
 
 /** What one computer can reach for one client. */

@@ -9,6 +9,8 @@
   // The home's own storage: SQLite, on the free plan.
   "durable_objects": { "bindings": [{ "name": "HOME", "class_name": "HomeObject" }] },
   "exports": { "HomeObject": { "type": "durable-object", "storage": "sqlite" } },
+  // Keeps only the keys for what was read from Google. It has no history, so a destroyed key is gone. Made by the first deploy.
+  "kv_namespaces": [{ "binding": "KEYS" }],
   "observability": { "enabled": true },
   "send_metrics": false
 }
