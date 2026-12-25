@@ -1,0 +1,319 @@
+// Reaches the user's tools through Ringkeeper Connect on this same computer. Connect holds the keys and does the work.
+// Which of Connect's clients a team may reach is chosen on this computer and kept here (npm run helper -- link). Neither
+// the home nor an AI can name one: every question carries the client from that choice, and every answer has to be for it.
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { hideSecrets } from "../../home/src/shared/secrets.ts";
+import { MAX_TOOLS_SHOWN } from "../../home/src/shared/types.ts";
+import type { Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
+import { googles, opensAddresses, reads, runsCode } from "./reads.ts";
+import { TOOL_NAME, ToolSays } from "./tools.ts";
+import type { Tool } from "./tools.ts";
+
+/** One client in the home, and which client that is in Connect on this computer. */
+export interface Link {
+  client: number;
+  clientName: string;
+  /** Connect's own id for it. It stays when the client is renamed there. */
+  id: string;
+  name: string;
+}
+
+/** Why Connect can't be used now, for the user on this computer. */
+export class ConnectSays extends Error {}
+/** The tools a job needs aren't here. The home gets the report, so it can choose another computer. */
+export class NoTools extends Error {}
+
+interface Found {
+  name: string;
+  from: string;
+  about: string;
+  shared: boolean;
+  input: Tool["input"];
+}
+interface Look {
+  at: number;
+  problem: ToolLink["problem"];
+  /** The client's name in Connect now. */
+  as: string;
+  /** What Connect says doesn't work. */
+  note: string;
+  starting: boolean;
+  tools: Found[];
+  left: ToolLink["left"];
+}
+interface Result {
+  content?: { type: string; text?: string; resource?: { text?: string } }[];
+  isError?: boolean;
+  _meta?: Record<string, unknown>;
+}
+
+const SEARCH = "ringkeeper_search_tools";
+const CALL = "ringkeeper_call_tool";
+const LIST = "ringkeeper_list_clients";
+/** A tool of another client can take Connect 50 seconds to start. */
+const LOOK_MS = 70_000;
+const MAX_ANSWER = 8_000_000;
+/** How long a list of tools is used before Connect is asked again. */
+const FRESH_MS = 5 * 60_000;
+
+/** Where Connect keeps its files. The same rule as in ringkeeper-connect, packages/gateway/src/runtime.ts. */
+export function connectFolder(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.RINGKEEPER_DATA_DIR) return env.RINGKEEPER_DATA_DIR;
+  if (process.platform === "win32") return join(env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Ringkeeper Connect");
+  if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", "Ringkeeper Connect");
+  return join(env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "Ringkeeper Connect");
+}
+
+const texts = (r: Result) => (r.content ?? []).map((c) => c.text ?? "");
+const plain = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
+
+export class Connect {
+  private readonly links: () => Link[];
+  private readonly folder: string;
+  private readonly say: (line: string) => void;
+  private open: { url: string; key: string; session: string; version: string } | null = null;
+  private opening: Promise<NonNullable<Connect["open"]>> | null = null;
+  private asked = 0;
+  private readonly looks = new Map<string, Look>();
+
+  constructor(links: () => Link[], folder = connectFolder(), say: (line: string) => void = () => {}) {
+    this.links = links;
+    this.folder = folder;
+    this.say = say;
+  }
+
+  /** Connect's key on this computer. It opens every client, so it must never come out. */
+  hide(): string[] {
+    return this.open ? [this.open.key] : [];
+  }
+
+  /** Connect's own list of its clients, for the user's eyes on this computer. */
+  async clients(): Promise<string> {
+    const r = await this.ask(LIST, {}, AbortSignal.timeout(LOOK_MS));
+    // What comes after the first empty line is for AIs.
+    return texts(r).join("\n").split("\n\n")[0];
+  }
+
+  /** The client with exactly this name in Connect. */
+  async find(name: string): Promise<{ id: string; name: string }> {
+    const r = await this.ask(SEARCH, { client: name }, AbortSignal.timeout(LOOK_MS));
+    const id = r._meta?.["ringkeeper/client"];
+    const as = labelOf(r)?.client;
+    if (r.isError || typeof id !== "string" || !as) throw new ConnectSays(plain(texts(r).join(" "), 500) || "Ringkeeper Connect didn't say which client that is.");
+    return { id, name: as };
+  }
+
+  /** What each client's teams could look up here. */
+  async report(): Promise<ToolReport> {
+    const links: ToolLink[] = [];
+    for (const link of this.links()) {
+      const l = await this.look(link, 0);
+      links.push({
+        client: link.client, as: l.as, problem: l.problem, note: l.note, left: l.left,
+        tools: l.tools.slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}) })),
+      });
+    }
+    return { links };
+  }
+
+  /** These tools for this job, locked to its client. All of them, or NoTools: half of what it needs would be guesswork. */
+  async toolsFor(job: Pick<Job, "clientId">, names: string[], signal: AbortSignal): Promise<Tool[]> {
+    const link = this.links().find((l) => l.client === job.clientId);
+    if (!link) throw new NoTools("No client in Ringkeeper Connect is chosen for this team's client on this computer.");
+    let l = await this.look(link);
+    let missing = names.filter((n) => !l.tools.some((t) => t.name === n));
+    if (missing.length && !signal.aborted) {
+      l = await this.look(link, 0);
+      // The first start of a tool can take a while.
+      for (let i = 0; i < 2 && l.starting && names.some((n) => !l.tools.some((t) => t.name === n)) && !signal.aborted; i++) l = await this.look(link, 0);
+      missing = names.filter((n) => !l.tools.some((t) => t.name === n));
+    }
+    if (missing.length) {
+      throw new NoTools(l.problem === "closed" ? "Ringkeeper Connect isn't open on this computer. Open it here."
+        : l.problem ? `${link.clientName} can't be reached in Ringkeeper Connect on this computer.` : `Ringkeeper Connect doesn't have this for ${link.clientName} now: ${missing.join(", ")}.${l.note ? ` ${l.note}` : ""}`);
+    }
+    const taken = new Set<string>();
+    return names.map((n) => {
+      const t = l.tools.find((x) => x.name === n)!;
+      return { name: shortName(t.name, taken), id: t.name, about: `${t.from}: ${t.about}`, input: t.input, run: (input, stop) => this.run(link, t.name, input, stop) };
+    });
+  }
+
+  /** The client and the tool come from here. What the AI wrote is only ever the tool's own fields. */
+  private async run(link: Link, tool: string, input: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+    // Taken back or changed while the AI works: it ends at once.
+    if (!this.links().some((l) => l.client === link.client && l.id === link.id)) throw new ToolSays("This can't be looked up any more.");
+    let r: Result;
+    try {
+      r = await this.ask(CALL, { client: link.id, tool, arguments: input }, signal);
+    } catch (e) {
+      if (e instanceof ConnectSays) this.say(e.message);
+      throw new ToolSays("This can't be looked up right now. Go on without it, and say what is missing.");
+    }
+    // Connect's own words can name other clients, so they stay on this computer. Only what is marked as this client's goes on.
+    if (r._meta?.["ringkeeper/client"] !== link.id || !labelOf(r)) {
+      this.say(`Ringkeeper Connect didn't run ${tool} for ${link.clientName}: ${plain(texts(r).join(" "), 300)}`);
+      throw new ToolSays("This can't be looked up right now. Go on without it, and say what is missing.");
+    }
+    const found = (r.content ?? []).slice(1).map((c) => c.text ?? c.resource?.text ?? "(Something that isn't text. It can't be shown yet.)").join("\n") || "Nothing.";
+    if (r.isError) throw new ToolSays(found);
+    return found;
+  }
+
+  private async look(link: Link, fresh = FRESH_MS): Promise<Look> {
+    const before = this.looks.get(link.id);
+    if (before && Date.now() - before.at < fresh) return before;
+    const l: Look = { at: Date.now(), problem: "", as: link.name, note: "", starting: false, tools: [], left: { changes: 0, google: 0, web: 0 } };
+    try {
+      const r = await this.ask(SEARCH, { client: link.id }, AbortSignal.timeout(LOOK_MS));
+      const as = labelOf(r)?.client;
+      if (r.isError || r._meta?.["ringkeeper/client"] !== link.id || !as) {
+        this.say(`Ringkeeper Connect doesn't let ${link.clientName} be used as "${link.name}": ${plain(texts(r).join(" "), 300)}`);
+        l.problem = "client";
+      } else readList(l, as, texts(r)[1] ?? "");
+    } catch (e) {
+      // Also an answer that isn't readable, for example from a newer Connect.
+      this.say(e instanceof ConnectSays ? e.message : "Ringkeeper Connect's answer couldn't be read. Update the helper and Connect.");
+      l.problem = "closed";
+    }
+    if (l.problem || l.starting) this.looks.delete(link.id);
+    else this.looks.set(link.id, l);
+    return l;
+  }
+
+  /** One question to Connect. It is sent a second time only if Connect clearly never took the first one. */
+  private async ask(tool: string, input: object, signal: AbortSignal): Promise<Result> {
+    for (let again = false; ; again = true) {
+      const o = this.open ?? (await (this.opening ??= this.connect().finally(() => (this.opening = null))));
+      let r: { status: number; message: Record<string, any> | null };
+      try {
+        r = await post(o, { jsonrpc: "2.0", id: ++this.asked, method: "tools/call", params: { name: tool, arguments: input } }, signal);
+      } catch (e) {
+        if (this.open === o) this.open = null;
+        const cause = (e as { cause?: { code?: string } }).cause?.code;
+        if (cause === "ECONNREFUSED" && !again) continue;
+        throw new ConnectSays(signal.aborted ? "Ringkeeper Connect took too long to answer." : CLOSED);
+      }
+      // It was started again since, so it doesn't know this conversation.
+      if ([400, 401, 404].includes(r.status) && !again) {
+        if (this.open === o) this.open = null;
+        continue;
+      }
+      const result = r.message?.result as Result | undefined;
+      if (r.status !== 200 || !result || typeof result !== "object") throw new ConnectSays("Ringkeeper Connect didn't answer properly.");
+      return result;
+    }
+  }
+
+  private async connect(): Promise<NonNullable<Connect["open"]>> {
+    let at: { version?: unknown; port?: unknown; token?: unknown };
+    try {
+      at = JSON.parse(readFileSync(join(this.folder, "runtime.json"), "utf8")) as typeof at;
+    } catch {
+      throw new ConnectSays(CLOSED);
+    }
+    const { port, token } = at;
+    if (at.version !== 1 || typeof token !== "string" || typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65_535) throw new ConnectSays("This helper doesn't know this version of Ringkeeper Connect. Update both.");
+    const here = `http://127.0.0.1:${port}`;
+    const signal = AbortSignal.timeout(10_000);
+    try {
+      // The file can be left over, and another program can have the port now. It mustn't get the key.
+      const who = (await (await fetch(`${here}/health`, { signal, redirect: "error" })).json()) as { app?: unknown };
+      if (who.app !== "ringkeeper-connect") throw new Error("someone else");
+      const o = { url: `${here}/mcp`, key: token, session: "", version: "" };
+      const r = await post(o, { jsonrpc: "2.0", id: ++this.asked, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ringkeeper-agents", title: "Ringkeeper Agents", version: "1" } } }, signal);
+      if (r.status !== 200 || !r.session) throw new Error("no session");
+      o.session = r.session;
+      o.version = String(r.message?.result?.protocolVersion ?? "");
+      await post(o, { jsonrpc: "2.0", method: "notifications/initialized" }, signal);
+      return (this.open = o);
+    } catch {
+      throw new ConnectSays(CLOSED);
+    }
+  }
+}
+
+const CLOSED = "Ringkeeper Connect isn't open on this computer. Open it, and the helper goes on by itself.";
+
+/** Whose answer it is, from the line Connect puts first: "[Client: Harbor · Airtable]". */
+function labelOf(r: Result): { client: string } | null {
+  const m = /^\[Client: ([^\n]+)\]/.exec(r.content?.[0]?.text ?? "");
+  return m ? { client: m[1] } : null;
+}
+
+/** Connect answers with a line of words, the list, and more words. Inside the list a new line is never the first thing
+ * before a closing bracket, except at its end. */
+function readList(l: Look, as: string, said: string): void {
+  l.as = as;
+  const from = said.indexOf("\n[") + 1;
+  if (!from) throw new Error("no list");
+  const empty = said.startsWith("[]", from);
+  const to = empty ? from + 2 : said.indexOf("\n]", from) + 2;
+  const all = (JSON.parse(said.slice(from, to)) as { name?: unknown; description?: unknown; arguments?: unknown }[]).filter((t) => typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name));
+  const rest = said.slice(to);
+  l.starting = /\nStill starting /.test(rest);
+  l.note = plain(/\nNot working right now[^:]*: ([^\n]*)/.exec(rest)?.[1] ?? "", 300);
+  const tools = all.map((t) => {
+    const name = String(t.name);
+    const cut = name.indexOf("__");
+    const id = cut > 0 ? name.slice(0, cut) : "";
+    const about = typeof t.description === "string" ? t.description : "";
+    // "[Harbor's Airtable, via Ringkeeper Connect] Lists the bases." The AI gets only "Airtable" and what it does.
+    const label = /^\[([^\n]*?)(?:, via Ringkeeper Connect|: Google's own tool, [^\]\n]*)\]\s?/.exec(about);
+    const every = `, for every client (now ${as})`;
+    const shared = !!label?.[1].endsWith(every);
+    const own = label ? (shared ? label[1].slice(0, -every.length) : label[1].startsWith(`${as}'s `) ? label[1].slice(as.length + 3) : label[1]) : id;
+    const input = (t.arguments && typeof t.arguments === "object" ? t.arguments : {}) as Record<string, unknown>;
+    return { name, id, action: cut > 0 ? name.slice(cut + 2) : name, from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input };
+  });
+  for (const id of new Set(tools.map((t) => t.id))) {
+    const mine = tools.filter((t) => t.id === id);
+    const google = googles(mine[0].from, id, mine.map((t) => t.about));
+    for (const t of mine) {
+      if (google(`${t.action.replace(/_/g, " ")} ${t.about}`)) l.left.google++;
+      else if (!reads(t.action) || runsCode(t.input)) l.left.changes++;
+      else if (opensAddresses(t.input)) l.left.web++;
+      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, input: shapeOf(t.input) });
+    }
+  }
+}
+
+/** Only what describes the fields. */
+function shapeOf(v: Record<string, unknown>): Tool["input"] {
+  const object = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : undefined);
+  const defs = object(v.$defs), older = object(v.definitions);
+  return {
+    properties: object(v.properties) ?? {}, required: Array.isArray(v.required) ? v.required.filter((r): r is string => typeof r === "string") : [],
+    ...(defs ? { $defs: defs } : {}), ...(older ? { definitions: older } : {}),
+  };
+}
+
+/** What the AI calls it: some of the names in Connect are too long for the programs. */
+function shortName(name: string, taken: Set<string>): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9_-]/g, "_").replace(/^[^a-z]+/, "") || "tool";
+  let short = base.slice(0, 50);
+  for (let i = 2; taken.has(short) || !TOOL_NAME.test(short); i++) short = `${base.slice(0, 45)}_${i}`;
+  taken.add(short);
+  return short;
+}
+
+/** Sends one message. The answer comes as plain JSON or as a short stream of events. */
+async function post(o: NonNullable<Connect["open"]>, message: object, signal: AbortSignal) {
+  const r = await fetch(o.url, {
+    method: "POST", redirect: "error", signal, body: JSON.stringify(message),
+    headers: {
+      "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${o.key}`,
+      ...(o.session ? { "Mcp-Session-Id": o.session } : {}), ...(o.version ? { "Mcp-Protocol-Version": o.version } : {}),
+    },
+  });
+  let body = "";
+  if (r.body) for await (const part of r.body.pipeThrough(new TextDecoderStream())) if ((body += part).length > MAX_ANSWER) throw new Error("too long");
+  const id = (message as { id?: number }).id;
+  const all = (r.headers.get("Content-Type") ?? "").includes("text/event-stream")
+    ? body.split(/\r?\n\r?\n/).map((e) => e.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n")).filter(Boolean)
+    : r.ok && body ? [body] : [];
+  const mine = all.map((t) => JSON.parse(t) as Record<string, any>).find((m) => id !== undefined && m.id === id) ?? null;
+  return { status: r.status, session: r.headers.get("Mcp-Session-Id"), message: mine };
+}

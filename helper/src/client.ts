@@ -1,5 +1,5 @@
 // Talks to the home. Every call either has the home's clear answer, or counts as not answered and is sent again later.
-import type { FinishJob, GiveBack, NextAnswer, SaveAnswer, SaveItem } from "../../home/src/shared/types.ts";
+import type { FinishJob, GiveBack, NextAnswer, SaveAnswer, SaveItem, ToolReport } from "../../home/src/shared/types.ts";
 import { AT_ONCE } from "./store.ts";
 import type { Settings } from "./store.ts";
 
@@ -74,6 +74,9 @@ export class HomeClient {
   save = (b: SaveItem) => this.ask<SaveAnswer>("save", b, STATUSES.save);
   finish = (b: FinishJob) => this.ask<SaveAnswer>("finish", b, STATUSES.save);
   giveBack = (b: GiveBack) => this.ask<SaveAnswer>("give-back", b, STATUSES.save);
+  /** What this computer can reach in Ringkeeper Connect. */
+  tell = (b: ToolReport) => this.ask<{ status: "saved" }>("tools", b, ["saved"]);
+  clients = () => this.ask<{ status: "ok"; clients: { id: number; name: string }[] }>("clients", {}, ["ok"]);
   alive = (job: number, handover: number) => this.ask<SaveAnswer>("alive", { job, handover }, STATUSES.save, this.cancel.signal);
 
   private async ask<T extends { status: string }>(path: string, body: unknown, statuses: string[], cancel?: AbortSignal): Promise<T> {

@@ -144,8 +144,22 @@ With these choices:
 - **Claude with tools runs without `--safe-mode`**, because that also switches off the job's own tools. Two other safeguards take its place: `--restricted`, and switches for the user's own instructions and memory. The lock check plants instructions, skills, agents and connections. With either safeguard alone none of the instructions got in, and without both they did. A job without tools runs exactly as before.
 - **Codex hears about tools only with one extra setting.** Otherwise it lists them only in its code runner, which stays off. Without that setting the tools work, but the real AI would never know they exist.
 
+- **Which client in Connect a team works for is chosen on the computer**, with `npm run helper -- link`, once for each client. The home only knows the choice. So nobody who gets into the home can point a team at another client, and neither can an AI.
+- **Every question to Connect names that client, and every answer has to be marked as that client's.** Anything else is thrown away. The helper never switches Connect's active client, so your other apps aren't affected.
+- **Connect's own messages stay on that computer.** They can name your other clients. The AI and the home get only the client's own data, and plain words when something doesn't work. The one exception is Connect's line about connections that don't work, which it writes for that client.
+- **An agent has nothing until you tick it**, on the team's page, at most 20. What each tool does goes along with every question to the AI. A new tick counts for new jobs. Taking one away also counts for jobs that haven't started. A reviewer gets none, and a copied agent starts without any.
+- **Only tools whose name clearly says they read are offered**, by the same word lists Connect uses to guard deletions. Anything unclear counts as a change and waits for part 3. A tool named wrongly by its maker could still change something: Connect doesn't pass on whether a tool only reads. Tools that run what the AI writes, such as SQL, are never offered.
+- **Tools that can open any web address aren't offered**, because an agent has a client's tools or the web, never both.
+- **Nothing of Google's is offered until part 6**: not a connection that says it is Google's, not one with many tools that mention it, not a single tool that does.
+- **A tool you added in Connect for every client is offered too**, and says so. Connect can't tell what is in it, so check that before you tick it.
+- **A job goes only to a computer that has everything on its list**, for that client. If none has, the page says what is missing and where. Only such computers count when the home decides whether the main AI is out of capacity.
+- **If Connect is closed when a job starts, the job goes back without counting as failed**, and starts again when Connect is open. If it closes in the middle, the AI goes on without it and says what is missing.
+- **A tool can be named as a source, if it really gave an answer** for this job. The page then says that it was looked up in Connect. If an AI names one it never used, the helper drops the source and marks the point as assumed.
+- **The helper looks what Connect has** when it starts, every hour, and every minute while something is wrong. The home hears only of changes.
+
 ## Open
 
+- The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. The real AIs haven't used a tool yet, and Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.

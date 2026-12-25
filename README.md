@@ -2,7 +2,7 @@
 
 Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 
-**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can't use your other tools yet.
+**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can look things up in your tools through Ringkeeper Connect, tried only with made-up ones so far. They can't change anything there yet.
 
 ## Two parts
 
@@ -35,6 +35,16 @@ A member can have a main AI and a backup, under Change on the team's page. The b
 Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
 After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It does so twice, for a job without tools and for one with tools. It uses nothing of your plan.
+
+## Your clients' tools
+
+With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools. In `helper/`:
+
+1. `npm run helper -- link` shows your clients in the home and in Connect.
+2. `npm run helper -- link "Harbor Bakery" "Harbor"` says that they are the same client. The team can never reach another one.
+3. In the home, open the team, press **What it can look up** on an agent and tick what it needs.
+
+Only looking things up works so far, and nothing from Google. `npm run helper -- unlink "Harbor Bakery"` takes it back.
 
 ## Tests
 

@@ -17,7 +17,7 @@ import { Store } from "../src/store.ts";
 import type { Settings } from "../src/store.ts";
 
 export const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-export const FAST: Timing = { ask: 40, askWhenLive: 40, alive: 60, retry: [20, 60] };
+export const FAST: Timing = { ask: 40, askWhenLive: 40, alive: 60, retry: [20, 60], connect: [200, 60] };
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Waits for something to be true. The limit is generous: a busy computer is not a failure. */
@@ -124,8 +124,9 @@ export class World {
 }
 
 /** Runs the helper as its own program, as a user does. */
-export function runHelper(args: string[]): { child: ChildProcess; out: () => string; ended: Promise<number | null> } {
-  const child = spawn(process.execPath, [MAIN, ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+/** The helper as its own program. It never sees the Ringkeeper Connect of whoever runs the tests: only a folder a test gives. */
+export function runHelper(args: string[], connect = join(tmpdir(), "no-connect-here")): { child: ChildProcess; out: () => string; ended: Promise<number | null> } {
+  const child = spawn(process.execPath, [MAIN, ...args], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: { ...process.env, RINGKEEPER_DATA_DIR: connect } });
   let out = "";
   child.stdout!.setEncoding("utf8").on("data", (d: string) => (out += d));
   child.stderr!.setEncoding("utf8").on("data", (d: string) => (out += d));

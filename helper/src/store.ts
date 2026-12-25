@@ -3,6 +3,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { Link } from "./connect.ts";
 import type { FinishJob, GiveBack, Job, SaveItem } from "../../home/src/shared/types.ts";
 
 export interface Settings {
@@ -14,6 +15,8 @@ export interface Settings {
   ais: string[];
   /** How many jobs it does at the same time. */
   atOnce: number;
+  /** Which client in Ringkeeper Connect each of the home's clients is here. Chosen by the user on this computer. */
+  links?: Link[];
 }
 
 export const AT_ONCE = 2;

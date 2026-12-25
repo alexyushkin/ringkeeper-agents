@@ -5,13 +5,13 @@ import { Problem, readItem, readMove, readVerdicts, whole } from "./shared/check
 import { hideSecrets, hideSecretsIn } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { JobStatus, RunStatus } from "./shared/status.ts";
-import { isTrouble, troubleText } from "./shared/trouble.ts";
+import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, TeamPage } from "./teams.ts";
-import type { DoneItem, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem, ToCheck } from "./shared/types.ts";
+import type { DoneItem, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem, ToCheck, ToolReport } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -150,7 +150,9 @@ export interface Overview {
   runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean }[];
-  helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string }[];
+  helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
+    /** Its clients in Ringkeeper Connect. */
+    links: { client: string; as: string; tools: number; problem: string }[] }[];
 }
 
 /** The newest version of a result, and what was last said about it. */
@@ -200,6 +202,8 @@ export interface RunPage {
     after: string[];
     /** The notes and files it was given, by name. */
     reads: string[];
+    /** What it may look up, by the names in Connect. */
+    tools: string[];
     /** While it is worked on: where, and on which AI. */
     on: string }[];
   events: { at: number; text: string }[];
@@ -299,6 +303,7 @@ export class Core {
       const h = this.sql("SELECT name FROM helpers WHERE id = ? AND status = 'paired'", id)[0];
       if (!h) return false;
       this.sql("UPDATE helpers SET status = 'removed', key_hash = NULL WHERE id = ?", id);
+      this.sql("DELETE FROM links WHERE helper_id = ?", id);
       this.event(0, `${h.name} was removed.`, { helper: id });
       for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ?", id)) {
         this.jobTo(t, "waiting", { note: `${h.name} was removed. The job goes to the next computer.` });
@@ -384,6 +389,21 @@ export class Core {
     });
   }
 
+  // ---------- Helpers: Ringkeeper Connect ----------
+
+  /** The home's clients, so the user can say on that computer which client in Connect each one is. */
+  clientNames(): { status: "ok"; clients: { id: number; name: string }[] } {
+    return { status: "ok", clients: this.sql("SELECT id, name FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name) })) };
+  }
+
+  /** What a computer can reach now. Work that waited for it may start. */
+  linksFrom(helperId: number, sent: ToolReport): { status: "saved" } {
+    return this.tx(() => {
+      if (this.teams.linksFrom(helperId, sent)) this.signals = { look: true, news: true };
+      return { status: "saved" };
+    });
+  }
+
   // ---------- Helpers: work ----------
 
   /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one.
@@ -402,6 +422,7 @@ export class Core {
       if (able.length && !ais.length) return { status: "resting", until: Math.min(...able.map((a) => restsOf(h)[a])) };
       const mine = this.sql("SELECT t.*, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'working' AND t.helper_id = ? ORDER BY t.id", helperId);
       const aiFor = (t: Row): string | undefined => {
+        if (!this.reaches(helperId, t)) return undefined;
         const need = this.aisFor(t, online);
         if (need) return need.find((a) => ais.includes(a));
         // Whichever has the least to do here.
@@ -450,7 +471,7 @@ export class Core {
   save(helperId: number, sent: SaveItem): SaveAnswer {
     return this.guarded(() => {
       const t = this.task(sent.job);
-      let item = readItem(hideSecretsIn(sent.item), t ? this.teams.reads(t.gets).map(([, , title]) => title) : []);
+      let item = readItem(hideSecretsIn(sent.item), t ? [...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets)] : []);
       const n = whole(sent.n, "The result's number", 1, t ? Number(t.items) : 1);
       const before = t && this.newest(t).get(n);
       if (before && Number(before.handover) === sent.handover) return { status: "already", message: "This was saved before." };
@@ -828,6 +849,10 @@ export class Core {
         const text = troubleText(sent.what, ai, String(h.name));
         this.jobTo(held, "waiting", { note: `${text}. Any other computer can carry on.`, givenBack: true });
         this.event(Number(t.run_id), `${text}. "${t.title}" can go to another computer.`, { task: Number(t.id), helper: helperId, ai });
+      } else if (sent.why === "tools" && (this.teams.linksFrom(helperId, sent.report), !this.reaches(helperId, t))) {
+        // Not the job's failure either. It waits for a computer that reaches what it needs.
+        this.jobTo(held, "waiting", { note: `${h.name} can't look up what this job needs now. Another computer that can may carry on.`, givenBack: true });
+        this.event(Number(t.run_id), `${h.name} can't look up what "${t.title}" needs in Ringkeeper Connect.`, { task: Number(t.id), helper: helperId });
       } else {
         const failures = Number(t.failures) + 1;
         this.event(Number(t.run_id), `${ai} on ${h.name} couldn't do "${t.title}": ${said}`, { task: Number(t.id), helper: helperId, ai });
@@ -953,14 +978,27 @@ export class Core {
   private aisFor(t: Row, online?: number[]): string[] | null {
     const a = this.agentOf(t);
     if (a.main_ai === "any") return null;
-    return [String(a.main_ai), ...(a.backup_ai && this.outOfCapacity(String(a.main_ai), online) ? [String(a.backup_ai)] : [])];
+    return [String(a.main_ai), ...(a.backup_ai && this.outOfCapacity(String(a.main_ai), t, online) ? [String(a.backup_ai)] : [])];
   }
 
-  /** Out of capacity: it rests on at least one computer, and no computer that is on could use it right now. */
-  private outOfCapacity(ai: string, online?: number[]): boolean {
-    const has = this.sql("SELECT * FROM helpers WHERE status = 'paired'").filter((h) => usable(h).includes(ai));
+  /** Out of capacity for this job: it rests on at least one computer, and no computer that is on could use it right now.
+   * Only computers that can look up what the job needs count. */
+  private outOfCapacity(ai: string, t: Row, online?: number[]): boolean {
+    const has = this.sql("SELECT * FROM helpers WHERE status = 'paired'").filter((h) => usable(h).includes(ai) && this.reaches(Number(h.id), t));
     const ready = has.filter((h) => free(h, this.now()).includes(ai));
     return ready.length < has.length && !ready.some((h) => this.isOn(h, online));
+  }
+
+  /** Whether a computer has everything the job may look up, for the job's own client. */
+  private reaches(helper: number, t: Row): boolean {
+    const need = this.teams.jobTools(Number(t.agent_id), t.gets);
+    if (!need.length) return true;
+    const has = this.teams.linkOf(helper, this.clientOf(t.run_id))?.tools.map((x) => x.name) ?? [];
+    return need.every((n) => has.includes(n));
+  }
+
+  private clientOf(run: Value): number {
+    return Number(this.sql("SELECT t.client_id FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.id = ?", run)[0].client_id);
   }
 
   /** Whether a computer is on, as far as the home can tell: at work, or here a short while ago and still connected. */
@@ -974,6 +1012,7 @@ export class Core {
 
   /** Whether this computer could do the job right now. */
   private can(h: Row, t: Row, online?: number[]): boolean {
+    if (!this.reaches(Number(h.id), t)) return false;
     const need = this.aisFor(t, online);
     return free(h, this.now()).some((a) => !need || need.includes(a));
   }
@@ -1009,6 +1048,10 @@ export class Core {
         const resting = usable(h).filter((a) => !free(h, now).includes(a));
         return {
           id: Number(h.id), name: String(h.name), ais: JSON.parse(String(h.ais)) as string[], online: online.includes(Number(h.id)), seenAt: num(h.seen_at),
+          links: this.sql("SELECT l.client_id, c.name AS client FROM links l JOIN clients c ON c.id = l.client_id WHERE l.helper_id = ? ORDER BY c.own DESC, c.name", h.id).map((l) => {
+            const { as, tools, problem } = this.teams.linkOf(Number(h.id), Number(l.client_id))!;
+            return { client: String(l.client), as, tools: tools.length, problem: problem ? `${linkText(problem, String(l.client), String(h.name))}.` : "" };
+          }),
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
@@ -1044,7 +1087,7 @@ export class Core {
       return {
         id: Number(t.id), kind: t.kind as Job["kind"], member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
         note: String(t.note), items: Number(t.items), done: this.shown(t), waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
-        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title),
+        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets),
         on: check ? (on(check) ? `${on(check)}, checked by ${check.member}` : "") : on(t),
       };
     });
@@ -1068,11 +1111,14 @@ export class Core {
     if (first.length) return `Starts when ${and(first)} ${first.length > 1 ? "are" : "is"} finished.`;
     const { atOnce } = limitsOf(t);
     if (this.fullUp(t, atOnce)) return `Starts when another job is finished. This team does ${atOnce === 1 ? "one job" : `${atOnce} jobs`} at a time.`;
-    const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
-    if (!helpers.length) return "No computer is added yet. Add one to start.";
+    const all = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY seen_at DESC");
+    if (!all.length) return "No computer is added yet. Add one to start.";
+    // One that can't look up what the job needs is no help, whatever AI it has.
+    const helpers = all.filter((h) => this.reaches(Number(h.id), t));
+    if (!helpers.length) return this.waitingForTools(t);
     const { main_ai: main, backup_ai: backup } = this.agentOf(t);
     const ai = String(main);
-    if (backup && this.outOfCapacity(ai, online)) return this.waitingForBackup(ai, String(backup), helpers, online);
+    if (backup && this.outOfCapacity(ai, t, online)) return this.waitingForBackup(ai, String(backup), helpers, online);
     const able = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
     const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
     if (!able.length && fix) return fix;
@@ -1085,6 +1131,18 @@ export class Core {
     if (up.length) return `Waiting for ${up[0].name}: ${ai === "any" ? "its AI" : ai} is out of capacity for now${ai === "any" ? "" : ", and there is no backup AI"}. ${this.triedAgain(up, ai)}${fix && ` ${fix}`}`;
     const last = able.find((h) => Number(h.id) === num(t.helper_id)) ?? able[0];
     return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.${fix && ` ${fix}`}`;
+  }
+
+  private waitingForTools(t: Row): string {
+    const client = this.clientOf(t.run_id);
+    const name = String(this.sql("SELECT name FROM clients WHERE id = ?", client)[0].name);
+    const links = this.teams.links(client);
+    const who = `${this.memberName(t)} needs to look things up for ${name}`;
+    const wrong = links.find((l) => l.problem);
+    if (!links.length) return `${who}, and no computer is connected for that. The team's page says how.`;
+    if (wrong) return `${who}. ${wrong.problem}.`;
+    const missing = this.teams.jobTools(Number(t.agent_id), t.gets).filter((n) => !links.some((l) => l.link.tools.some((x) => x.name === n)));
+    return `${who}. ${missing.length ? `Ringkeeper Connect doesn't have this any more: ${and(missing)}.` : "No single computer has all of it."} Put it back there, or take it away from ${this.memberName(t)}.${links.map((l) => (l.link.note ? ` ${l.computer} says: ${l.link.note}` : "")).join("")}`;
   }
 
   /** When an AI that is out of capacity is tried again, at the earliest. */
@@ -1272,11 +1330,12 @@ export class Core {
       ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
+      clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
       goal: String(run.request), title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
-      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions) })) : [],
+      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.tools(Number(m.id)) })) : [],
       jobsLeft: lead ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(
         `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'

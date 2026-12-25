@@ -30,6 +30,13 @@ The rule behind all of them: **everything about work belongs to exactly one team
 
 Each job has a list of what it was given: the versions of its agent's skills, the rules that were in use, and the notes and files the lead chose for it. Changing or removing a skill or rule later doesn't change a job already given out. Notes and files are facts, so a job gets the text as it is when a computer takes the job, and nothing that was removed or taken back since. Teams can be removed, but their finished work stays.
 
+## In M3 so far
+
+| Table | Holds | Belongs to |
+|---|---|---|
+| links | What one computer can reach for one client in Ringkeeper Connect, as it last said: what the client is called there, the names of the tools, and what is wrong | one computer and one client |
+| agent_tools | The tools the user ticked for an agent | one agent |
+
 ## Added later
 
 | Table | Holds | Belongs to | When |
@@ -38,13 +45,14 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | actions | One row per outside change: details, approval, whether it ran | one job | M3 |
 | schedules | When a team runs by itself | one team | M4 |
 
-That is 19, five more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 21, seven more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
 - **checks**, because several checkers can judge the same version, and none may see another's verdict before giving its own.
 - **documents**, because notes outlast a run and belong to the whole team. Files are kept, listed on jobs and shared in the same way, so both are in one table.
 - **questions**, because the work waits for each one until it is answered.
+- **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept

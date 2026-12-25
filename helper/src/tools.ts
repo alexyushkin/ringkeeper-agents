@@ -12,10 +12,12 @@ import type { Job } from "../../home/src/shared/types.ts";
 /** A tool that only looks things up. Whatever changes something isn't one of these. */
 export interface Tool {
   name: string;
+  /** Its name on the job's list, where that is another one. */
+  id?: string;
   /** For the AI: what it finds, and how to ask. */
   about: string;
   /** The shape of a question to it. A field that isn't in here is refused. */
-  input: { properties: Record<string, unknown>; required?: string[] };
+  input: { properties: Record<string, unknown>; required?: string[]; $defs?: Record<string, unknown>; definitions?: Record<string, unknown> };
   run(input: Record<string, unknown>, signal: AbortSignal): Promise<string>;
 }
 
@@ -40,7 +42,7 @@ export const MAX_TOOL_TEXT = 40_000;
 /** Both programs stop waiting after 60 seconds. */
 const ANSWER_MS = 45_000;
 const MAX_BODY = 200_000;
-const NAME = /^[a-z][a-z0-9_-]{0,49}$/;
+export const TOOL_NAME = /^[a-z][a-z0-9_-]{0,49}$/;
 
 /** Only what is on the job's list and also exists on this computer. A reviewer judges what is written, so it gets none. */
 export const toolsFor = (job: Job, here: Tool[]): Tool[] => (job.kind === "review" ? [] : here.filter((t) => job.tools?.includes(t.name)));
@@ -101,7 +103,7 @@ async function read(req: IncomingMessage): Promise<Record<string, any> | null> {
  * Both programs speak the Model Context Protocol: https://modelcontextprotocol.io/specification */
 export async function offerTools(tools: Tool[], signal: AbortSignal, hide: string[] = []): Promise<Offer & { close(): void }> {
   const names = tools.map((t) => t.name);
-  if (names.some((n) => !NAME.test(n)) || new Set(names).size !== names.length) throw new Error("A tool's name can't be used.");
+  if (names.some((n) => !TOOL_NAME.test(n)) || new Set(names).size !== names.length) throw new Error("A tool's name can't be used.");
   const key = randomBytes(32).toString("hex");
   const pass = Buffer.from(`Bearer ${key}`);
   const use = desk(tools, signal, [...hide, key]);
