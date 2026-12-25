@@ -51,7 +51,9 @@ export class Keeper {
     clearTimeout(this.timer);
     if (this.child || this.ending) return;
     const { node, desk, folder, comeBack, env } = this.parts;
-    const child = spawn(node, [desk, folder, ...comeBack], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true, env: env ?? process.env });
+    const child = spawn(node, [desk, folder, ...comeBack], { stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true,
+      // On its own feet: else Windows ends it together with a crashed app, and nobody brings the app back.
+      detached: true, env: env ?? process.env });
     this.child = child;
     const begun = Date.now();
     let over = false;

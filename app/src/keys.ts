@@ -13,9 +13,12 @@ export interface Lock {
 export class Keys {
   private readonly file: string;
   private readonly lock: Lock;
-  constructor(file: string, lock: Lock) {
+  private readonly opens: () => boolean;
+  /** opens: what opens the keys is written down too. */
+  constructor(file: string, lock: Lock, opens: () => boolean = () => true) {
     this.file = file;
     this.lock = lock;
+    this.opens = opens;
   }
 
   /** Empty when there are none, or when they can't be opened here. The file stays: the store may only be locked for now. */
@@ -34,6 +37,11 @@ export class Keys {
     if (!Object.keys(keys).length) return rmSync(this.file, { force: true });
     if (!(await this.lock.isAsyncEncryptionAvailable())) throw new Error("no store");
     const locked = await this.lock.encryptStringAsync(JSON.stringify(keys));
+    // On Windows, Electron writes what opens them some seconds after its first start. A power cut before that would lose them.
+    for (let i = 0; !this.opens(); i++) {
+      if (i >= 300) throw new Error("no store");
+      await new Promise((r) => setTimeout(r, 100));
+    }
     mkdirSync(dirname(this.file), { recursive: true });
     // Swapped in whole, so a power cut leaves the old keys or the new ones.
     const f = openSync(`${this.file}.new`, "w", 0o600);

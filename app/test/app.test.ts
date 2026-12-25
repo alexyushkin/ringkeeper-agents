@@ -133,6 +133,27 @@ test("from the first window to finished work, a crash, a quit and the next day",
   assert.deepEqual(readdirSync(folder).filter((f) => f.endsWith(".new")), []);
 });
 
+test("an app that crashes comes back by itself, without a window, and goes on", { timeout: 120_000, skip: !packaged && "only a packaged app starts itself again" }, async () => {
+  const d = await start();
+  await d.see(/Add this computer/);
+  await d.type("home", home.url);
+  await d.type("code", code());
+  await d.tick("ai-Practice AI one");
+  await d.press("Add this computer");
+  await d.see(/Ready/);
+  const before = helperPid();
+  d.child.kill("SIGKILL");
+  const run = home.core.ask(1, "Find 1 supplier of paper bags for a made-up bakery", "from-the-app-3").id;
+  try {
+    await until("another helper, started by another app", () => helperPid() !== before);
+    await until("the answer", () => home.core.runPage(run)!.status === "done");
+    assert.equal(key().length, 1);
+  } finally {
+    await (await start("--quit")).ended;
+  }
+  assert.ok(!existsSync(join(folder, "helper.lock")));
+});
+
 test("removed in the home, or keys that can't be opened any more: it says so and can be added again", { timeout: 240_000 }, async () => {
   const d = await start();
   await d.see(/Add this computer/);
