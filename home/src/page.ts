@@ -134,7 +134,7 @@ export const APP_JS = String.raw`
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
 const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", changing: "Making a change", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
-let listed = 1, shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
+let workAt = 1, shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
 function el(tag, props, ...kids) {
@@ -172,10 +172,10 @@ function runRow(r) {
   return el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
-    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
+    el("div", { class: "row" }, el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
+      r.status === "working" ? null : el("button", { class: "quiet", "aria-label": "Delete this work: " + r.request.slice(0, 60), onclick: ask(DELETE_WORK, () => api("runs/" + r.id + "/delete", {})) }, "Delete")),
     r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
-    r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null,
-    r.status === "working" ? null : el("div", { class: "buttons" }, el("button", { class: "quiet", "aria-label": "Delete this work: " + r.request.slice(0, 60), onclick: ask(DELETE_WORK, () => api("runs/" + r.id + "/delete", {})) }, "Delete")));
+    r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
 const DELETE_WORK = "Delete this work for good? Its results, answer and history go too, and it can't be undone. Rules and notes your team kept from it stay.";
 const needYou = (n) => n === 1 ? "One result needs your decision." : n + " results need your decision.";
@@ -1255,7 +1255,7 @@ function restoredPage(r) {
 /** The list of work, a page at a time. The heading comes back into view, because the pages aren't equally long. */
 function pages(w) {
   if (w.page === 1 && !w.more) return null;
-  const go = (to) => async () => { listed = to; await show(); if (parts) parts.work.scrollIntoView(); };
+  const go = (to) => async () => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); };
   return el("div", { class: "row" }, el("button", { disabled: w.page === 1, onclick: go(w.page - 1) }, "Newer"), el("span", { class: "soft" }, "Page " + w.page), el("button", { disabled: !w.more, onclick: go(w.page + 1) }, "Older"));
 }
 
@@ -1332,9 +1332,9 @@ function pageFor(hash) {
   if (hash === "#/with-ai") return { form: true, load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: withAiPage };
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
   return { load: async () => {
-    const [o, updates] = await Promise.all([api("overview?work=" + listed), api("updates")]);
-    // The last one on this page was deleted.
-    if (listed > 1 && !o.runs.length) { listed--; return pageFor(hash).load(); }
+    const at = workAt, [o, updates] = await Promise.all([api("overview?work=" + at), api("updates")]);
+    // The last one on this page was deleted. Two loads can find that out at the same time, and go back only one page.
+    if (at > 1 && !o.runs.length) { workAt = at - 1; return pageFor(hash).load(); }
     return { ...o, updates };
   }, draw: homeView };
 }

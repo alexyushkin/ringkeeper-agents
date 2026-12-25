@@ -114,7 +114,7 @@ describe("deleting a piece of work", () => {
     const w = await done([want()]);
     const id = Number(home.sql("SELECT id FROM actions")[0].id);
     core.decideChange(id, { do: "approve" });
-    assert.equal(core.startChange(a, id, "Before").status, "go");
+    assert.equal(core.startChange(a, id, "none").status, "go");
     core.stop(w.run);
     refused(/being made right now/, () => core.deleteRun(w.run));
     core.endChange(a, { change: id, how: "unsure", said: "" });
