@@ -5,10 +5,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { BrowserWindow, Menu, Notification, Tray, app, ipcMain, nativeImage, protocol, safeStorage, session, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
+import electronUpdater from "electron-updater";
 import type { Ask } from "../../helper/src/desk.ts";
 import { Keeper } from "./keeper.ts";
 import { Keys } from "./keys.ts";
 import type { Shown } from "./preload.ts";
+import { Updates } from "./updates.ts";
 import { statusOf } from "./words.ts";
 
 const NAME = "Ringkeeper Agents";
@@ -18,6 +20,8 @@ const PAGE = "app://agents/page.html";
 const QUIET = "--background";
 /** The installer asks a running app to close, so no work is cut off. */
 const QUIT = "--quit";
+/** The installer starts it with this after an update. */
+const UPDATED = "--updated";
 /** Where the window's links may go. The window only names one. */
 const PLACES: Record<string, string> = {
   claude: "https://code.claude.com/docs/en/setup",
@@ -26,6 +30,7 @@ const PLACES: Record<string, string> = {
   models: "https://openrouter.ai/models",
   ollama: "https://ollama.com/download",
   guide: "https://github.com/alexyushkin/ringkeeper-agents#readme",
+  newest: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest",
 };
 /** What the window may ask the helper. The rest is between the app and the helper. */
 const MAY = ["add", "start", "stop", "check", "leave", "clients", "plans", "use", "drop", "sign-in", "link", "unlink"];
@@ -41,7 +46,13 @@ const data = app.getPath("userData");
 const parts = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "..");
 const node = app.isPackaged ? join(process.resourcesPath, "node", process.platform === "win32" ? "node.exe" : "node") : (process.env.RINGKEEPER_AGENTS_NODE ?? "node");
 
-interface Saved { startWithComputer: boolean; on: boolean; told?: true }
+interface Saved {
+  startWithComputer: boolean;
+  on: boolean;
+  told?: true;
+  /** The version that was put in last, and if the user asked for it and so wants to see the window again. */
+  updated?: { version: string; show: boolean };
+}
 const savedFile = join(data, "app.json");
 let saved: Saved = { startWithComputer: true, on: true };
 try {
@@ -76,7 +87,14 @@ const keeper = new Keeper({
   onWanted: (on) => save({ on }),
 }, saved.on);
 
-const shown = (): Shown => ({ now: keeper.now, status: statusOf(keeper.now, keeper.failed), lines, startWithComputer: saved.startWithComputer, version: app.getVersion(), system: process.platform });
+/** Only for an installed app. */
+const updates = app.isPackaged && !own ? new Updates({
+  updater: electronUpdater.autoUpdater, changed: () => refresh(),
+  idle: () => !window && (!keeper.now || (!keeper.now.jobs.length && !keeper.now.change && !keeper.now.unsent)),
+  tried: () => saved.updated?.version, trying: (version, show) => save({ updated: { version, show } }),
+}) : null;
+
+const shown = (): Shown => ({ update: updates?.shown ?? { is: "", version: "" }, now: keeper.now, status: statusOf(keeper.now, keeper.failed), lines, startWithComputer: saved.startWithComputer, version: app.getVersion(), system: process.platform });
 
 const icon = (is: string) => {
   const image = nativeImage.createFromPath(join(app.getAppPath(), "icons", `tray-${is}.png`));
@@ -172,6 +190,7 @@ function answerWindow(): void {
     startWithComputer();
     refresh();
   });
+  handle("update", (what) => (what === "install" ? updates?.install(true) : updates?.check()));
   handle("go", (where) => {
     const url = where === "home" ? keeper.now?.home?.address : Object.hasOwn(PLACES, String(where)) ? PLACES[String(where)] : undefined;
     if (url) return shell.openExternal(url);
@@ -219,7 +238,9 @@ else {
     });
     refresh();
     await keeper.start();
-    // Opened by hand, or not set up yet.
-    if (!process.argv.includes(QUIET) || !existsSync(join(folder, "settings.json"))) show();
+    updates?.start();
+    // Opened by hand, or not set up yet. After an update only if the user asked for that.
+    const quiet = process.argv.includes(QUIET) || (process.argv.includes(UPDATED) && !saved.updated?.show);
+    if (!quiet || !existsSync(join(folder, "settings.json"))) show();
   });
 }

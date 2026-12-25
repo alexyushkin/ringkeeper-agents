@@ -1,6 +1,7 @@
 // The only things the window can do. It has no access to files, programs or the network.
 import { contextBridge, ipcRenderer } from "electron";
 import type { Ask, Now } from "../../helper/src/desk.ts";
+import type { UpdateShown } from "./updates.ts";
 import type { Status } from "./words.ts";
 
 export interface Shown {
@@ -9,6 +10,7 @@ export interface Shown {
   lines: { line: string; at: number }[];
   startWithComputer: boolean;
   version: string;
+  update: UpdateShown;
   system: string;
 }
 const ask = async (name: string, ...a: unknown[]): Promise<any> => {
@@ -21,6 +23,7 @@ const agents = {
   onShown: (hear: (s: Shown) => void) => void ipcRenderer.on("shown", (_, s: Shown) => hear(s)),
   ask: <T = null>(what: Ask): Promise<T> => ask("ask", what),
   startWithComputer: (on: boolean): Promise<null> => ask("start-with-computer", on),
+  update: (what: "check" | "install"): Promise<null> => ask("update", what),
   go: (where: string): Promise<null> => ask("go", where),
 };
 export type Agents = typeof agents;
