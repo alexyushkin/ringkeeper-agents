@@ -55,6 +55,15 @@ function save(change: Partial<Saved>): void {
   renameSync(`${savedFile}.new`, savedFile);
 }
 
+/** Electron keeps what opens the keys in this file of its own, locked by Windows. A Mac has it in its Keychain. */
+function opensKeys(): boolean {
+  try {
+    return process.platform !== "win32" || readFileSync(join(data, "Local State"), "utf8").includes('"encrypted_key"');
+  } catch {
+    return false;
+  }
+}
+
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
@@ -63,7 +72,7 @@ const lines: { line: string; at: number }[] = [];
 const keeper = new Keeper({
   node, desk: join(parts, "helper", "src", "desk.ts"), folder,
   comeBack: app.isPackaged ? [process.execPath, QUIET] : [],
-  keys: new Keys(join(data, "keys"), safeStorage),
+  keys: new Keys(join(data, "keys"), safeStorage, opensKeys),
   onNow: () => {
     startWithComputer();
     refresh();

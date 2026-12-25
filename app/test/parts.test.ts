@@ -15,7 +15,7 @@ import type { KeeperParts } from "../src/keeper.ts";
 import { Keys } from "../src/keys.ts";
 import type { Lock } from "../src/keys.ts";
 import { statusOf } from "../src/words.ts";
-import { until } from "./drive.ts";
+import { sleep, until } from "./drive.ts";
 
 /** Stands in for the system's key store. It isn't a real lock: it only shows what goes in and out. */
 const lock: Lock & { there: boolean } = { there: true, isAsyncEncryptionAvailable: async () => lock.there, encryptStringAsync: async (t: string) => Buffer.from(`locked:${Buffer.from(t).toString("base64")}`),
@@ -43,6 +43,17 @@ describe("keys", () => {
     assert.deepEqual(await keys.open(), { home: "made-up-key" }, "still the one before");
     await keys.keep({});
     assert.ok(!existsSync(join(folder, "app", "keys")));
+  });
+
+  test("are kept only once what opens them is written down too", async () => {
+    let there = false;
+    const keys = new Keys(join(folder, "keys"), lock, () => there);
+    const kept = keys.keep({ home: "made-up-key" });
+    await sleep(300);
+    assert.ok(!existsSync(join(folder, "keys")));
+    there = true;
+    await kept;
+    assert.deepEqual(await keys.open(), { home: "made-up-key" });
   });
 
   test("that can't be opened stay where they are", async () => {
