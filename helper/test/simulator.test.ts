@@ -16,7 +16,7 @@ after(() => home.close());
 
 test("the logo and every icon load without a sign-in, as the right kind of file", async () => {
   const types = {
-    "favicon.svg": "image/svg+xml", "logo-for-light.svg": "image/svg+xml", "logo-for-dark.svg": "image/svg+xml", "favicon.ico": "image/vnd.microsoft.icon",
+    "icon.svg": "image/svg+xml", "mark-for-light.svg": "image/svg+xml", "mark-for-dark.svg": "image/svg+xml", "logo-for-light.svg": "image/svg+xml", "logo-for-dark.svg": "image/svg+xml", "icon-64.png": "image/png",
     "apple-touch-icon.png": "image/png", "icon-192.png": "image/png", "icon-512.png": "image/png", "icon-maskable-512.png": "image/png", "manifest.webmanifest": "application/manifest+json",
   };
   for (const [f, type] of Object.entries(types)) {
