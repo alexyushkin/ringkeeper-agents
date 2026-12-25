@@ -2,7 +2,7 @@
 // knows about its computers, so the same rules count for handing out work and for what the page says about it.
 import type { Row } from "./core.ts";
 import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
-import { LEVELS, atLevel, isEffort, isLevel } from "./shared/models.ts";
+import { GEMINI, GEMINI_FREE, LEVELS, MINIMAX, NEVER_GOOGLE, OWN_ONLY, atLevel, isEffort, isLevel } from "./shared/models.ts";
 import type { Backup, Effort, Level, Model } from "./shared/models.ts";
 import type { Trouble } from "./shared/trouble.ts";
 
@@ -26,7 +26,13 @@ export interface Wrong {
 }
 
 /** For an AI that may be any: a plan first, then what costs money for each question, then the local model. */
-export const order = (ai: string) => [OPENROUTER, OLLAMA].indexOf(ai);
+export const order = (ai: string) => [OPENROUTER, GEMINI, MINIMAX, GEMINI_FREE, OLLAMA].indexOf(ai);
+
+/** Why an AI can never do this work, whatever is ticked. Empty: it can. */
+export function never(ai: string, work: { own: boolean; google: boolean }): string {
+  if (!work.own && OWN_ONLY.includes(ai)) return `${ai} never works for a client, because it may learn from what it gets`;
+  return work.google && NEVER_GOOGLE.includes(ai) ? `${ai} never gets what was read from Google` : "";
+}
 
 export const aisOf = (h: Row) => JSON.parse(String(h.ais)) as string[];
 /** The models each AI of a computer has, as far as that computer said. */
