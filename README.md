@@ -12,9 +12,9 @@ Build a team of AI agents and use it from any device. It runs in your own free C
   <img alt="The home: a change that waits for approval, a box to ask a team, the teams of each client, and the computers" src="docs/pictures/home-light.png">
 </picture>
 
-**Status: early building. No version is published yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. It hasn't run for real on Cloudflare yet.
+**Status: early. The [first version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest) is out, and isn't signed yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. It hasn't run for real on Cloudflare yet.
 
-**[How to set it up](docs/SETUP.md)**, with no terminal. [What is new](CHANGELOG.md).
+**[How to set it up](docs/SETUP.md)**, with no terminal. Or **[let your AI app lead you](docs/SETUP-WITH-AI.md)**: Claude, ChatGPT, Grok or another. [What is new](CHANGELOG.md).
 
 ## Two parts
 

@@ -1,6 +1,8 @@
 // The home's page. Everything shown comes in as text and is set as text, never as HTML, so nothing an AI or a web page
 // wrote can run here or draw a button.
 
+import { AI_GUIDE, textForAi } from "./shared/with-ai.ts";
+
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // The files in public/ are exact copies from brand/, and are never redrawn or recolored. Cloudflare serves them before the
@@ -27,7 +29,8 @@ export const signInPage = (error = "") =>
 
 export const noPasswordPage = () =>
   shell("Ringkeeper Agents", `<main class="narrow">${LOGO}<h1>Set a password first</h1><p>This home has no password yet, or it's shorter than 10 characters, so it stays closed.</p>
-<p>In Cloudflare, open Workers &amp; Pages, choose this home, then Settings, then Variables and Secrets. Add a secret named HOME_PASSWORD, then reload this page.</p></main>`);
+<p>In Cloudflare, open Workers &amp; Pages, choose this home, then Settings, then Variables and Secrets. Add a secret named HOME_PASSWORD, then reload this page.</p>
+<p>Your AI app, such as Claude or ChatGPT, can lead you through it: give it <a href="${AI_GUIDE}" target="_blank" rel="noreferrer">this guide</a>, but never the password.</p></main>`);
 
 export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>Not found</h1><p><a href="/">Go to your home</a></p></main>`);
 
@@ -248,7 +251,26 @@ function computers(o) {
       h.problem ? el("button", { onclick: act(() => api("helpers/" + h.id + "/try-again", {})) }, "Try again") : null,
       el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished work goes to another computer. If no other computer has a client's Google, what was read there is deleted.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
       : el("p", {}, "No computer is added yet. Your team's work runs on a computer you add."),
-    code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
+    code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"),
+    o.helpers.length ? null : el("p", {}, "Not sure how? ", el("a", { href: "#/with-ai" }, "Let your AI app lead you"), "."));
+}
+
+/** A text for the user's own AI app. It says how far they are, and nothing secret: no address, code, name or work. */
+const AI_TEXT = ${JSON.stringify(textForAi("@"))};
+function withAiPage(o) {
+  main.className = "form";
+  const text = AI_TEXT.replace("@", "Help me go on with setting up Ringkeeper Agents. My home is ready, version " + o.updates.version + ". " + (o.helpers.length ? plural(o.helpers.length, "computer") + " added, " + o.helpers.filter((h) => h.online).length + " online now." : "No computer is added yet, so that is next."));
+  const shown = el("pre", { id: "for-ai" }, text), told = el("p", { role: "status" });
+  const copy = el("button", { class: "main", onclick: async () => {
+    try { await navigator.clipboard.writeText(text); told.textContent = "Copied. Paste it into your AI app."; }
+    catch { getSelection().selectAllChildren(shown); told.textContent = "This browser doesn't copy by itself. The text is marked: copy it yourself."; }
+  } }, "Copy the text");
+  main.replaceChildren(el("section", {}, el("h1", {}, "Set up with your AI app"),
+    el("p", {}, "Claude, ChatGPT, Grok or another AI app can lead you through the setup: adding a computer, alerts, updates and the rest. Copy this text and paste it there."),
+    shown, el("div", { class: "buttons" }, copy, button("#/", "Back")), told,
+    el("p", {}, el("strong", {}, "Never give it a password, a key, a code or a private link."), " It tells you where to copy each one and where to paste it."),
+    el("p", { class: "soft" }, "If it can use your browser, it can also press buttons in your home. Whether a change is approved stays your decision."),
+    el("p", {}, el("a", { href: "${AI_GUIDE}", target: "_blank", rel: "noreferrer" }, "Read the guide it gets"))));
 }
 
 /** The home's own work: only with a key the user added, and only while no computer could do it. */
@@ -282,7 +304,7 @@ function updateBox(u) {
     el("div", { class: "buttons" }, u.linked ? el("button", { class: "main", onclick: act(() => api("updates/update", {})) }, "Update") : button("#/updates", "How to update")));
 }
 const homeBox = (u) => el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
-  el("p", { class: "soft" }, "Version " + u.version + (u.newest ? "" : ". A newer one shows up here by itself.")), el("p", {}, el("a", { href: "#/updates" }, "Updates")));
+  el("p", { class: "soft" }, "Version " + u.version + (u.newest ? "" : ". A newer one shows up here by itself.")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
   { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Give it any name, choose the branch main, press Create and copy the link." },
@@ -1103,6 +1125,7 @@ function pageFor(hash) {
   } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
+  if (hash === "#/with-ai") return { form: true, load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: withAiPage };
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
   return { load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: homeView };
 }

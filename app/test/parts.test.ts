@@ -15,7 +15,7 @@ import type { KeeperParts } from "../src/keeper.ts";
 import { Keys } from "../src/keys.ts";
 import type { Lock } from "../src/keys.ts";
 import { CHECK_AGAIN, CHECK_EVERY, QUIET_FOR, Updates } from "../src/updates.ts";
-import { statusOf } from "../src/words.ts";
+import { aiStage, statusOf } from "../src/words.ts";
 import { sleep, until } from "./drive.ts";
 
 /** Stands in for the system's key store. It isn't a real lock: it only shows what goes in and out. */
@@ -31,6 +31,14 @@ beforeEach(() => {
   lock.there = true;
 });
 afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}));
+
+test("the text for the user's AI app says how far they are, and nothing about their home", () => {
+  const home = { address: "https://made-up.example.workers.dev", name: "Laptop A" };
+  assert.match(aiStage(null, "win32"), /on this Windows computer\. It isn't added to my home yet/);
+  const text = aiStage({ home } as Now, "darwin");
+  assert.match(text, /on this Mac\. It is added to my home\./);
+  assert.doesNotMatch(text, /made-up|Laptop A/);
+});
 
 describe("keys", () => {
   test("are kept locked, replaced whole, and gone when there are none", async () => {

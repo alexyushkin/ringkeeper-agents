@@ -25,6 +25,8 @@ const agents = {
   startWithComputer: (on: boolean): Promise<null> => ask("start-with-computer", on),
   update: (what: "check" | "install"): Promise<null> => ask("update", what),
   go: (where: string): Promise<null> => ask("go", where),
+  /** Copies the text for the user's AI app. The window can't copy anything else. */
+  copyForAi: (): Promise<null> => ask("copy-for-ai"),
 };
 export type Agents = typeof agents;
 contextBridge.exposeInMainWorld("agents", agents);

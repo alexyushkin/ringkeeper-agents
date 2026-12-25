@@ -8,6 +8,13 @@ export interface Status {
   more: string;
 }
 
+/** How far the user is, for their own AI app. Nothing secret: no address, name or key. */
+export function aiStage(now: Now | null, system: string): string {
+  const computer = system === "darwin" ? "Mac" : "Windows computer";
+  const next = now?.home ? "It is added to my home." : "It isn't added to my home yet, so that is next. Ask me first if I already have a home.";
+  return `Help me go on with setting up Ringkeeper Agents. The app is installed on this ${computer}. ${next}`;
+}
+
 /** `failed`: how often in a row the helper stopped before it said anything. */
 export function statusOf(now: Now | null, failed = 0): Status {
   if (!now && failed >= 3) return { is: "look", title: "The helper can't start", more: "It keeps trying. If this doesn't go away, install Ringkeeper Agents again. Nothing is lost by that." };

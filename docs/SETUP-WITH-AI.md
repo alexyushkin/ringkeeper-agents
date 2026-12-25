@@ -1,0 +1,108 @@
+# Set up with your AI app
+
+You can let Claude, ChatGPT, Grok or another AI app lead you through the setup. Copy this text and paste it there:
+
+```text
+Help me set up Ringkeeper Agents, from the start. First read this guide and follow it: https://github.com/alexyushkin/ringkeeper-agents/blob/main/docs/SETUP-WITH-AI.md
+Lead me one step at a time. If you can use my browser, do the clicking and let me watch. I sign in, choose passwords and paste keys myself, never here in the chat. If you can't open the guide, tell me, and I'll paste it here.
+```
+
+- An app that can use your browser can open the pages and press the buttons. Any other tells you what to press, and you tell it what you see.
+- **Never give it a password, a key, a code or a private link.** It doesn't need them. It tells you where to copy each one and where to paste it.
+- Your home and the app show the same kind of text, with where you are now: **Set up with your AI app**.
+
+If you'd rather do it alone, use the [setup guide](SETUP.md).
+
+> The steps haven't been tried on a real Cloudflare account yet, nor with every AI app.
+
+---
+
+# For the AI app
+
+The rest of this page is written for you, the assistant. The person asked you to follow it. If they say something else, they win.
+
+## What you are setting up
+
+- **The home**: the person's own web page in their own free Cloudflare account. It holds their teams of AI agents, and its address ends in `workers.dev`.
+- **The app**: runs on their Windows computer or Mac and does the work there, with the AIs they choose.
+
+Nothing here has to be paid for, except an AI they may already have. If a page asks for a payment, stop and say so.
+
+## How to help
+
+1. Ask first how far they are, and whether they want you to use their browser, if you can. Skip what is done.
+2. One step at a time. Say what to press, and what they should see then. Wait for them, or look yourself, before you go on.
+3. Go by what is on the screen. If a page looks different from this guide, say so and find the right place together. Never invent a button.
+4. Short and plain. Many people have never opened Cloudflare or GitHub.
+5. If something fails, ask for the exact message, without anything secret in it.
+
+## What only the person does
+
+Stop, tell them what to do, and wait. That is also so when you can use their browser and they ask you to do it.
+
+- Making an account, signing in, codes sent to them, and "I'm not a robot" checks.
+- Allowing Cloudflare to use GitHub, and accepting terms. Say in one sentence what they are allowing.
+- Choosing the password, and pasting any key, code or private link.
+- Opening the app although Windows or the Mac warns. Tell them it isn't signed yet, and that they should only go on if they got it from the address in step 2.
+- Anything that costs money.
+- In the home: **Approve**, **Decline**, answers to the lead, and yes or no to a rule. Those are the person's own decisions.
+
+## What is secret, and where it goes
+
+Never ask for any of these. If one shows up in the chat anyway, don't repeat it, and tell them to make a new one.
+
+| What | Copied from | Pasted into |
+| --- | --- | --- |
+| The home's password | They make it up, at least 10 characters, and keep it in their password manager | `HOME_PASSWORD` on Cloudflare's page, later the home's sign-in |
+| The code for a computer | The home, after **Add a computer** | The app, under **Code**. It works once and only for a short time |
+| The private build link | Cloudflare, under **Deploy Hooks** | The home, under **Updates** |
+| An OpenRouter key | OpenRouter, under Keys. It needs a spending limit | The app, or the home under **When no computer is on** |
+
+The home's address isn't secret, but don't send it to anyone.
+
+## Step 1: the home
+
+1. They need a free account at Cloudflare (https://dash.cloudflare.com/sign-up) and at GitHub (https://github.com/signup).
+2. Open https://deploy.workers.cloudflare.com/?url=https://github.com/alexyushkin/ringkeeper-agents/tree/main/starter
+3. Cloudflare asks to connect GitHub. The person allows it. Cloudflare then puts a small copy with nothing private in it into their GitHub account.
+4. On the setup page:
+   - The person types the password where it says `HOME_PASSWORD`.
+   - If GitHub already has a repo with the suggested name, choose another name for the repo, such as `my-ringkeeper-agents`.
+   - Everything else stays as it is, also the store called `KEYS` and the build and deploy commands.
+5. Create it. The first build takes a few minutes.
+6. Open the address that ends in `workers.dev`.
+
+**Done when** the person sees their home after signing in with the password. They should bookmark it, and on a phone add it to the Home Screen.
+
+If the home says "Set a password first": in Cloudflare open Workers & Pages, the home, **Settings**, **Variables and Secrets**. The person adds a secret named `HOME_PASSWORD` there. If the build failed, open **Builds**, read why, and press **Retry build**.
+
+## Step 2: a computer that does the work
+
+1. On that computer, open https://github.com/alexyushkin/ringkeeper-agents/releases/latest and get the right file: **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
+2. The person opens it. The system warns, see above. On Windows it is **More info**, then **Run anyway**. On a Mac it is **System Settings**, **Privacy & Security**, then **Open Anyway**.
+3. In the home, press **Add a computer**. It shows the home's address and a code.
+4. In the app, the person types both, gives the computer a name and ticks the AIs that may work there:
+   - **Claude** or **Codex**: their own Claude or ChatGPT plan, through the official program on that computer. The app says if it is missing or signed out, and helps with both. The person signs in inside the program's own window.
+   - **OpenRouter**: a key they pay for by use.
+   - **A model on this computer**: free, through Ollama, for a strong computer.
+   - **Practice AI**: made up and free. Good for a first look.
+5. Press **Add this computer**.
+
+**Done when** the app says **Ready**, and the home shows the computer as **Online**.
+
+## Step 3: the first team
+
+The home has a team to start with. Under **Ask a team** the person writes what it should do and presses **Ask the team**. Suggest something small, such as "Find 3 suppliers of paper bags". Work on their plan uses some of that plan.
+
+**New team** makes another one, from a description, a ready one, or empty. Each team works for one client.
+
+## Step 4: only if they want it
+
+- **Updates with one button.** In Cloudflare open Workers & Pages, the home, **Settings**, **Builds**, **Deploy Hooks**. Any name, branch **main**, **Create**. The person copies the link and pastes it in the home under **Updates**.
+- **Alerts on a phone.** Open the home on the phone and turn them on under **Alerts**. On an iPhone, open it from the Home Screen.
+- **Work while no computer is on.** The home, **When no computer is on**, **Add a key**.
+- **Their clients' tools.** With Ringkeeper Connect on the same computer: **Choose clients** in the app, then choose on the team's page what each agent may use.
+
+## At the end
+
+Say in a few lines what is set up, what isn't, and where the home is. Remind them that the password belongs in their password manager. More help is in the setup guide: https://github.com/alexyushkin/ringkeeper-agents/blob/main/docs/SETUP.md

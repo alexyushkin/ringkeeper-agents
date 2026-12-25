@@ -3,15 +3,16 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BrowserWindow, Menu, Notification, Tray, app, ipcMain, nativeImage, protocol, safeStorage, session, shell } from "electron";
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, ipcMain, nativeImage, protocol, safeStorage, session, shell } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import electronUpdater from "electron-updater";
 import type { Ask } from "../../helper/src/desk.ts";
+import { AI_GUIDE, textForAi } from "../../home/src/shared/with-ai.ts";
 import { Keeper } from "./keeper.ts";
 import { Keys } from "./keys.ts";
 import type { Shown } from "./preload.ts";
 import { Updates } from "./updates.ts";
-import { statusOf } from "./words.ts";
+import { aiStage, statusOf } from "./words.ts";
 
 const NAME = "Ringkeeper Agents";
 const ID = "com.ringkeeper.agents";
@@ -30,6 +31,7 @@ const PLACES: Record<string, string> = {
   models: "https://openrouter.ai/models",
   ollama: "https://ollama.com/download",
   guide: "https://github.com/alexyushkin/ringkeeper-agents#readme",
+  "ai-guide": AI_GUIDE,
   newest: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest",
 };
 /** What the window may ask the helper. The rest is between the app and the helper. */
@@ -200,6 +202,7 @@ function answerWindow(): void {
     refresh();
   });
   handle("update", (what) => (what === "install" ? updates?.install(true) : updates?.check()));
+  handle("copy-for-ai", () => clipboard.writeText(textForAi(aiStage(keeper.now, process.platform))));
   handle("go", (where) => {
     const url = where === "home" ? keeper.now?.home?.address : Object.hasOwn(PLACES, String(where)) ? PLACES[String(where)] : undefined;
     if (url) return shell.openExternal(url);

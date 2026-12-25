@@ -1,6 +1,7 @@
 // The real app with its real window, helper and key store, on a made-up home with made-up AIs. RINGKEEPER_AGENTS_APP names an
 // app that is already packaged; without it, this one runs from dist/ (npm run build).
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -59,6 +60,13 @@ test("from the first window to finished work, a crash, a quit and the next day",
   await d.see(/Add this computer/);
   await d.see(/Claude[\s\S]*Codex[\s\S]*OpenRouter[\s\S]*A model on this computer/);
   await picture(d, "add");
+  // Only on GitHub's computers: here it would replace what the user has copied.
+  if (process.env.GITHUB_ACTIONS) {
+    await d.press("Copy the text");
+    await d.see(/Copied\. Paste it into your AI app/);
+    const copied = process.platform === "win32" ? execFileSync("powershell", ["-NoProfile", "-Command", "Get-Clipboard -Raw"], { encoding: "utf8" }) : execFileSync("pbpaste", { encoding: "utf8" });
+    assert.match(copied, /^Help me go on with setting up Ringkeeper Agents[\s\S]*SETUP-WITH-AI\.md[\s\S]*never here in the chat/);
+  }
 
   // What went wrong is said, and nothing typed is lost.
   await d.type("home", home.url);

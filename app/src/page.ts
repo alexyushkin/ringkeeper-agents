@@ -89,6 +89,17 @@ function aiFields(a: (typeof AIS)[number]): { box: HTMLElement; read: () => { mo
   };
 }
 
+/** The user's own AI app can lead them. What it gets is a text without anything secret. */
+function withAi(): HTMLElement {
+  const told = el("p", { className: "soft", role: "status" });
+  return el("section", { id: "with-ai" }, el("h2", {}, "Set up with your AI app"),
+    el("p", { className: "soft" }, "Claude, ChatGPT, Grok or another AI app can lead you. Copy a text and paste it there. Never give it a password, a key or a code. ", go("Read the guide it gets", "ai-guide")),
+    el("div", { className: "buttons" }, press("Copy the text", async () => {
+      await agents.copyForAi();
+      told.textContent = "Copied. Paste it into your AI app.";
+    })), told);
+}
+
 function addForm(): HTMLElement {
   const home = el("input", { type: "text", id: "home", autocomplete: "off", spellcheck: false, placeholder: "https://…" });
   const code = el("input", { type: "text", id: "code", autocomplete: "off", spellcheck: false });
@@ -117,7 +128,7 @@ function addForm(): HTMLElement {
     await reload();
   }, "main");
   return el("section", {}, el("h1", {}, "Add this computer"),
-    el("p", { className: "soft" }, "Open your home in the browser, press Add a computer, and copy its address and the code from there."),
+    el("p", { className: "soft" }, "Open your home in the browser, press Add a computer, and copy its address and the code from there. ", press("Let your AI app lead you", async () => document.getElementById("with-ai")!.scrollIntoView(), "link")),
     el("label", { htmlFor: "home" }, "Your home's address"), home,
     el("label", { htmlFor: "code" }, "Code"), code,
     el("label", { htmlFor: "name" }, "What to call this computer"), name,
@@ -257,7 +268,7 @@ function draw(): void {
   if (!now.home) {
     if (open !== "add" || !main.querySelector("#home")) {
       open = "add";
-      main.replaceChildren(...(s.status.is === "look" ? [statusBox()] : []), addForm());
+      main.replaceChildren(...(s.status.is === "look" ? [statusBox()] : []), addForm(), withAi());
     }
     return;
   }
