@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.5
+
+- **What is new is easier to read.** The names of new things are in bold, without stray asterisks.
+- **From the bottom of your home to what is new.** Next to the button to update there is one that takes you up to the notes.
+- **The app says where to update.** While a new version is being fetched, the bottom of the window says that the button shows up right there.
+
 ## 0.1.4
 
 - **Short lists use less of your plan.** A list of short lines, such as five subject lines, is asked for in one question instead of one for each line.

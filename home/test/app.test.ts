@@ -262,6 +262,24 @@ describe("alerts", () => {
 });
 
 describe("the page", () => {
+  test("what is new shows its bold words and lists, and everything else as plain text", () => {
+    // Just enough of a page for these two functions.
+    class Part {
+      tagName: string;
+      kids: (Part | string)[] = [];
+      constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+      setAttribute() {}
+      append(...k: (Part | string)[]) { this.kids.push(...k); }
+      toString(): string { return `<${this.tagName}>${this.kids.join("")}</${this.tagName}>`; }
+    }
+    const take = (name: string) => page.APP_JS.slice(page.APP_JS.indexOf(`function ${name}(`)).split("\n}\n")[0] + "\n}";
+    const show = new Function("document", `${take("el")}\n${take("newsText")}\nreturn (t) => String(newsText(t));`)({ createElement: (t: string) => new Part(t) }) as (t: string) => string;
+    assert.equal(show("- **Singing.** Teams can sing.\r\n- Press **Go** or **Stop**.\n\nUpdate both."),
+      "<DIV><UL><LI><B>Singing.</B> Teams can sing.</LI><LI>Press <B>Go</B> or <B>Stop</B>.</LI></UL><P>Update both.</P></DIV>");
+    assert.equal(show("2 ** 3 is 8. <b>x</b>"), "<DIV><P>2 ** 3 is 8. <b>x</b></P></DIV>", "one mark alone stays, and nothing is read as HTML");
+    assert.equal(show(""), "<DIV></DIV>");
+  });
+
   test("its script is valid and shows text only as text", () => {
     assert.doesNotThrow(() => new Function(page.APP_JS));
     assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(page.APP_JS));

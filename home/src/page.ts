@@ -98,7 +98,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.news ul{list-style:disc;padding-left:1.2rem}.news li{border:0;padding:.2rem 0}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
 .client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
@@ -379,12 +379,35 @@ const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "A
   { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
 ], (v) => api("own", v).then(() => "#/"));
 
+/** What is new comes as short paragraphs and a list, with the names of things in bold. Only that is read: the rest stays text. */
+function newsText(text) {
+  const words = (s) => s.split("**").map((part, i, all) => i % 2 && i < all.length - 1 ? el("b", {}, part) : (i % 2 ? "**" : "") + part);
+  const parts = [];
+  for (const line of text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const item = line.startsWith("- ");
+    if (!item) parts.push(el("p", {}, words(line)));
+    else {
+      if (!parts.length || parts.at(-1).tagName !== "UL") parts.push(el("ul", {}));
+      parts.at(-1).append(el("li", {}, words(line.slice(2))));
+    }
+  }
+  return el("div", { class: "news" }, parts);
+}
+/** From the bottom of the page to the card at the top, opened. */
+function showNews() {
+  const card = document.getElementById("new-version");
+  if (!card) return;
+  const about = card.querySelector("details");
+  if (about) about.open = true;
+  card.scrollIntoView({ block: "center" });
+  card.focus({ preventScroll: true });
+}
 /** Only while there is a newer version. */
 function updateBox(u) {
   if (!u.newest) return null;
-  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), el("p", { class: "answer" }, u.newest.about)) : null;
+  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), newsText(u.newest.about)) : null;
   if (u.doing === "updating") return el("section", {}, el("h2", {}, "Updating your home"), el("p", {}, "Version " + u.newest.version + " is on its way. It takes a few minutes. Your teams go on, and nothing is lost. Reload this page then."));
-  return el("section", {}, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
+  return el("section", { id: "new-version", tabindex: "-1" }, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
     u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, and press Build next to the newest one to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
     el("div", { class: "buttons" }, updateButton(u)));
 }
@@ -405,7 +428,7 @@ async function lookNow(e) {
 }
 const homeBox = (u) => el("section", { id: "this-home" }, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
   el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + (u.doing === "updating" ? " is on its way." : " is ready.") : heard || "A newer one shows up here by itself.")),
-  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
+  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version"), u.newest && u.newest.about ? el("button", { onclick: showNews }, "See what is new") : null), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
   { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, press Save and copy the link." },
