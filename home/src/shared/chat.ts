@@ -4,6 +4,8 @@
 // provider routing, errors, limits) and https://docs.ollama.com (api/chat, api/tags, context-length, cloud).
 import { upTo } from "./models.ts";
 import type { Effort } from "./models.ts";
+import { costOf, mostFor } from "./spend.ts";
+import type { Price, Purse } from "./spend.ts";
 import type { Trouble } from "./trouble.ts";
 
 export const OPENROUTER = "OpenRouter";
@@ -36,6 +38,8 @@ export interface Service {
   context?: number;
   /** How hard it thinks, only if the model knows this word. */
   effort?: Effort;
+  /** For a key whose vendor can't set a limit: what the model costs, and who counts. */
+  counted?: { price: Price; purse: Purse };
 }
 
 export interface ChatTool {
@@ -78,9 +82,12 @@ type Call = { id?: string; name: string; input: unknown };
 type Turn = { message: Json; text: string; calls: Call[]; cut: boolean; used: Used };
 class Ended extends Error {
   readonly end: ChatEnd;
-  constructor(end: ChatEnd) {
+  /** The service said no before it did anything, so nothing was charged. */
+  readonly free: boolean;
+  constructor(end: ChatEnd, free = false) {
     super(end.status);
     this.end = end;
+    this.free = free;
   }
 }
 const failed = (message: string) => new Ended({ status: "failed", message });
@@ -113,7 +120,7 @@ async function ask(s: Service, path: string, body: Json | null, send: Send, sign
   const said = object(parsed(got.text));
   // OpenRouter can answer "all good" and still report an error inside.
   if (got.status >= 200 && got.status < 300 && said && !said.error) return said;
-  throw new Ended(wrong(s, got, said));
+  throw new Ended(wrong(s, got, said), got.status >= 400 && got.status < 500);
 }
 
 const busy = (s: Service, wait = BUSY): ChatEnd => ({ status: "limit", what: "down", until: Date.now() + wait, message: `${s.name} doesn't answer right now.` });
@@ -202,20 +209,38 @@ function answerIn(text: string, shape: object): unknown {
 
 const toolAnswer = (s: Service, c: Call, content: string): Json => (isRouter(s) ? { role: "tool", tool_call_id: c.id ?? "", content } : { role: "tool", tool_name: c.name, content });
 
+/** Sets aside the most a question can cost, or ends here when the user's limit doesn't allow it. */
+function setAside(s: Service, q: ChatQuestion, messages: Json[]): string {
+  const { price, purse } = s.counted!;
+  // Pictures are counted by themselves: written out, they are far longer than what they count as.
+  const body = JSON.stringify([messages, toolList(q.tools), q.answer.shape], (k, v) => (k === "images" || (k === "url" && typeof v === "string" && v.startsWith("data:")) ? undefined : v));
+  const held = purse.hold(mostFor(price, new TextEncoder().encode(body).length, q.pictures.length, MOST_OUT));
+  if (typeof held === "object") return held.name;
+  if (held === "lost") throw new Ended(unsafe(`What ${s.name} has spent so far can't be read on this computer. Choose its spending limit again.`));
+  throw new Ended(held === "wait"
+    ? { status: "limit", until: Date.now() + 60_000, message: `Other questions to ${s.name} are still open, and together they could go over your spending limit.` }
+    : { status: "limit", message: `One more question could go over the spending limit you chose for ${s.name}.` });
+}
+
 /** Asks, lets the AI use its tools, and gives back its answer in the shape. `noted` hears what every question took. */
 export async function chat(s: Service, q: ChatQuestion, send: Send, signal: AbortSignal, noted: (u: Used) => void = () => {}): Promise<ChatEnd> {
   const total: Used = { input: 0, cached: 0, output: 0, cost: 0 };
   let asked = 0;
   const one = async (messages: Json[], finish: boolean): Promise<Turn> => {
+    const held = s.counted ? setAside(s, q, messages) : "";
     // A question that got no answer may still have been charged.
     let used: Used = {};
     asked++;
     try {
       const t = await turn(s, q, messages, finish, send, signal);
-      used = t.used;
+      used = s.counted ? { ...t.used, cost: costOf(s.counted.price, t.used) } : t.used;
       if (t.cut) throw failed(`${s.name}'s answer was too long and got cut off.`);
       return t;
+    } catch (e) {
+      if (s.counted && e instanceof Ended && e.free) used = { input: 0, cached: 0, output: 0, cost: 0 };
+      throw e;
     } finally {
+      s.counted?.purse.settle(held, used.cost);
       for (const k of ["input", "cached", "output", "cost"] as const) total[k] = total[k] === undefined || used[k] === undefined ? undefined : total[k]! + used[k]!;
     }
   };
