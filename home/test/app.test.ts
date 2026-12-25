@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { handle, pairingCode } from "../src/app.ts";
@@ -46,7 +48,7 @@ const addHelper = async (me: Record<string, string>, name = "Laptop A") => {
 
 describe("signing in", () => {
   test("nothing is shown or changed without the password", async () => {
-    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["GET", "/api/teams/1/documents/1/picture"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"], ["POST", "/api/alerts/key"], ["POST", "/api/alerts/on"], ["POST", "/api/alerts/1/off"], ["POST", "/api/alerts/1/test"]]) {
+    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["GET", "/api/teams/1/documents/1/picture"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"], ["POST", "/api/alerts/key"], ["POST", "/api/alerts/on"], ["POST", "/api/alerts/1/off"], ["POST", "/api/alerts/1/test"], ["POST", "/api/new-team"], ["POST", "/api/team-file"], ["POST", "/api/edit/make-team"], ["GET", "/api/starters"], ["GET", "/api/teams/1/file"], ["GET", "/api/teams/1/save"]]) {
       assert.equal((await send(m, p, m === "POST" ? { body: {} } : {})).status, 401, p);
     }
     assert.match(await (await send("GET", "/")).text(), /Your home's password/);
@@ -264,6 +266,22 @@ describe("the page", () => {
     assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(page.APP_JS));
   });
 
+  test("its script uses only names that exist, and never changes a fixed one", () => {
+    // The page is one long text, so the usual check of types doesn't see into it.
+    const folder = mkdtempSync(join(tmpdir(), "page-"));
+    const files = Object.entries({ "app.js": page.APP_JS, "alerts.js": page.ALERTS_JS }).map(([name, code]) => {
+      writeFileSync(join(folder, name), code);
+      return join(folder, name);
+    });
+    const tsc = join(import.meta.dirname, "../node_modules/typescript/bin/tsc");
+    const said = files.map((f) => spawnSync(process.execPath, [tsc, "--ignoreConfig", "--noEmit", "--allowJs", "--checkJs", "--strict", "false", "--target", "es2023", "--lib", "es2023,dom,dom.iterable", "--types", "", f], { encoding: "utf8" }).stdout).join("\n");
+    rmSync(folder, { recursive: true });
+    // It finds much that is fine in a page. If it found nothing at all, it didn't look.
+    assert.match(said, /error TS/);
+    // Unknown names, a changed constant, and the same name twice.
+    assert.deepEqual(said.split("\n").filter((l) => /error TS(2304|2552|2588|2451|2300|2448):/.test(l)), []);
+  });
+
   test("uses plain words", () => {
     const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "")
       // Names inside the part that reads PDFs. Nobody sees them.
@@ -330,4 +348,23 @@ test("notes and files over the page's own addresses", async () => {
   assert.equal(gone.status, 404);
   assert.match(await gone.text(), /That note or file isn't here any more/);
   assert.equal((await post("save-document", { team: 1, kind: "note", title: "x", text: "" })).status, 400);
+});
+
+test("a team is saved as a file and read again, by the signed-in user from this page only", async () => {
+  const me = await signIn();
+  const { auth } = await addHelper(me);
+  const r = await send("GET", "/api/teams/1/save", { headers: me });
+  assert.equal(r.headers.get("Content-Disposition"), "attachment; filename*=UTF-8''first-team.team.json");
+  assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff");
+  const text = await r.text();
+  const read = await send("POST", "/api/team-file", { headers: me, body: { text } });
+  assert.deepEqual([read.status, ((await read.json()) as { name: string }).name], [200, "First team"]);
+  assert.equal((await send("POST", "/api/team-file", { headers: me, body: { text: "x" } })).status, 400);
+  assert.equal((await send("GET", "/api/teams/9/save", { headers: me })).status, 404);
+  for (const p of ["/api/team-file", "/api/new-team", "/api/edit/make-team"]) {
+    assert.equal((await send("POST", p, { headers: me, from: "cross-site", body: {} })).status, 403, p);
+    assert.equal((await send("POST", p, { headers: auth, from: null, body: {} })).status, 401, p);
+  }
+  const { id } = (await (await send("POST", "/api/new-team", { headers: me, body: { request: "Watch prices", client: 1, once: "once-once" } })).json()) as { id: number };
+  assert.equal(((await (await send("GET", `/api/runs/${id}`, { headers: me })).json()) as { proposal: { team: null } }).proposal.team, null);
 });

@@ -75,8 +75,33 @@ ${reading(b)}
 ${data({ results: b.check, others: b.others })}`;
 }
 
+/** A new team from a description. */
+function designQuestion(b: Brief): string {
+  return `${b.member.instructions} The user sees your proposal, changes what they like, and only then makes the team. Nothing you write is done now.
+
+What the user describes:
+${b.goal}
+
+How a team works:
+- The lead gets the user's request, splits it into jobs, gives them to the members and writes one final answer from what comes back. It does none of the work itself.
+- A member does its jobs one result at a time. It sees only its own job, and the results of other jobs only if its job waits for them.
+- A reviewer can check every result before the user sees it. It costs extra questions to an AI, so propose one where a mistake would matter.
+- A member with "web" true can search the web and read public pages. It can never use the client's own tools as well. For work that needs both, propose two members.
+- The user chooses later which of the client's tools a member can use. Say in a member's instructions what it has to look up, but never that it has access to something.
+- Nobody can send, publish, buy or change anything by itself. A member can only ask the user, who decides each time.
+
+Propose the smallest team that does this well: mostly one or two members, at most 5.
+- "name": a short name for the team. "about": one sentence on what it is for.
+- "lead", each of "members" and "reviewer": a short first name in "name", all different, and in "instructions" how they work, in plain words, fitting what the user describes. Say what a good result looks like, and that sources are named. Leave the reviewer's "instructions" empty if there is none.
+- "schedules": only if the user wants it done again and again, otherwise empty. "request" is what the team is asked each time. "every" is "day", "weekdays", "week", "month" or "hours". "days" are 1 for Monday to 7 for Sunday, only for "week". "day" is the day of the month, only for "month". "hours" is 1, 2, 3, 4, 6, 8 or 12, only for "hours". "time" is like "08:00". Put 0 or an empty list where something isn't used.
+- "jobs" and "minutes": the most jobs, and the most minutes of work, for one request. 20 and 120 are usual.
+- "request": a first request the user could try, in their words.
+Write everything in the language the user writes in. Use only what they say about their business, and invent no names, numbers or addresses. Name no client in the instructions.`;
+}
+
 export function question(b: Brief): string {
   if (b.kind === "review") return reviewQuestion(b);
+  if (b.design) return designQuestion(b);
   if (b.kind === "lead") {
     const mustAnswer = b.jobsLeft < 1;
     const looksUp = b.members.some((m) => m.tools?.some((t) => t !== WEB));
@@ -133,6 +158,28 @@ ${data({ finished: b.done, decisions: b.decisions, questions: b.questions })}`;
 const text = { type: "string" };
 const list = (items: unknown) => ({ type: "array", items });
 const object = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+
+const whole = { type: "integer" };
+const person = { name: text, instructions: text };
+const TEAM_SHAPE = object({
+  do: { type: "string", enum: ["propose"] }, name: text, about: text, lead: object(person), members: list(object({ ...person, web: { type: "boolean" } })), reviewer: object(person),
+  schedules: list(object({ request: text, every: { type: "string", enum: ["day", "weekdays", "week", "month", "hours"] }, days: list(whole), day: whole, hours: whole, time: text })),
+  jobs: whole, minutes: whole, request: text,
+});
+
+/** The proposal as the home reads it: the AI's shape is flat, because some providers accept no optional parts. */
+export function proposed(v: unknown): unknown {
+  const p = (v ?? {}) as Record<string, unknown> & { reviewer?: { instructions?: unknown }; schedules?: unknown };
+  return { do: "propose", team: { ...p, reviewer: p.reviewer?.instructions ? p.reviewer : null, limits: { jobs: p.jobs, minutes: p.minutes },
+    schedules: Array.isArray(p.schedules) ? p.schedules.map((s: Record<string, unknown>) => ({ request: s?.request, picked: s })) : [] } };
+}
+
+/** The shape for one step, and a name that tells the shapes apart. */
+export function shapeFor(b: Brief): { name: string; shape: object } {
+  if (b.design) return { name: "team", shape: TEAM_SHAPE };
+  const ask = mayAsk(b), learn = b.feedback.length > 0;
+  return { name: `${b.kind}${ask ? "-ask" : ""}${learn ? "-learn" : ""}`, shape: answerShape(b.kind, ask, learn) };
+}
 
 /** Every field is always asked for: some providers accept nothing else. The home's own check reads the answer. */
 export function answerShape(kind: Brief["kind"], ask = false, learn = false): object {

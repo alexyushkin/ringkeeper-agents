@@ -10,7 +10,7 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle"
-  | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
+  | "design" | "lookAtFile" | "teamFile" | "starters" | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -124,6 +124,16 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "POST /api/runs") {
     const b = await body(request);
     return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? "")));
+  }
+  if (at === "POST /api/new-team") return json(await call("design", await body(request)));
+  if (at === "POST /api/team-file") return json(await call("lookAtFile", (await body(request)).text));
+  if (at === "GET /api/starters") return json(await call("starters"));
+  const file = /^\/api\/teams\/(\d{1,12})\/(file|save)$/.exec(pathname);
+  if (file && request.method === "GET") {
+    const f = await call("teamFile", Number(file[1]));
+    if (!f) return problem("That team isn't here any more.", 404);
+    if (file[2] === "file") return json({ plan: f.plan });
+    return new Response(f.text, { headers: { ...SAFE, "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` } });
   }
   if (at === "POST /api/pairing") {
     const code = pairingCode();

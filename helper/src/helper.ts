@@ -12,6 +12,7 @@ import { troubleText } from "../../home/src/shared/trouble.ts";
 import { askAi, briefFor, pictureFile } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { Maker, askingFor } from "./changes.ts";
+import { proposed } from "./question.ts";
 import { NoAnswer, Refused, Removed } from "./client.ts";
 import type { HomeClient } from "./client.ts";
 import { NoTools } from "./connect.ts";
@@ -309,7 +310,7 @@ export class Helper {
       try {
         const value = hideSecretsIn(a.value, hide());
         if (job.kind === "lead") {
-          const move = readMove(value);
+          const move = readMove(job.design ? proposed(value) : value);
           job.left = [];
           return this.queue(job, { to: "finish", body: { ...this.stamp(job), move } });
         }
