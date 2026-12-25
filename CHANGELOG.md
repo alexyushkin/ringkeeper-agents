@@ -26,6 +26,8 @@ Update both your home and the app on your computers.
 - **From the bottom of your home to what is new.** Next to the button to update there is one that takes you up to the notes.
 - **The app says where to update.** While a new version is being fetched, the bottom of the window says that the button shows up right there.
 
+Update both your home and the app on your computers.
+
 ## 0.1.4
 
 - **Short lists use less of your plan.** A list of short lines, such as five subject lines, is asked for in one question instead of one for each line.
