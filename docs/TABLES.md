@@ -53,6 +53,8 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 
+Saving a home to a file adds no table. How far restoring is, is one line in settings.
+
 That is 27, thirteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.

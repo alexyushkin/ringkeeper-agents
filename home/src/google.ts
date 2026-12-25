@@ -25,7 +25,7 @@ export const GOOGLE_TABLES = [
 ];
 
 /** No text starts with this by itself. */
-const LOCKED = "\u0001G";
+export const LOCKED = "\u0001G";
 export const GONE = "Deleted, together with what this work read from Google.";
 
 /** Every place a run's texts are in, and what is left there. A place that is missing here would show up in the test that
@@ -40,6 +40,14 @@ const PLACES: [table: string, which: string, left: Record<string, string>][] = [
   ["questions", OF_RUN, { question: GONE, answer: GONE }],
   ["actions", OF_RUN, { details: "{}", why: GONE, note: "", said: "" }],
 ];
+
+/** A row as it may leave the home in a file: with what is left where a text is locked. Null where nothing is left of it. */
+export function leftIn(table: string, r: Row): Row | null {
+  const locked = Object.keys(r).filter((k) => typeof r[k] === "string" && r[k].startsWith(LOCKED));
+  if (!locked.length) return r;
+  const left = PLACES.find(([t]) => t === table)?.[2];
+  return left ? { ...r, ...Object.fromEntries(locked.map((k) => [k, left[k] ?? GONE])) } : null;
+}
 
 /** The key for a run isn't here yet. Whoever called the home gets it and calls again. */
 export class KeyNeeded extends Error {
@@ -181,6 +189,7 @@ export class KeyRing {
 
   /** One call to the home, with the keys it needs before and after. */
   async call<T>(core: Core, name: string, fn: () => T): Promise<T> {
+    core.mayCall(name);
     const value = await this.with(core, fn);
     // A job may have waited only for its key.
     return (await this.after(core)) && name === "next" && (value as { status?: string }).status === "nothing" ? this.with(core, fn) : value;

@@ -906,10 +906,105 @@ function workPage(r) {
 }
 
 let parts = null;
+// ---------- The whole home as a file ----------
+
+const fullDay = (ms) => new Date(ms).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
+
+/** The home gives and takes the file in parts, so a big one works too. tell: hears how far it is. */
+async function saveHome(tell) {
+  const all = [];
+  let head = null, at = "";
+  do {
+    const r = await api("home/save", at ? { at } : {});
+    head = head || r.head;
+    if (r.part) all.push(JSON.stringify(r.part));
+    at = r.next;
+    tell(r.done / r.of);
+  } while (at);
+  const d = new Date(head.savedAt), two = (n) => String(n).padStart(2, "0");
+  const url = URL.createObjectURL(new Blob(['{"head":' + JSON.stringify(head) + ',"parts":[\n', all.join(",\n"), "\n]}\n"], { type: "application/json" }));
+  el("a", { href: url, download: "Ringkeeper Agents home " + d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + ".json" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function restoreHome(file, tell) {
+  let f = null;
+  try { f = JSON.parse(await file.text()); } catch {}
+  if (!f || !f.head || !Array.isArray(f.parts)) throw new Error("This file is damaged, or it isn't a saved home. Nothing was changed.");
+  const id = f.head.id, step = (what) => api("home/restore", { id, ...what });
+  let { next } = await step({ do: "start", head: f.head, parts: f.parts.length });
+  try {
+    while (next < f.parts.length) { tell(next / f.parts.length); ({ next } = await step({ do: "part", n: next, part: f.parts[next] })); }
+    tell(1);
+    return (await step({ do: "end" })).restored;
+  } catch (e) {
+    throw new Error(e.message + " What is restored so far is kept: " + next + " of " + f.parts.length + " parts. Choose the same file again to go on. If your home used up what Cloudflare's free plan allows in a day, that works again tomorrow.");
+  }
+}
+
+/** Runs one of the two, with a bar that shows how far it is. */
+function withBar(work) {
+  const bar = el("progress", { max: 1, value: 0, "aria-label": "How far it is" }), line = el("p", { role: "status" });
+  const box = el("div", { hidden: true }, bar, line);
+  return { box, run: async (text, ...args) => {
+    box.hidden = false; line.textContent = text;
+    try { say(""); return await work(...args, (part) => { bar.value = part; }); }
+    catch (e) { say(e.message); window.scrollTo(0, 0); return null; }
+    finally { box.hidden = true; }
+  } };
+}
+
+function restoreBox(o) {
+  const r = o.restoring, load = withBar(restoreHome);
+  const file = el("input", { id: "home-file", type: "file", accept: ".json,application/json", onchange: async () => {
+    if (!file.files[0]) return;
+    if (!r && !confirm("Restore this home from the file? The teams in this home now are replaced.")) { file.value = ""; return; }
+    file.disabled = true;
+    const done = await load.run("Restoring. Keep this page open.", file.files[0]);
+    file.disabled = false; file.value = "";
+    if (done) restoredPage(done); else { openForm = ""; show(); }
+  } });
+  return el("section", {}, el("h2", {}, r ? "This home is being restored" : "Restore a home"),
+    r ? el("p", {}, r.done + " of " + plural(r.parts, "part") + " are here, from the home saved on " + fullDay(r.savedAt) + ". Choose the same file again to go on. Until then this home does nothing else.")
+      : el("p", {}, "Only for a new home: without work, and without computers. Use only a file that you saved yourself."),
+    el("label", { for: "home-file" }, "The file of the saved home"), file, load.box,
+    r ? el("div", { class: "buttons" }, el("button", { class: "quiet", onclick: ask("Stop restoring? This home is then empty again. The file stays as it is.", async () => { await api("home/restore", { do: "stop" }); location.hash = "#/"; }) }, "Stop and start empty")) : null);
+}
+
+function homeFilePage(o) {
+  main.className = "form";
+  if (o.restoring) { main.replaceChildren(restoreBox(o)); return; }
+  const open = o.runs.filter((r) => r.status === "working").length, save = withBar(saveHome);
+  const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open."); go.disabled = false; } }, "Save this home");
+  main.replaceChildren(el("section", {}, el("h1", {}, "Save or restore this home"), el("h2", {}, "Save this home"),
+    el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
+    el("p", {}, "Left out: passwords and keys, your computers and phones, and what was read from Google with everything written from it, because Google's rules let nobody keep that for longer than 30 days."),
+    el("p", {}, el("strong", {}, "The file isn't locked. "), "Whoever has it can read everything about your clients. Keep it somewhere safe."),
+    open ? el("p", {}, plural(open, "piece") + " of work " + (open === 1 ? "isn't" : "aren't") + " finished. In a restored home " + (open === 1 ? "it is" : "they are") + " stopped, with everything finished so far. If you are moving, wait until " + (open === 1 ? "it is" : "they are") + " done.") : null,
+    save.box, el("div", { class: "buttons" }, go, button("#/", "Back"))), restoreBox(o));
+}
+
+/** What a restored home still needs from the user. */
+function restoredPage(r) {
+  main.className = "form";
+  main.replaceChildren(el("section", {}, el("h1", {}, "Your home is restored"),
+    el("p", {}, plural(r.teams, "team") + " and " + plural(r.work, "piece") + " of work are here, as they were on " + fullDay(r.savedAt) + "."),
+    r.stopped ? el("p", {}, plural(r.stopped, "piece") + " of work " + (r.stopped === 1 ? "was" : "were") + " open then, and " + (r.stopped === 1 ? "is" : "are") + " stopped here, so nothing is done twice.") : null,
+    r.google ? el("p", {}, plural(r.google, "piece") + " of work had read from Google. " + (r.google === 1 ? "Its" : "Their") + " results aren't here.") : null,
+    el("h2", {}, "What to do next"), el("ul", {},
+      el("li", {}, "In the old home, if it still runs: remove its computers and pause its schedules, so both don't do the same work."),
+      el("li", {}, "Here: add your computers again. On each one, choose again which client in Ringkeeper Connect belongs to which client here."),
+      r.tied ? el("li", {}, "Some agents or connections were kept to certain computers. Choose the computers again on the team's page. Until then their work waits.") : null,
+      r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
+      el("li", {}, "Turn on alerts again on each phone.")),
+    el("div", { class: "buttons" }, button("#/", "Go to your home"))));
+}
+
 function homeView(o) {
+  if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
-  const side = el("div", { class: "col" }, computers(o), alertsBox(o));
+  const side = el("div", { class: "col" }, computers(o), alertsBox(o), el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore"))));
   const waits = JSON.stringify([o.needs, o.learned]);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, needsBox(o), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
@@ -938,6 +1033,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
   if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
+  if (hash === "#/home-file") return { form: true, load: () => api("overview"), draw: homeFilePage };
   if (hash === "#/new-team") return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) };
   if (hash === "#/new-team/empty") return { form: true, load: () => api("overview"), draw: emptyTeamForm };
   if (hash === "#/new-team/file") return { form: true, load: () => api("overview"), draw: (o) => { if (looked) planForm(o, looked, { back: "#/new-team", file: true }); else location.hash = "#/new-team"; } };

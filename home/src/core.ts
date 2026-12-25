@@ -7,6 +7,8 @@ import type { AlertDue, AlertKey, Cause, Open, Outcome, ShownPhone } from "./ale
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
+import { DATA, HOME_FILE, SAVED, SavedHome, damaged } from "./saved.ts";
+import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
 import { fromFile, readPlan } from "./shared/plan.ts";
 import type { TeamPlan } from "./shared/plan.ts";
@@ -195,8 +197,27 @@ export interface ShownChange {
   locked: boolean;
 }
 
+/** What came of restoring a home, to tell the user what to do next. */
+export interface Restored {
+  savedAt: number;
+  teams: number;
+  work: number;
+  /** Pieces of work that were open, and are stopped here. */
+  stopped: number;
+  schedules: number;
+  /** Agents and connections that only certain computers may work for. Those computers aren't here. */
+  tied: number;
+  /** Pieces of work that read from Google. Their texts aren't in the file. */
+  google: number;
+}
+
+/** A home that is being restored can do nothing else, not even start what is due. */
+const WHILE_RESTORING = ["mayTryPassword", "passwordWrong", "overview", "restore", "tick"];
+
 export interface Overview {
   now: number;
+  /** This home is being filled from a file: how many parts are done. */
+  restoring: { done: number; parts: number; savedAt: number } | null;
   /** Everything in all teams that waits for the user, the oldest first. */
   needs: Need[];
   /** Which AIs an agent can be set to. */
@@ -286,12 +307,14 @@ export class Core {
   private readonly changes: Changes;
   private readonly google: Google;
   private readonly alerts: Alerts;
+  private readonly saved: SavedHome;
   /** Runs with a job that may read from Google, and no key yet. */
   private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
 
   constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD, key: (run: number) => Uint8Array | undefined = () => undefined, toldAfter = WAITS_FOR_COMPUTER) {
     this.google = new Google(sql, now, key);
+    this.saved = new SavedHome(sql, now);
     sql = this.google.sql;
     this.sql = sql;
     this.now = now;
@@ -307,7 +330,7 @@ export class Core {
   private setUp(): void {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
-    if (version === "7") return;
+    if (version === String(DATA)) return;
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
     if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
     if (version === "1" || version === "2" || version === "3") for (const change of TO_VERSION_4) this.sql(change);
@@ -315,7 +338,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (version === "6") return this.set("version", "7");
+    if (version === "6") return this.set("version", String(DATA));
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
     this.set("salt", randomBytes(16).toString("hex"));
     if (version) {
@@ -323,7 +346,88 @@ export class Core {
       if (!/\bmark\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'actions'")[0].sql))) this.sql("ALTER TABLE actions ADD COLUMN mark TEXT NOT NULL DEFAULT ''");
       this.changes.markAll();
     } else this.teams.first();
-    this.set("version", "7");
+    this.set("version", String(DATA));
+  }
+
+  // ---------- The whole home as a file ----------
+
+  /** The next part of the file. The page puts them together, so a big home is never in memory here at once. */
+  saveHome(at?: unknown): { head: Record<string, unknown> | null; part: SavedPart | null; next: string | null; of: number; done: number } {
+    const { part, next } = this.saved.part(at);
+    return { head: at ? null : { "ringkeeper-agents": "home", version: HOME_FILE, data: DATA, id: randomBytes(8).toString("hex"), savedAt: this.now() },
+      part, next, of: SAVED.length, done: next ? Number((JSON.parse(next) as number[])[0]) : SAVED.length };
+  }
+
+  private restoring(): { id: string; next: number; parts: number; savedAt: number } | null {
+    return JSON.parse(this.setting("restoring") ?? "null") as ReturnType<Core["restoring"]>;
+  }
+
+  /** Asked before every call. */
+  mayCall(name: string): void {
+    if (!WHILE_RESTORING.includes(name) && this.restoring()) throw new Problem("This home is being restored from a file. Finish that first, on its first page.");
+  }
+
+  /** Fills an empty home from a file, part by part. do: "start", "part", "end", or "stop" for an empty home again. */
+  restore(v: Record<string, unknown>): { next: number; restored?: Restored } {
+    return this.tx(() => {
+      const now = this.restoring();
+      this.signals.news = true;
+      if (v.do === "start") return this.startRestore(v, now);
+      if (!now) throw new Problem("This was finished or stopped already, maybe on another device. Reload the page.");
+      if (v.do === "stop") {
+        this.saved.empty();
+        this.teams.first();
+        this.sql("DELETE FROM settings WHERE key = 'restoring'");
+        return { next: 0 };
+      }
+      if (v.id !== now.id) throw new Problem("That's another file than the one you began with. Choose the first one, or stop and start again.");
+      if (v.do === "end") {
+        if (now.next !== now.parts) throw new Problem("Not all of the file is here yet. Choose it again to go on.");
+        return { next: now.next, restored: this.endRestore(now.savedAt) };
+      }
+      // The answer to this part was lost, and it was sent again.
+      if (Number(v.n) < now.next) return { next: now.next };
+      if (v.n !== now.next || now.next >= now.parts) throw damaged();
+      this.saved.put(v.part);
+      this.set("restoring", JSON.stringify({ ...now, next: now.next + 1 }));
+      return { next: now.next + 1 };
+    });
+  }
+
+  private startRestore(v: Record<string, unknown>, now: ReturnType<Core["restoring"]>): { next: number } {
+    const head = some(v.head) as Record<string, unknown>;
+    if (head["ringkeeper-agents"] !== "home" || typeof head.id !== "string" || !/^[0-9a-f]{16}$/.test(head.id) || typeof head.savedAt !== "number" || !Number.isInteger(v.parts) || Number(v.parts) < 1) {
+      throw new Problem("This isn't a file of a saved home. Choose the one you saved with \"Save this home\".");
+    }
+    if (Number(head.version) > HOME_FILE || Number(head.data) > DATA) throw new Problem("This file is from a newer version of Ringkeeper Agents. Update this home first, then restore it.");
+    if (Number(head.version) !== HOME_FILE || Number(head.data) !== DATA) throw damaged();
+    if (now) {
+      if (now.id !== head.id || now.parts !== v.parts) throw new Problem("That's another file than the one you began with. Choose the first one, or stop and start again.");
+      return { next: now.next };
+    }
+    if (this.sql("SELECT 1 FROM runs LIMIT 1").length) throw new Problem("This home already has work in it, and restoring would replace it. Restore into a new home.");
+    if (this.sql("SELECT 1 FROM helpers WHERE status = 'paired' LIMIT 1").length) throw new Problem("Remove the computers from this home first. After restoring, add them again.");
+    this.saved.empty();
+    this.set("restoring", JSON.stringify({ id: head.id, next: 0, parts: v.parts, savedAt: head.savedAt }));
+    return { next: 0 };
+  }
+
+  /** Everything is here. What was open stops: the other home may still be going on with it, and nothing may be done twice. */
+  private endRestore(savedAt: number): Restored {
+    this.saved.tidy();
+    if (!this.sql("SELECT 1 FROM clients WHERE own = 1").length || this.sql("SELECT 1 FROM teams WHERE client_id NOT IN (SELECT id FROM clients)").length) throw damaged();
+    this.changes.markAll();
+    const open = this.sql("SELECT * FROM runs WHERE status = 'working'");
+    const approved = this.sql("SELECT id FROM actions WHERE status = 'approved'");
+    for (const run of open) this.endRun(run, "stopped", "This was still open when the home was saved, so it stopped here. The other home may have gone on with it. Everything finished until then is kept.");
+    // Left over where a job went on while the file was being saved.
+    this.sql("UPDATE tasks SET status = 'stopped' WHERE status IN ('waiting', 'working', 'checking', 'asking', 'changing')");
+    this.sql("UPDATE actions SET status = 'dropped', ended_at = ? WHERE status IN ('planned', 'asked', 'approved')", this.now());
+    for (const a of approved) this.sql("UPDATE actions SET note = ? WHERE id = ?", "You approved it, and it wasn't made yet when the home was saved. The other home may have made it since. Look there before you ask for it again.", a.id);
+    this.sql("DELETE FROM settings WHERE key = 'restoring'");
+    this.event(0, "This home was restored from a file.");
+    const count = (q: string) => Number(this.sql(`SELECT COUNT(*) AS n FROM ${q}`)[0].n);
+    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs"), stopped: open.length, schedules: count("schedules"), tied: count("ties"), google: count("google") };
   }
 
   // ---------- What came from Google ----------
@@ -676,7 +780,7 @@ export class Core {
 
   /** Looks at what is open now. online: the computers with a live connection. */
   syncAlerts(online: number[]): void {
-    if (!this.alerts.on()) return;
+    if (!this.alerts.on() || this.restoring()) return;
     const { open, soon } = this.waitsOpen(online);
     this.tx(() => this.alerts.sync([...this.asksOpen(), ...open], soon));
   }
@@ -1516,11 +1620,13 @@ export class Core {
 
   /** Does what is due: frees the jobs of silent helpers and stops runs that waited too long. */
   tick(): void {
+    if (this.restoring()) return;
     this.tx(() => this.expire());
   }
 
   /** When tick() should run next, or null when nothing is waiting for a time. */
   nextWake(): number | null {
+    if (this.restoring()) return null;
     const r = this.sql(
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
@@ -1678,10 +1784,12 @@ export class Core {
 
   overview(online: number[] = []): Overview {
     const now = this.now();
+    const filling = this.restoring();
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], helpers: [], phones: [], learned: [] };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id");
     const needs = this.needs();
     return {
-      now, needs, ais: this.teams.ais(),
+      now, restoring: null, needs, ais: this.teams.ais(),
       clients: this.sql("SELECT * FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
       teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.removed = 0 ORDER BY t.id").map((t) => ({
         id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),

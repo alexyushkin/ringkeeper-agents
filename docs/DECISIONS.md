@@ -394,6 +394,21 @@ It showed one mistake: while the office computer was off, the page said that a k
 
 Not in it: a real phone, a real AI, and clocks that change for summer time, which the home's own tests cover.
 
+## M5: the whole home as one file
+
+- **The page puts the file together** from parts the home gives it, and gives the parts back one by one. So a big home never has to fit into one request, and restoring can stop and go on, also on another day. The free plan allows 100,000 written rows a day.
+- **In the file:** clients, teams, agents, skills, rules, notes, files, pictures, schedules, work, results, changes and history. The list of tables and columns is in `home/src/saved.ts`, and a test fails if a new one isn't decided on.
+- **Not in it:** the password, the keys of computers, phones and alerts, and what each computer can reach. Computers are in it only by name, to show who did what.
+- **What was read from Google stays out**, with everything written since. A file can't delete itself after 30 days.
+- **The file isn't locked.** The page says so. A lock with a password can come later: a forgotten one would mean a lost home.
+- **Only into an empty home:** without work and without computers. Nothing there can be lost by mistake.
+- **Open work arrives stopped**, with everything finished. Approvals don't come along. The first home may still be running, and nothing may be done twice. A change that may have been made still has to be looked at first.
+- **Schedules arrive paused.** An agent kept to one computer stays kept to it, so its work waits until you choose again.
+- **Until the last part is in, the home does nothing else.** Stopping halfway leaves an empty home that works.
+- **Later versions** have to read files of this one. Where a change gives old data a new meaning, restoring has to bring it along.
+
+Tested with made-up homes, also from one home to another on Cloudflare's simulator, updated halfway. Not tested: a home with years of work, and what the real free plan answers once a day's rows are used up.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.
