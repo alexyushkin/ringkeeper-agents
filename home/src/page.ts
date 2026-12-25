@@ -53,7 +53,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}details{margin-top:.35rem}summary{cursor:pointer}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
 .item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
@@ -284,14 +284,16 @@ function connectBox(t) {
       soft("It can only be chosen there, so nothing on the web can point a team at another client. New tools in Connect show up here within an hour, or when the helper is started again.")));
 }
 
+const KINDS = { note: "Note", file: "File", picture: "Picture" };
+
 function documentsBox(t, at) {
   const soft = (...x) => el("p", { class: "soft" }, x.filter(Boolean).join(" \u00b7 "));
   return el("section", {}, el("h2", {}, "Notes and files"), el("p", { class: "soft" }, "The lead sees what is here and gives each job what it needs. Other teams see nothing of it, unless you share it."),
     t.documents.length ? el("ul", {}, t.documents.map((d) => el("li", {}, el("a", { href: at + "/document/" + d.id }, d.title),
-      soft(d.kind === "file" ? "File" : "Note", size(d.size), d.by === "You" ? "" : "written by " + d.by, time(d.changedAt), d.sharedWith.length ? "shared with " + d.sharedWith.join(", ") : "")))) : el("p", {}, "Nothing yet."),
-    el("div", { class: "buttons" }, button(at + "/document/new-note", "Add a note"), button(at + "/document/new-file", "Add a file")),
+      soft(KINDS[d.kind], d.kind === "picture" ? "" : size(d.size), d.by === "You" ? "" : "written by " + d.by, time(d.changedAt), d.sharedWith.length ? "shared with " + d.sharedWith.join(", ") : "")))) : el("p", {}, "Nothing yet."),
+    el("div", { class: "buttons" }, button(at + "/document/new-note", "Add a note"), button(at + "/document/new-file", "Add a file"), button(at + "/document/new-picture", "Add a picture")),
     t.shared.length ? [el("h3", {}, "Shared by other teams"), el("ul", {}, t.shared.map((d) => el("li", {}, el("a", { href: "#/team/" + d.team + "/document/" + d.id }, d.title),
-      soft(d.kind === "file" ? "File" : "Note", size(d.size), "belongs to " + d.teamName))))] : null);
+      soft(KINDS[d.kind], d.kind === "picture" ? "" : size(d.size), "belongs to " + d.teamName))))] : null);
 }
 
 function documentPage(d) {
@@ -301,22 +303,24 @@ function documentPage(d) {
   pick.addEventListener("change", () => { shareWith = Number(pick.value); });
   main.className = "form";
   main.replaceChildren(
-    el("section", {}, el("h1", {}, d.title), el("p", { class: "soft" }, (what === "file" ? "File" : "Note") + " of " + d.team.name + " \u00b7 " + size(d.size) + " \u00b7 " + (d.by === "You" ? "added by you" : "written by " + d.by) + " \u00b7 " + time(d.changedAt)),
+    el("section", {}, el("h1", {}, d.title), el("p", { class: "soft" }, KINDS[what] + " of " + d.team.name + " \u00b7 " + (what === "picture" ? "" : size(d.size) + " \u00b7 ") + (d.by === "You" ? "added by you" : "written by " + d.by) + " \u00b7 " + time(d.changedAt)),
       d.run ? el("p", {}, el("a", { href: "#/work/" + d.run }, "The work it comes from")) : null,
       el("div", { class: "buttons" }, button(back + "/document/" + d.id + "/change", what === "file" ? "Replace the file" : "Change"), button(back, "Back to the team"),
-        el("button", { class: "quiet", onclick: ask("Remove this " + what + "? Its text is deleted" + (d.sharedTeams.length ? ", also for the teams you shared it with" : "") + ". Finished results stay.", async () => { await api("edit/remove-document", { team: d.team.id, id: d.id }); location.hash = back; }) }, "Remove"))),
+        el("button", { class: "quiet", onclick: ask("Remove this " + what + "? " + (what === "picture" ? "It" : "Its text") + " is deleted" + (d.sharedTeams.length ? ", also for the teams you shared it with" : "") + ". Finished results stay.", async () => { await api("edit/remove-document", { team: d.team.id, id: d.id }); location.hash = back; }) }, "Remove"))),
     el("section", {}, el("h2", {}, "Sharing"),
       d.sharedTeams.length ? el("ul", {}, d.sharedTeams.map((t) => el("li", {}, el("div", { class: "row" }, el("span", {}, t.name + " can read it"),
         el("button", { onclick: ask("Take this back from " + t.name + "? No job gets it from now on. One that is being worked on right now may have read it.", () => api("edit/take-back", { team: d.team.id, id: d.id, to: t.id })), "aria-label": "Take back from " + t.name }, "Take back"))))) : el("p", {}, "Only " + d.team.name + " can read it."),
       d.canShareWith.length ? [el("label", { for: "share-with" }, "Share with another team of the same client"), pick,
         el("button", { onclick: act(() => api("edit/share", { team: d.team.id, id: d.id, to: Number(pick.value) })) }, "Share"),
         el("p", { class: "soft" }, "It can read this " + what + ", also after you change it. It can't change it or pass it on.")] : d.sharedTeams.length ? null : el("p", { class: "soft" }, "This client has no other team to share it with.")),
-    el("section", {}, el("h2", {}, "Text"), el("p", { class: "answer" }, d.text)));
+    what === "picture" ? el("section", {}, el("h2", {}, "The picture"), el("p", { class: "answer" }, d.text), el("img", { src: "/api/teams/" + d.team.id + "/documents/" + d.id + "/picture?v=" + d.version, alt: d.text }))
+      : el("section", {}, el("h2", {}, "Text"), el("p", { class: "answer" }, d.text)));
 }
 
 /** The text of a chosen file. Many programs on Windows still save text the older way, which isn't UTF-8. */
 async function readFile(f) {
   if (!f) throw new Error("Choose a file first.");
+  if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") return readPdf(f);
   if (f.size > 400000) throw new Error("This file is too big. A file can hold at most 100,000 characters of text.");
   const bytes = new Uint8Array(await f.arrayBuffer());
   const as = (kind, strict) => new TextDecoder(kind, { fatal: strict }).decode(bytes);
@@ -325,11 +329,74 @@ async function readFile(f) {
   try { return as("utf-8", true); } catch { return as("windows-1252", false); }
 }
 
+/** The text of a PDF, read right here: the PDF itself never leaves this device. */
+async function readPdf(f) {
+  if (f.size > 50000000) throw new Error("This PDF is too big. At most 50 MB work.");
+  let pdf, doc;
+  const parts = [];
+  try {
+    pdf = await import("/pdf/pdf.min.mjs");
+    pdf.GlobalWorkerOptions.workerSrc = "/pdf/pdf.worker.min.mjs";
+  } catch { throw new Error("The part that reads PDFs didn't load. Check your connection and reload the page."); }
+  const task = pdf.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false, disableFontFace: true, useSystemFonts: false, verbosity: 0 });
+  try {
+    doc = await task.promise;
+    let long = 0;
+    // One character too many is enough: the home then says that it is too long, and how long at least.
+    for (let i = 1; i <= doc.numPages && long <= 100000; i++) {
+      const page = await doc.getPage(i);
+      const text = (await page.getTextContent()).items.map((x) => (x.str || "") + (x.hasEOL ? "\n" : "")).join("").replace(/[\0-\x08\x0b-\x1f]/g, " ").trim();
+      page.cleanup();
+      if (!text) continue;
+      parts.push("[Page " + i + "]\n" + text);
+      long += text.length;
+    }
+    if (long > 100000) throw new Error("This PDF holds more than 100,000 characters of text. Split it up, or save only the pages the team needs.");
+  } catch (e) {
+    if (e.name === "PasswordException") throw new Error("This PDF has a password. Save it without one first.");
+    if (e.name === "InvalidPDFException") throw new Error("This PDF is damaged, or it isn't a PDF.");
+    throw e;
+  } finally { task.destroy(); }
+  if (!parts.length) throw new Error("There is no text in this PDF. It is probably a scan. Add its pages as pictures instead.");
+  return parts.join("\n\n");
+}
+
+/** A picture, made small enough for an AI. Drawing it anew also leaves out where and when a photo was taken. */
+async function readPicture(f) {
+  if (!f) throw new Error("Choose a picture first.");
+  let from;
+  try { from = await createImageBitmap(f); } catch { throw new Error("This picture can't be read here. Save it as JPEG or PNG and try again."); }
+  for (let most = 1568; most > 300; most *= 0.8) {
+    const by = Math.min(1, most / Math.max(from.width, from.height));
+    const c = el("canvas", { width: Math.max(1, Math.round(from.width * by)), height: Math.max(1, Math.round(from.height * by)) });
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(from, 0, 0, c.width, c.height);
+    const data = c.toDataURL("image/jpeg", 0.85).split(",")[1];
+    if (data && data.length <= 600000) return data;
+  }
+  throw new Error("This picture couldn't be made small enough. Show only the part that matters.");
+}
+
+function pictureForm(t, d) {
+  const at = "#/team/" + (d ? d.team.id : t.id), back = d ? at + "/document/" + d.id : at;
+  form(d ? "Change " + d.title : "Add a picture", back, "Save", [
+    { name: "file", type: "file", label: d ? "Another picture" : "Picture", accept: "image/jpeg,image/png,image/webp,image/gif", optional: !!d, hint: (d ? "Empty: it stays as it is. " : "") + "It is made smaller on this device, and where a photo was taken is left out. A key or password that can be seen in it isn't noticed, so look first." },
+    { name: "title", label: "Name", max: 120, optional: !d, value: d && d.title, hint: d ? null : "Empty: the file's own name." },
+    { name: "text", label: "What it shows", max: 1000, long: true, value: d && d.text, hint: "The lead can't look at it, and chooses by this. For example: our shop window in May, for the colors." },
+  ], async (v) => {
+    const { id } = await api("edit/save-document", { team: d ? d.team.id : t.id, kind: "picture", title: v.title.trim() || (v.file ? v.file.name : ""), text: v.text, ...(v.file || !d ? { picture: await readPicture(v.file) } : {}), ...(d ? { id: d.id, version: d.version } : {}) });
+    return at + "/document/" + id;
+  });
+}
+
 function documentForm(t, d, kind) {
+  if (kind === "picture") return pictureForm(t, d);
   const file = kind === "file", at = "#/team/" + (d ? d.team.id : t.id);
   const back = d ? at + "/document/" + d.id : at;
   form(d ? (file ? "Replace " : "Change ") + d.title : file ? "Add a file" : "Add a note", back, "Save", [
-    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "Text files only, such as .txt, .md and .csv, up to 100,000 characters. PDFs, pictures, Word and Excel files don't work yet. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
+    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Of a PDF only the text is kept, and you see it after saving. Word and Excel files don't work yet: save them as PDF or .csv. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
     { name: "title", label: "Name", max: 120, optional: file, value: d && d.title, hint: file ? "Empty: the file's own name." : "The lead chooses by the name and the first words. For example: opening hours." },
     file ? null : { name: "text", label: "Note", max: 10000, long: true, value: d && d.text, hint: "Facts the team may need. Something everyone must always keep to is a rule." },
   ], async (v) => {
@@ -604,7 +671,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)$/))) return { load: () => team(m[1]), draw: teamPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
-  if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
+  if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
   if (hash === "#/new-team") return { form: true, load: () => api("overview"), draw: newTeamForm };
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };

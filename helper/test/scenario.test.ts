@@ -21,6 +21,10 @@ const happened = (p: RunPage) => p.events.map((e) => e.text).join("\n");
 const isDone = (run: number) => until("the answer", async () => (await home.page(run)).status === "done", 120);
 
 test("a request goes from laptop to laptop and from AI to AI, is checked and put right, and ends in one answer", { timeout: 300_000 }, async (t) => {
+  // What the page loads to read a PDF comes with the home, and nothing next to it does.
+  const files = await Promise.all(["pdf/pdf.min.mjs", "pdf/pdf.worker.min.mjs", "src/core.ts", ".dev.vars"].map((f) => fetch(`${home.url}/${f}`)));
+  assert.deepEqual(files.map((f) => [f.status, f.headers.get("content-type")?.split(";")[0]]), [[200, "text/javascript"], [200, "text/javascript"], [404, "text/html"], [404, "text/html"]]);
+
   // Two teams of one client, set up on the page.
   const research = await home.edit("add-team", { name: "Lead research", newClient: "Harbor Bakery", reviewer: true });
   const { client } = await team(research);

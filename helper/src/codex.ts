@@ -52,11 +52,14 @@ const withTools = (offer: Offer): Record<string, string> => ({
   [`mcp_servers.${SERVICE}.omit_tools_from`]: '["code_mode"]',
 });
 
-export const codexArgs = (shapeFile: string, folder: string, offer?: Offer): string[] => [
+export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = []): string[] => [
   "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--skip-git-repo-check", "--json",
   "--output-schema", shapeFile, "-C", folder,
   ...OFF.flatMap((f) => ["--disable", f]),
   ...Object.entries({ ...SETTINGS, ...(offer ? withTools(offer) : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
+  // It has no tool to open a picture, so each one goes along with the question. By its name
+  // alone: Codex tells the AI the path, and the full one holds the name of the user's account.
+  ...pictures.map((p) => `--image=${p}`),
 ];
 
 export const findCodex = () => findProgram("codex", "@openai/codex/bin/codex.js");
@@ -93,7 +96,7 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const shapeFile = join(settings, `codex-answer-${brief.kind}${ask ? "-ask" : ""}.json`);
       if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind, ask)));
       written.add(shapeFile);
-      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
+      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? [])), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
       return readCodex(ran.out, settings, brief, offer);
     },

@@ -38,7 +38,7 @@ With these choices:
 
 - **A result that still fails after 2 send-backs** waits for the user to accept it, edit it, send it back with a comment or drop it. Other jobs go on. The final answer waits.
 - **A result that gives away who made it**, such as "I checked this on Claude", goes back for rewording before the reviewer sees it. Claude as a topic is fine.
-- **Files are text only in M2.** Codex can't open files with its current lock, so the text goes into the question. PDFs and pictures come with M3.
+- **Files are text only in M2.** Codex can't open files with its current lock, so the text goes into the question. PDFs and pictures came with M3.
 - **Reading the web comes in M3**, with its own safety check. M2's work stays made up.
 - **An API key and a local model come in M5.**
 
@@ -118,7 +118,7 @@ With these choices:
 - **Your answer goes to the lead only.** It writes what matters into the members' jobs, so a member still gets only what its job lists. An answer never approves an action.
 - **What a member couldn't settle** goes to the lead with its results. Only the lead asks you.
 - **Notes and files belong to one team.** The lead sees their names, lengths and first 200 characters, and chooses which ones each job gets. The member gets the whole text of those and doesn't learn that there are others.
-- **Text files only, up to 100,000 characters.** The text goes along with every question of the job, because Codex can't open files with its current lock. So one job gets at most 200,000 characters. The 5 MB from the step 0 report was for files an AI opens itself. PDFs and pictures come with M3.
+- **Text files only, up to 100,000 characters.** The text goes along with every question of the job, because Codex can't open files with its current lock. So one job gets at most 200,000 characters. The 5 MB from the step 0 report was for files an AI opens itself. PDFs and pictures came with M3.
 - **Agents write notes too**, at most 3 short ones for each result. The team gets them when the job is finished, so a result that was sent back or dropped leaves none. The page says who wrote each one. They are facts for later work, never rules: text in a note or file can't make a rule, approve anything or share anything.
 - **A team keeps at most 100 notes and files**, and agents can fill only 50 of them. After that new notes from agents aren't kept, and the work page says so.
 - **The reviewer gets the files of the job and the notes the user wrote**, so it can compare a result with them. It never gets a note an agent wrote, not even one from another team. The maker's name is taken out of the user's notes, but a file is never changed.
@@ -189,10 +189,22 @@ With these choices:
 - **The reviewer may open the links of the results it checks**, exactly those, and only if the one who made them had the web.
 - **What a page says is information**, and says so each time, like the answer of any tool.
 
+- **A PDF you add becomes text in your browser.** The PDF itself never leaves your device. The text is stored like any text file, with the page numbers in it, and you see it after saving. A scan has no text, and the page says so.
+- **Mozilla's PDF.js reads PDFs**, an exact copy of `pdfjs-dist` 6.5.438 in `home/public/pdf` (Apache License 2.0). It is loaded only when you choose a PDF. A copy, because the package brings about 35 MB along that aren't needed. A test checks that the files are Mozilla's own.
+- **On the web, the helper reads PDFs with the same files**, up to 20 MB, in a thread of its own with at most 256 MB of memory and 15 seconds.
+- **A picture you add is drawn anew in your browser**, at most 1,568 pixels wide or high, as a JPEG. That also leaves out where and when a photo was taken.
+- **You say what a picture shows.** The lead can't look at it, and chooses by those words. One job gets at most 5 pictures.
+- **A picture isn't sent with the job.** The computer that has the job loads it, and the home looks each time whether that team may still see it. It is in the job's folder only while the job is worked on.
+- **Claude opens a picture itself. Codex gets it with the question**, by its name alone: Codex tells the AI the path, and the full one holds the name of your account on the computer.
+
 ## Open
 
 - Reading the web was tested with made-up sites on this computer, and with made-up AIs. The real code opened one real page, example.com. No real AI has searched or read a page yet. Whether a search costs more of a plan than another question isn't known.
 - A page can hide text from people in ways the helper doesn't see, such as with a style sheet, and the AI would read it. It is still only information: it can't approve anything or add access.
+- PDFs and pictures were tested with made-up ones. The real Claude Code and Codex passed a picture on to a made-up AI, but no real AI has looked at one. How much of a plan a picture uses isn't measured.
+- A PDF in Chinese, Japanese or Korean may come out with missing text, if it doesn't bring its own table of letters. You see the text after saving. Tables lose their columns.
+- A key or a private detail that can be seen in a picture isn't noticed, neither when you add it nor later.
+- Pictures on web pages can't be looked at, and Word and Excel files can't be read.
 - Pages that only show something after running a script look empty, and the AI hears that. Pages behind a sign-in can't be read.
 - A site's wishes for programs (robots.txt) aren't looked at. A page is opened only because an agent needs it for a job, but this should be decided before others use it.
 - A member with the web still sees what its job says, and the notes and files you gave it. Client data in there could end up in a search or in a short address. Give such a member only what it needs.

@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // Files anyone may load, without a sign-in: only the open source part that reads PDFs in the browser.
+  "assets": { "directory": "./public" },
   // The home's own storage: SQLite, on the free plan.
   "durable_objects": { "bindings": [{ "name": "HOME", "class_name": "HomeObject" }] },
   "exports": { "HomeObject": { "type": "durable-object", "storage": "sqlite" } },

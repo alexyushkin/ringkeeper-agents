@@ -14,6 +14,8 @@ import { MAX_TOOL_TEXT, ToolSays, offerTools } from "../src/tools.ts";
 import { INTERNET, OPEN, Web, isPublic, openPage } from "../src/web.ts";
 import type { Reach } from "../src/web.ts";
 import { World, quickAi, sleep, until } from "./kit.ts";
+import { readPdf } from "../src/pdf.ts";
+import { makePdf } from "./pdfs.ts";
 
 const never = new AbortController().signal;
 const says = (what: RegExp) => (e: unknown) => e instanceof ToolSays && what.test(e.message);
@@ -135,9 +137,9 @@ describe("what is opened", () => {
       await assert.rejects(open(at()), says(why));
     }
     await assert.rejects(open(at("/", "nobody.example")), says(/couldn't be reached/));
-    for (const type of ["application/pdf", "image/png", "application/octet-stream"]) {
+    for (const type of ["image/png", "application/octet-stream"]) {
       site = () => ({ type, body: "x" });
-      await assert.rejects(open(at()), says(/isn't a page with text/), type);
+      await assert.rejects(open(at()), says(/neither a page with text nor a PDF/), type);
     }
     site = () => ({ type: "text/plain", body: Buffer.from([1, 0, 2]) });
     await assert.rejects(open(at()), says(/isn't a page with text/));
@@ -153,6 +155,30 @@ describe("what is opened", () => {
     assert.deepEqual([p.text.length, p.cut], [5_000_000, true]);
     site = () => ({ headers: { "Content-Encoding": "gzip" }, body: "not packed" });
     await assert.rejects(open(at()), says(/couldn't be reached/));
+  });
+
+  test("a PDF: its text, page by page", async () => {
+    site = () => ({ type: "application/pdf", body: makePdf([["Price list (2027)", "Rye bread: 4.50"], [], ["Caf\xe9 cr\xe8me: 3.20"]], "Prices") });
+    const p = await open(at("/prices.pdf"));
+    assert.deepEqual([p.title, p.text, p.cut, p.links], ["Prices", "[Page 1]\nPrice list (2027)\nRye bread: 4.50\n\n[Page 3]\nCaf\u00e9 cr\u00e8me: 3.20", false, []]);
+  });
+
+  test("a PDF that is a scan, damaged, much too long or takes too long: said, and the helper goes on", async () => {
+    const w = new Web(job(), reach());
+    site = () => ({ type: "application/pdf", body: makePdf([[]]) });
+    assert.match(await w.tool.run({ address: at("/scan.pdf") }, never), /no text on this page.*be a scan/);
+    assert.equal(w.readAt(at("/scan.pdf"), "then"), null);
+    for (const body of ["%PDF-1.4 nothing", makePdf([["x"]]).subarray(0, 250), ""]) {
+      site = () => ({ type: "application/pdf", body });
+      await assert.rejects(open(at()), says(/PDF is damaged/));
+    }
+    const long = makePdf(Array.from({ length: 300 }, (_, p) => Array.from({ length: 40 }, (_, i) => `Line ${i} of page ${p} ${"with some words ".repeat(8)}`)));
+    const all = await readPdf(new Uint8Array(long), never);
+    assert.deepEqual([all.text.length, all.cut], [1_000_000, true]);
+    await assert.rejects(readPdf(new Uint8Array(long), never, 5), says(/takes too long/));
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 20);
+    await assert.rejects(readPdf(new Uint8Array(long), stop.signal), (e) => !(e instanceof ToolSays));
   });
 
   test("a stopped job doesn't wait for a slow site", async () => {

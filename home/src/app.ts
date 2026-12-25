@@ -8,7 +8,7 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange";
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -33,7 +33,7 @@ const SAFE = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "same-origin",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json" } });
@@ -133,6 +133,11 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const found = team[2] ? await call(team[2] === "agents" ? "agentPage" : "documentPage", Number(team[1]), Number(team[3])) : await call("teamPage", Number(team[1]));
     return found ? json(found) : problem(`That ${team[2] === "agents" ? "agent" : team[2] ? "note or file" : "team"} isn't here any more.`, 404);
   }
+  const picture = /^\/api\/teams\/(\d{1,12})\/documents\/(\d{1,12})\/picture$/.exec(pathname);
+  if (picture && request.method === "GET") {
+    const data = await call("pictureShown", Number(picture[1]), Number(picture[2]));
+    return data ? new Response(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), { headers: { ...SAFE, "Content-Type": "image/jpeg" } }) : problem("That picture isn't here any more.", 404);
+  }
   const work = /^\/api\/runs\/(\d{1,12})\/(?:decide|results\/(\d{1,12})\/(\d{1,3}))$/.exec(pathname);
   if (work && !work[2] && request.method === "POST") return json(await call("decide", Number(work[1]), await body(request)));
   if (work?.[2] && request.method === "GET") {
@@ -187,6 +192,7 @@ async function helperRoute(
   if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));
+  if (at === "POST /helper/picture") return json(await call("picture", helper, Number(sent.job), Number(sent.handover), Number(sent.n)));
   if (at === "POST /helper/alive") return json(await call("alive", helper, Number(sent.job), Number(sent.handover)));
   return problem("Not found.", 404);
 }

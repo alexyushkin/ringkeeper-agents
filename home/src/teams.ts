@@ -341,6 +341,11 @@ export class Teams {
     };
   }
 
+  /** A picture of this team's own, for the page. */
+  pictureShown(teamId: number, id: number): string | null {
+    return this.documents.picture(teamId, [teamId, id, ""]);
+  }
+
   documentPage(teamId: number, id: number): DocumentPage | null {
     const t = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
     return t ? this.documents.page(t, id) : null;

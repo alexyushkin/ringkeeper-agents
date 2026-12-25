@@ -465,3 +465,89 @@ test("a home from before notes and files gets them, and its open job goes on", (
   add(research, "Hours");
   assert.deepEqual(titles(research), ["Hours"]);
 });
+
+describe("pictures", () => {
+  const jpeg = (n: number) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, n, n, n, n, n]).toString("base64");
+  const addPicture = (team: number, title: string, n = 1, more = {}) => edit("save-document", { team, kind: "picture", title, text: `Shows ${title}`, picture: jpeg(n), ...more });
+  const look = (j: Job, n = 1, by = helper, handover = j.handover) => core.picture(by, j.id, handover, n);
+
+  test("the lead sees what one shows. The member it is given to can load it, and nobody else", () => {
+    addPicture(research, "Window", 1);
+    addPicture(research, "Oven", 2);
+    ask(research);
+    const lead = take();
+    assert.deepEqual(lead.shelf!.map((s) => [s.kind, s.title, s.start]), [["picture", "Window", "Shows Window"], ["picture", "Oven", "Shows Oven"]]);
+    assert.ok(!JSON.stringify(lead).includes(jpeg(1)));
+    assert.deepEqual(look(lead), { status: "gone" });
+    give(lead, [2]);
+    const j = take();
+    assert.deepEqual(j.reads, [{ kind: "picture", title: "Oven", text: "Shows Oven", n: 1 }]);
+    assert.deepEqual(look(j), { status: "ok", data: jpeg(2) });
+    core.addPairing("code-b");
+    const second = core.pair("code-b", "key-b", "Laptop B", ["ai-one"])!.id;
+    assert.deepEqual([look(j, 1, second), look(j, 1, helper, j.handover + 1)], [{ status: "moved" }, { status: "moved" }]);
+    for (const n of [0, 2, -1, 1.5, NaN]) assert.deepEqual(look(j, n), { status: "gone" }, String(n));
+    core.stop(Number(home.sql("SELECT run_id FROM tasks WHERE id = ?", j.id)[0].run_id));
+    assert.deepEqual(look(j), { status: "moved" });
+  });
+
+  test("a note or file is never loaded as one, and its number on the list stays when another is removed", () => {
+    const note = add(research, "Hours");
+    addPicture(research, "Oven", 2);
+    const j = jobWith(research, 1, 2);
+    assert.deepEqual([look(j, 1), look(j, 2)], [{ status: "gone" }, { status: "ok", data: jpeg(2) }]);
+    edit("remove-document", { team: research, id: note });
+    assert.deepEqual([look(j, 1), look(j, 2)], [{ status: "gone" }, { status: "ok", data: jpeg(2) }]);
+  });
+
+  test("shared with a team of the same client it can be seen there, until it is taken back or removed", () => {
+    const id = addPicture(research, "Oven", 2);
+    assert.equal(core.pictureShown(other, id), null);
+    share(research, id, shop);
+    const j = jobWith(shop, 1);
+    assert.deepEqual(look(j), { status: "ok", data: jpeg(2) });
+    takeBack(research, id, shop);
+    assert.deepEqual(look(j), { status: "gone" });
+    share(research, id, shop);
+    edit("remove-document", { team: research, id });
+    assert.deepEqual([look(j), core.pictureShown(research, id), home.sql("SELECT * FROM pictures").length], [{ status: "gone" }, null, 0]);
+  });
+
+  test("only a JPEG, not too big, with words that say what it shows", () => {
+    for (const picture of [undefined, "", "abc", Buffer.from("<svg onload=x>").toString("base64"), `${jpeg(1)}<`, 5]) refused("save-document", { team: research, kind: "picture", title: "P", text: "x", picture }, /isn't readable/);
+    refused("save-document", { team: research, kind: "picture", title: "P", text: "x", picture: `/9j/${"A".repeat(600_000)}` }, /too big/);
+    refused("save-document", { team: research, kind: "picture", title: "P", text: " ", picture: jpeg(1) }, /What the picture shows is empty/);
+  });
+
+  test("its words can be changed without choosing it again. The same one sent twice is stored once", () => {
+    const id = addPicture(research, "Oven", 1);
+    assert.equal(addPicture(research, "Oven", 1), id);
+    assert.throws(() => addPicture(research, "Oven", 2), /already has a picture called Oven/);
+    edit("save-document", { team: research, id, version: 1, kind: "picture", title: "Oven", text: "Shows the new oven" });
+    assert.deepEqual([page(research, id)!.text, core.pictureShown(research, id)], ["Shows the new oven", jpeg(1)]);
+    edit("save-document", { team: research, id, version: 2, kind: "picture", title: "Oven", text: "Shows the new oven", picture: jpeg(3) });
+    assert.equal(core.pictureShown(research, id), jpeg(3));
+  });
+
+  test("at most 5 for one job", () => {
+    for (let i = 1; i <= 6; i++) addPicture(research, `P${i}`, i);
+    ask(research);
+    const lead = take();
+    const a = give(lead, [1, 2, 3, 4, 5, 6]);
+    assert.ok(a.status === "rejected" && /more than 5 pictures/.test(a.message));
+    assert.equal(give(lead, [1, 2, 3, 4, 5]).status, "saved");
+  });
+
+  test("the reviewer gets the ones the user gave to the job, without the maker's name", () => {
+    edit("add-reviewer", { team: research });
+    addPicture(research, "Oven", 2, { text: "Mia's photo of the oven" });
+    const j = jobWith(research, 1);
+    save(j);
+    finish(j);
+    const r = take();
+    assert.equal(r.kind, "review");
+    assert.equal(r.reads![0].kind, "picture");
+    assert.ok(!JSON.stringify(r).includes("Mia"));
+    assert.deepEqual(look(r), { status: "ok", data: jpeg(2) });
+  });
+});

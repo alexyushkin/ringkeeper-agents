@@ -40,6 +40,10 @@ After installing or updating one of them, run `npm run check-locks -- claude` or
 
 Open a team, press **What it can use** on a member and choose **The web**. It can then open public pages, and with Claude also search. It can't sign in, fill in forms or reach anything in your own network. A member has the web or the client's tools, never both.
 
+## Files and pictures
+
+On a team's page you can add notes, text files, PDFs and pictures. The lead gives each job the ones it needs. A PDF is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
+
 ## Your clients' tools
 
 With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:
@@ -60,4 +64,4 @@ Nothing from Google works yet, and no tool of a client that opens a web address.
 
 The plan is in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
-MIT license.
+MIT license. `home/public/pdf` holds Mozilla's PDF.js, under the Apache License 2.0.

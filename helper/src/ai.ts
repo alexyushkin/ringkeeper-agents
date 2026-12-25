@@ -30,8 +30,8 @@ export interface Brief {
   /** For the lead: its questions to the user so far, with the answers, and how often it may still ask. */
   asked: { question: string; answer: string }[];
   asksLeft: number;
-  /** The notes and files of this job. */
-  reads: Reading[];
+  /** The notes, files and pictures of this job. A picture is the file of that name in the job's folder. */
+  reads: (Pick<Reading, "kind" | "title" | "text"> & { file?: string })[];
   /** For the lead: the notes and files it can give to a job. */
   shelf: Shelf[];
   /** This step was done before and came back: what it was, and why. */
@@ -68,6 +68,9 @@ export interface Ai {
   ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer): Promise<Answer>;
 }
 
+/** What a picture is called in the job's folder. n is its place on the job's list. */
+export const pictureFile = (n: number) => `given-picture-${n}.jpg`;
+
 export function briefFor(job: Job): Brief {
   const n = job.left[0] ?? 0;
   const links = (i: { sources: { url: string; title: string }[] }) => i.sources.map((s) => s.url || s.title);
@@ -80,7 +83,7 @@ export function briefFor(job: Job): Brief {
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
     members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...wanted(i.changes) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
-    asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: job.reads ?? [], shelf: job.shelf ?? [],
+    asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: (job.reads ?? []).map(({ n, ...r }) => (n ? { ...r, file: pictureFile(n) } : r)), shelf: job.shelf ?? [],
     fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes) } : null, check: job.check ?? [], others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },
   };
 }

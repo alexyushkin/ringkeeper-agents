@@ -82,6 +82,8 @@ export class HomeClient {
   giveBack = (b: GiveBack) => this.ask<SaveAnswer>("give-back", b, STATUSES.save);
   /** What this computer can reach in Ringkeeper Connect. */
   tell = (b: ToolReport) => this.ask<{ status: "saved" }>("tools", b, ["saved"]);
+  /** A picture this job was given. gone: the user removed it or took it back. */
+  picture = (job: number, handover: number, n: number) => this.ask<{ status: "ok"; data: string } | { status: "gone" | "moved" }>("picture", { job, handover, n }, ["ok", "gone", "moved"]);
   clients = () => this.ask<{ status: "ok"; clients: { id: number; name: string }[] }>("clients", {}, ["ok"]);
   alive = (job: number, handover: number) => this.ask<SaveAnswer>("alive", { job, handover }, STATUSES.save, this.cancel.signal);
 
