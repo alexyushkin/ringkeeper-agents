@@ -15,7 +15,7 @@ import type { KeeperParts } from "../src/keeper.ts";
 import { Keys } from "../src/keys.ts";
 import type { Lock } from "../src/keys.ts";
 import { CHECK_AGAIN, CHECK_EVERY, QUIET_FOR, Updates } from "../src/updates.ts";
-import { aiStage, statusOf } from "../src/words.ts";
+import { aiStage, statusOf, versionWords } from "../src/words.ts";
 import { sleep, until } from "./drive.ts";
 
 /** Stands in for the system's key store. It isn't a real lock: it only shows what goes in and out. */
@@ -170,6 +170,17 @@ test("the tray and the window say what matters most", () => {
 });
 
 describe("new versions of the app", () => {
+  test("the bottom of the window always names this version, and what comes of looking can be pressed there", () => {
+    const said = (is: Updates["shown"]["is"], version = "") => { const { text, press } = versionWords("0.1.0", { is, version }); return [text, press]; };
+    assert.deepEqual(said(""), ["Version 0.1.0.", "check"]);
+    assert.deepEqual(said("looking"), ["Version 0.1.0. Looking for a newer one…", ""]);
+    assert.deepEqual(said("newest"), ["Version 0.1.0. It is the newest.", "check"]);
+    assert.deepEqual(said("coming", "0.2.0"), ["Version 0.1.0. Version 0.2.0 is being fetched. It can take a few minutes.", ""]);
+    assert.deepEqual(said("ready", "0.2.0"), ["Version 0.1.0. Version 0.2.0 is ready.", "install"]);
+    assert.deepEqual(said("by-hand", "0.2.0"), ["Version 0.1.0. There is a version 0.2.0. This one can't update itself.", "get"]);
+    assert.deepEqual(said("failed"), ["Version 0.1.0. Couldn't look for a newer one. Check your internet.", "check"]);
+  });
+
   let now: number, idle: boolean, checks: number, tried: string | undefined, put: [boolean | undefined, boolean | undefined][];
   let hear: Record<string, (...a: any[]) => void>;
   const updater = { autoDownload: false, autoInstallOnAppQuit: true, logger: null as unknown, on: (e: string, f: (...a: any[]) => void) => (hear[e] = f), checkForUpdates: async () => void checks++, quitAndInstall: (a?: boolean, b?: boolean) => void put.push([a, b]) };

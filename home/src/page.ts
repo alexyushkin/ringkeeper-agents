@@ -166,7 +166,7 @@ async function api(path, body) {
   if (!r.ok) throw new Error(data.problem || "The home had a problem. Try again in a minute.");
   return data;
 }
-const act = (fn) => async () => { try { say(""); await fn(); } catch (e) { say(e.message); } show(); };
+const act = (fn) => async () => { try { say(""); await fn(); } catch (e) { say(e.message); } await show(); };
 
 function runRow(r) {
   return el("li", {},
@@ -376,29 +376,32 @@ function updateBox(u) {
   const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), el("p", { class: "answer" }, u.newest.about)) : null;
   if (u.doing === "updating") return el("section", {}, el("h2", {}, "Updating your home"), el("p", {}, "Version " + u.newest.version + " is on its way. It takes a few minutes. Your teams go on, and nothing is lost. Reload this page then."));
   return el("section", {}, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
-    u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
-    el("div", { class: "buttons" }, u.linked ? el("button", { class: "main", onclick: act(() => api("updates/update", {})) }, "Update") : button("#/updates", "How to update")));
+    u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, and press Build next to the newest one to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
+    el("div", { class: "buttons" }, updateButton(u)));
 }
+const updateButton = (u) => u.linked ? el("button", { class: "main", onclick: act(() => api("updates/update", {})) }, "Update") : button("#/updates", "How to update");
 /** What the user was told after asking for a newer version. It stays while the page refreshes. */
 let heard = "";
 async function lookNow(e) {
+  // A newer version also shows at the top, which moves everything below it. The user goes on seeing what was pressed.
+  const place = () => document.getElementById("this-home").getBoundingClientRect().top, was = place();
   e.target.disabled = true;
   e.target.textContent = "Looking…";
   heard = "";
   await act(async () => {
     const u = await api("updates/look-now", {});
-    if (u.newest) window.scrollTo(0, 0);
-    else heard = "It is the newest.";
+    if (!u.newest) heard = "It is the newest.";
   })();
+  if (document.getElementById("this-home")) scrollBy(0, place() - was);
 }
-const homeBox = (u) => el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
-  el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready, at the top of this page." : heard || "A newer one shows up here by itself.")),
-  u.newest ? null : el("div", { class: "buttons" }, el("button", { onclick: lookNow }, "Look for a newer version")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
+const homeBox = (u) => el("section", { id: "this-home" }, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
+  el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + (u.doing === "updating" ? " is on its way." : " is ready.") : heard || "A newer one shows up here by itself.")),
+  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
   { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, press Save and copy the link." },
   { name: "link", label: "The build link", type: "password", max: 400, hint: "It can only build your home again, nothing else. Your home keeps it locked and never shows it again." },
-  { note: "Without a link: in Cloudflare open your home, then Deployments, open the newest build and press Retry build. Every build brings the newest version." },
+  { note: "Without a link: on GitHub open your own copy of the home, open README.md, press the pencil, add a word and press Commit changes. Cloudflare then builds your home again, with the newest version. Leave the other files as they are." },
 ], (v) => api("updates/link", v).then(() => "#/"));
 
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");

@@ -1,5 +1,6 @@
 // What the tray and the window say about the helper, in one place, so they never say different things.
 import type { Now } from "../../helper/src/desk.ts";
+import type { UpdateShown } from "./updates.ts";
 
 export interface Status {
   /** on: all is well. look: the user has to look at something. off: nothing is done here now. */
@@ -29,4 +30,14 @@ export function statusOf(now: Now | null, failed = 0): Status {
   if (now.jobs.length) return { is: "on", title: now.jobs.length === 1 ? "Working on 1 job" : `Working on ${now.jobs.length} jobs`, more: "" };
   if (now.reached === null) return { is: "on", title: "Starting", more: "" };
   return { is: "on", title: "Ready", more: "It starts by itself when there is work." };
+}
+
+/** What the bottom of the window says about this version and a newer one, and what can be pressed right there. */
+export function versionWords(version: string, u: UpdateShown): { text: string; press: "" | "check" | "install" | "get" } {
+  const here = `Version ${version}.`;
+  if (u.is === "ready") return { text: `${here} Version ${u.version} is ready.`, press: "install" };
+  if (u.is === "by-hand") return { text: `${here} There is a version ${u.version}. This one can't update itself.`, press: "get" };
+  if (u.is === "coming") return { text: `${here} Version ${u.version} is being fetched. It can take a few minutes.`, press: "" };
+  if (u.is === "looking") return { text: `${here} Looking for a newer one…`, press: "" };
+  return { text: `${here}${u.is === "newest" ? " It is the newest." : u.is === "failed" ? " Couldn't look for a newer one. Check your internet." : ""}`, press: "check" };
 }

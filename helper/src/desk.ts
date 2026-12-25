@@ -3,7 +3,7 @@
 // The app asks, one message each, and this answers. Nothing is asked over the network.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { aiNamed } from "./ais.ts";
+import { aiNamed, lookUntilKnown } from "./ais.ts";
 import { CLAUDE } from "./claude.ts";
 import { HomeClient, NoAnswer, Refused, Removed } from "./client.ts";
 import { CODEX } from "./codex.ts";
@@ -15,6 +15,7 @@ import type { Adding } from "./setup.ts";
 import { openSignIn } from "./sign-in.ts";
 import { NotStarted } from "./program.ts";
 import { InUse, Store } from "./store.ts";
+import type { Settings } from "./store.ts";
 
 /** What the window and the tray show. */
 export interface Now {
@@ -63,6 +64,7 @@ class Desk {
   private on = false;
   private problem = "";
   private wrong: string[] = [];
+  private looking: { stop: () => void } | null = null;
   private helper: Helper | null = null;
   private running: Promise<void> = Promise.resolve();
   private again: NodeJS.Timeout | undefined;
@@ -179,7 +181,7 @@ class Desk {
   private async afresh(): Promise<void> {
     if (!this.on) {
       const saved = this.store.settings();
-      if (saved) this.wrong = await inTheWayOf(this.store, saved);
+      if (saved) await this.lookAtAis(saved);
       return;
     }
     await this.stop();
@@ -224,13 +226,19 @@ class Desk {
       letGo();
       this.helper = null;
     });
-    void inTheWayOf(this.store, saved).then((w) => {
-      if (this.helper === helper) this.wrong = w;
-    }, () => {});
+    void this.lookAtAis(saved).catch(() => {});
+  }
+
+  private lookAtAis(saved: Settings): Promise<void> {
+    this.looking?.stop();
+    const looking = lookUntilKnown(() => inTheWayOf(this.store, saved), (w) => (this.wrong = w));
+    this.looking = looking;
+    return looking.first;
   }
 
   private async stop(): Promise<void> {
     clearTimeout(this.again);
+    this.looking?.stop();
     this.helper?.stop();
     await this.running;
   }

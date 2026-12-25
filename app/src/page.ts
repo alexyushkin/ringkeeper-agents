@@ -2,6 +2,7 @@
 import type { ClientHere, Plan } from "../../helper/src/desk.ts";
 import { ON_PHONE } from "../../home/src/shared/on-phone.ts";
 import type { Agents, Shown } from "./preload.ts";
+import { versionWords } from "./words.ts";
 
 declare const agents: Agents;
 
@@ -258,10 +259,12 @@ function updateNote(): HTMLElement | null {
   if (is === "by-hand") return el("p", {}, `There is a version ${version}. This one can't update itself. `, go("Get it", "newest"));
   return null;
 }
+/** At the bottom, where people look for a newer version. What comes of it is said and can be pressed in the same place. */
 const versionLine = () => {
-  const { is } = s.update;
-  return el("p", { className: "soft", id: "versions" }, `Version ${s.version}. `, is === "looking" || is === "coming" ? "Looking for a newer one…" : is === "newest" ? "It is the newest. " : is === "failed" ? "Couldn't look for a newer one. Check your internet. " : "",
-    ["", "newest", "failed"].includes(is) && press("Look for a newer version", () => agents.update("check"), "link"));
+  const { text, press: can } = versionWords(s.version, s.update);
+  return el("div", { id: "versions" }, el("p", { className: "soft", role: "status" }, text, " ",
+    can === "check" ? press("Look for a newer version", () => agents.update("check"), "link") : can === "get" && go("Get it", "newest")),
+  can === "install" && el("div", { className: "buttons" }, press("Update now", () => agents.update("install"))));
 };
 
 /** Drawn again and again, so the page keeps what the user opened. */
@@ -295,11 +298,23 @@ function draw(): void {
   if (open === "add") open = "";
   main.replaceChildren(statusBox(), aiSection(), clientSection(), phoneSection(), homeSection());
 }
-/** While a form is open only the status changes, so nothing typed is lost. */
+/** While a form is open only the status and the version change, so nothing typed is lost. */
 function news(next: Shown): void {
+  // Something new at the top moves everything below it. Whoever looks at the version at the bottom goes on seeing it.
+  const place = () => main.querySelector("#versions")?.getBoundingClientRect();
+  const was = place();
+  show(next);
+  const is = place();
+  if (was && is && was.top >= 0 && was.top < innerHeight) scrollBy(0, is.top - was.top);
+}
+function show(next: Shown): void {
   const before = s;
   s = next;
-  if (open && open !== "add" && before.now?.home && next.now?.home) return main.querySelector("#status")?.replaceWith(statusBox());
+  if (open && open !== "add" && before.now?.home && next.now?.home) {
+    main.querySelector("#status")?.replaceWith(statusBox());
+    main.querySelector("#versions")?.replaceWith(versionLine());
+    return;
+  }
   draw();
 }
 const reload = async () => {
