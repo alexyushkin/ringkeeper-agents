@@ -447,7 +447,7 @@ Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the
 ## M5: updates
 
 - **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
-- **The home looks for a new version at most twice a day**, and only while somebody has its page open. It asks GitHub for one small file and says nothing about itself.
+- **The home looks for a new version at most twice a day by itself**, and only while somebody has its page open. **Look for a newer version** makes it look at once, at most once a minute. It asks GitHub for one small file and says nothing about itself.
 - **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Not tried on a real account yet.
 - **Without a link, "Retry build" in Cloudflare does the same**, since every build fetches the newest version. This replaces the "Run update" button on GitHub from step 0: a copy with such a button would need more rights in the user's GitHub.
 - **An older home never touches newer data.** Cloudflare can go back to an earlier version. That one now says so and does nothing, until it is updated.

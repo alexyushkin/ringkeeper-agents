@@ -62,6 +62,28 @@ describe("hearing of a new version", () => {
     assert.equal(news, 1, "nothing new, so nobody is told");
   });
 
+  test("the user can ask it to look at once, and gets a true answer", async () => {
+    release = says("1.0.0");
+    await up.look();
+    release = says("1.1.0");
+    home.clock.now += 2 * MINUTE;
+    await up.look();
+    assert.equal(up.shown().newest, null, "by itself it would wait half a day");
+    assert.equal((await up.ask({ do: "look-now" })).newest?.version, "1.1.0");
+    assert.equal(sent.length, 2);
+    await up.ask({ do: "look-now" });
+    assert.equal(sent.length, 2, "it has just heard, so GitHub isn't asked again");
+    home.clock.now += 2 * MINUTE;
+    await Promise.all([up.ask({ do: "look-now" }), up.ask({ do: "look-now" })]);
+    assert.equal(sent.length, 3, "two devices at the same time are one look");
+    release = "down";
+    home.clock.now += 2 * MINUTE;
+    await refused(up.ask({ do: "look-now" }), /Couldn't look for a newer version/);
+    assert.equal(up.shown().newest?.version, "1.1.0", "what was known stays known");
+    release = says("1.2.0");
+    assert.equal((await up.ask({ do: "look-now" })).newest?.version, "1.2.0", "after a failure it can be asked again at once");
+  });
+
   test("no answer, or an odd one, changes nothing and is tried again soon", async () => {
     await up.look();
     for (const r of ["down", { status: 404, text: "Not Found" }, { status: 200, text: "<html>" }, says("9.9"), says("2.0.0-beta.1"), { status: 200, text: "[]" }] as const) {
@@ -159,7 +181,7 @@ test("only a signed-in person on the home's own page can add a link or update", 
   await up.ask({ do: "link", link: LINK });
   sent = [];
   const own = { Origin: at, "Sec-Fetch-Site": "same-origin" };
-  for (const path of ["/api/updates/update", "/api/updates/unlink"]) assert.equal((await ask(path, { method: "POST", headers: own, body: "{}" })).status, 401);
+  for (const path of ["/api/updates/update", "/api/updates/unlink", "/api/updates/look-now"]) assert.equal((await ask(path, { method: "POST", headers: own, body: "{}" })).status, 401);
   assert.equal((await ask("/api/updates", {})).status, 401);
   const signIn = await ask("/sign-in", { method: "POST", headers: own, body: new URLSearchParams({ password: PASSWORD }) });
   const cookie = signIn.headers.get("Set-Cookie")!.split(";")[0];

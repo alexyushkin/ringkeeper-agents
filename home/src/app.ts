@@ -166,7 +166,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const r = await home.own(b ? { do: "on", key: String(b.key ?? ""), model: String(b.model ?? "") } : { do: "off" });
     return "problem" in r ? problem(r.problem) : json({ saved: true });
   }
-  const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;
+  const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update|look-now)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;
   if (updates) {
     const r = await home.updates(updates === "link" ? { do: updates, link: String((await body(request)).link ?? "") } : { do: updates });
     return "problem" in r ? problem(r.problem) : json(r.value);
