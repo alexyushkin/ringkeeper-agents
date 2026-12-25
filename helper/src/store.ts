@@ -186,20 +186,24 @@ export class Store {
   }
 
   private write(name: string, value: unknown): void {
-    const file = join(this.folder, name);
-    const f = openSync(`${file}.new`, "w", 0o600);
-    writeSync(f, JSON.stringify(value));
-    fsyncSync(f);
-    closeSync(f);
-    for (let attempt = 0; ; attempt++) {
-      try {
-        renameSync(`${file}.new`, file);
-        return;
-      } catch (e) {
-        // On Windows a virus scanner can hold the file for a moment.
-        if (attempt >= 20 || !["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
-        pause(25);
-      }
+    writeSafely(join(this.folder, name), value);
+  }
+}
+
+/** To a second file first, then swapped in. */
+export function writeSafely(file: string, value: unknown): void {
+  const f = openSync(`${file}.new`, "w", 0o600);
+  writeSync(f, JSON.stringify(value));
+  fsyncSync(f);
+  closeSync(f);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(`${file}.new`, file);
+      return;
+    } catch (e) {
+      // On Windows a virus scanner can hold the file for a moment.
+      if (attempt >= 20 || !["EPERM", "EBUSY", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      pause(25);
     }
   }
 }
