@@ -444,6 +444,16 @@ As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.
 
 Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
 
+## M5: the helper as an app
+
+As read on December 25, 2026: Electron's pages on [its key storage](https://www.electronjs.org/docs/latest/api/safe-storage), [starting with the computer](https://www.electronjs.org/docs/latest/api/app) and [security](https://www.electronjs.org/docs/latest/tutorial/security), and where [Claude Code](https://code.claude.com/docs/en/setup), Codex ([Windows](https://raw.githubusercontent.com/openai/codex/main/scripts/install/install.ps1), [Mac](https://raw.githubusercontent.com/openai/codex/main/scripts/install/install.sh)) and [npm](https://docs.npmjs.com/cli/v11/configuring-npm/folders) put their programs.
+
+- **The helper stays a program of its own**, started by the app (`helper/src/desk.ts`). The app has the window, the tray and the keys. If the helper crashes, the app starts it again. If the app is gone without a word, the helper stops its work and starts the app again.
+- **With the app, no key is in the helper's folder.** The app keeps them in the system's own store and hands them over when the helper starts. A key is safe there before anything else is written. Keys from the command line move over by themselves, and after that the command line says to open the app.
+- **Windows protects such keys from other people on the computer, not from other programs of the same person.** A Mac does both. That is how the systems work.
+- **Programs are also looked for where their installers put them.** An app often doesn't get the list of folders that a terminal has. A program somewhere else, such as with a version manager on a Mac, may not be found.
+- **A helper that was cut off no longer blocks the next one.** Before, another program that happened to get its number could have kept it from starting.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

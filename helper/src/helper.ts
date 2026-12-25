@@ -113,6 +113,11 @@ export class Helper {
     this.poke();
   }
 
+  /** What it is at, for whoever looks at this computer. reached is null until the home was asked once. */
+  now(): { jobs: string[]; change: boolean; reached: boolean | null; unsent: number } {
+    return { jobs: [...this.working.keys()].map(titled), change: !!this.making, reached: this.retryWait ? false : this.fresh ? null : true, unsent: this.state.unsent.length };
+  }
+
   private stopWork(): void {
     for (const w of this.working.values()) w.stop.abort();
   }
