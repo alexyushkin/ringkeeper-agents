@@ -312,7 +312,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 
 ## Open
 
-- **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. Nobody has asked Anthropic yet.
+- **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. There is none yet.
 - No backup has taken over in a real run by the rules of 0.1.6. All reasons for switching were tested with made-up AIs only.
 - Connect 0.2.29 doesn't hand on whether an action looks or changes, so the helper works it out and treats anything unclear as a change.
 - Two separate computers, with one turned off in the middle of a job, and a save restored into a new home on Cloudflare, haven't been tried for real.
