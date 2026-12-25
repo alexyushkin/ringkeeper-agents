@@ -42,6 +42,23 @@ With these choices:
 - **Reading the web comes in M3**, with its own safety check. M2's work stays made up.
 - **An API key and a local model come in M5.**
 
+**M3, approved the same day**, with made-up AIs and services only. Six parts, each its own pull request:
+
+1. Tools for the AI: only those on the job's list, with the lock checks repeated.
+2. Connect, with one client per team on each computer, and each agent's own tools. Reading only.
+3. Approvals and the action log.
+4. Changes that may have gone through.
+5. Web pages, PDFs and pictures.
+6. Google's rules, and the whole scenario. A real run comes after that, with its own OK.
+
+With these choices:
+
+- **A change that may have gone through** is settled by the helper only when it finds an exact match, such as the same record number. Otherwise the user sees what was found and presses "It happened" or "It didn't".
+- **An agent has a client's tools or the web, never both.** A web page could talk it into putting client data into an address it opens. The lead can still pass text from one to the other, so this makes it less likely, not impossible.
+- **An approval that isn't used within 24 hours** no longer counts, and the user is asked again.
+- **Google's tools stay blocked until part 6**, and then only read.
+- **Connect isn't changed for M3**, unlike the plan from step 0. So deletes for a client with Connect's default setting are also asked on that computer's screen, and Google's sends and shares stay off.
+
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
@@ -117,9 +134,20 @@ With these choices:
 - **A run that ends early says how much is finished**, and how much of that nobody checked. It can't be continued yet: raise the limit and ask again.
 - **A text that says who made it** is found by patterns such as "I checked this on" with the name of an AI, the member or the computer, and only where there is a reviewer. In other languages than English only a signature with the name is noticed.
 
+## Chosen while building M3
+
+- **The helper offers the tools itself**, on this computer only, with a new key for each question. The key isn't on the command line, where other programs could read it. When the question is over, so is the offer. The AI never learns where a tool gets its answer.
+- **Only what is on the job's list exists for the AI.** A question to a tool with a field the tool doesn't have, such as a client, is refused before anything runs. The reviewer gets no tools, because it judges what is written.
+- **Tools only look things up.** A change won't be a tool: it will be a request to the user, in part 3.
+- **What a tool returns is information**, and says so each time. Anything that looks like a key is hidden before the AI sees it. If a tool fails, the AI hears that it failed, but not the error's own words, which could hold something private.
+- **An answer is cut at 40,000 characters.** Claude Code writes answers over 50,000 to a file outside the job's folder, where a client's data would stay. Its other limit, in tokens, is raised as a precaution. One step can use tools 40 times and get 200,000 characters in total, and each answer may take 45 seconds.
+- **Claude with tools runs without `--safe-mode`**, because that also switches off the job's own tools. Two other safeguards take its place: `--restricted`, and switches for the user's own instructions and memory. The lock check plants instructions, skills, agents and connections. With either safeguard alone none of the instructions got in, and without both they did. A job without tools runs exactly as before.
+- **Codex hears about tools only with one extra setting.** Otherwise it lists them only in its code runner, which stays off. Without that setting the tools work, but the real AI would never know they exist.
+
 ## Open
 
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
+- The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. The real AIs haven't used a tool yet, and Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
 - Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
 - The reviewer can't open links yet, so it judges only what is written. That changes when agents can read the web, in M3.
 - How much of a plan long files use isn't measured. A job with 10 results sends its files 10 times.

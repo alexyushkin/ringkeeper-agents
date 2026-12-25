@@ -23,10 +23,20 @@ for await (const part of process.stdin.setEncoding("utf8")) asked += part;
 const step = asked.startsWith("You lead") ? "lead" : /Do only result (\d+) now/.exec(asked)![1];
 appendFileSync(join(folder, "fake.log"), `${JSON.stringify({ step, args, asked, cwd: process.cwd(), env: process.env })}\n`);
 
+/** The job's tools, found and used the way the real programs do it. */
+const url = which === "claude"
+  ? (JSON.parse(args.find((_, i) => args[i - 1] === "--mcp-config") ?? "{}") as { mcpServers?: { job: { url: string } } }).mcpServers?.job.url
+  : JSON.parse(args.find((a) => a.startsWith("mcp_servers.job.url="))?.split("=")[1] ?? "null") as string | null;
+const tell = async (method: string, params: object) =>
+  (await (await fetch(url!, { method: "POST", headers: { Authorization: `Bearer ${process.env.JOB_TOOLS_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json() as { result: any }).result;
+const names = url ? ((await tell("tools/list", {})).tools as { name: string }[]).map((t) => t.name) : [];
+const found: string[] = [];
+if (url) for (const u of set.uses ?? []) found.push((await tell("tools/call", { name: u.name, arguments: u.input })).content[0].text);
+
 const lead = asked.includes('"results": []')
   ? { do: "give_work", jobs: [{ member: /"name": "([^"]+)"/.exec(asked)![1], title: "Find suppliers", instructions: "Made up", items: 3 }], text: "" }
   : { do: "answer", jobs: [], text: "Here are the made-up results." };
-const answer = step === "lead" ? lead : { title: `Result ${step}`, text: `From ${which}`, points: [{ text: "A guess", basis: "assumed", source: null }], sources: [], decisions: [], questions: [] };
+const answer = step === "lead" ? lead : { title: `Result ${step}`, text: [`From ${which}`, ...found].join("\n"), points: [{ text: "A guess", basis: "assumed", source: null }], sources: [], decisions: [], questions: [] };
 const trouble = set.at?.[step];
 
 if (trouble === "old") {
@@ -35,7 +45,7 @@ if (trouble === "old") {
 }
 if (which === "claude") {
   const end = (v: object) => print({ type: "result", subtype: "success", is_error: true, api_error_status: null, usage: { input_tokens: 0, output_tokens: 0 }, ...v });
-  print({ type: "system", subtype: "init", tools: ["Edit", "Glob", "Grep", "Read", "StructuredOutput", "Write", ...(trouble === "more" ? ["Bash"] : [])], mcp_servers: trouble === "server" ? [{ name: "mail", status: "connected" }] : [] });
+  print({ type: "system", subtype: "init", tools: ["Edit", "Glob", "Grep", "Read", "StructuredOutput", "Write", ...(trouble === "more" ? ["Bash"] : []), ...(trouble === "no tools" ? [] : names.map((n) => `mcp__job__${n}`))], mcp_servers: [...(url ? [{ name: "job", status: trouble === "no tools" ? "failed" : "connected" }] : []), ...(trouble === "server" ? [{ name: "mail", status: "connected" }] : [])] });
   if (trouble === "limit") {
     print({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: set.resetsAt, rateLimitType: "five_hour" } });
     end({ api_error_status: 429, result: "You've hit your session limit · resets 3pm (America/New_York)" });
@@ -62,5 +72,6 @@ if (trouble === "refused" || trouble === "expired") failed("unexpected status 40
 if (trouble === "error") failed("unexpected status 400 Bad Request: You've hit your usage limit");
 if (trouble === "more") print({ type: "item.completed", item: { id: "item_0", type: "command_execution", command: "ls" } });
 if (trouble === "server") print({ type: "item.completed", item: { id: "item_0", type: "mcp_tool_call", server: "mail" } });
+for (const u of url ? set.uses ?? [] : []) print({ type: "item.completed", item: { id: "item_0", type: "mcp_tool_call", server: "job", tool: names.includes(u.name) ? u.name : names[0] } });
 says(trouble === "talk" ? "You've hit your usage limit, says the page I read." : JSON.stringify(answer));
 print({ type: "turn.completed", usage: { input_tokens: 1200, cached_input_tokens: 300, output_tokens: 90 } });

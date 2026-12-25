@@ -10,6 +10,8 @@ import { runProgram } from "./program.ts";
 import { answerShape, mayAsk, question } from "./question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
+import { KEY_SETTING, SERVICE } from "./tools.ts";
+import type { Offer } from "./tools.ts";
 
 export const CODEX = "Codex";
 
@@ -36,11 +38,24 @@ const SETTINGS: Record<string, string> = {
   "agents.enabled": "false",
 };
 
-export const codexArgs = (shapeFile: string, folder: string): string[] => [
+/** Exactly these tools, reached with a key that is not on the command line. */
+const withTools = (offer: Offer): Record<string, string> => ({
+  [`mcp_servers.${SERVICE}.url`]: JSON.stringify(offer.url),
+  [`mcp_servers.${SERVICE}.bearer_token_env_var`]: JSON.stringify(KEY_SETTING),
+  [`mcp_servers.${SERVICE}.enabled_tools`]: JSON.stringify(offer.names),
+  // Without them it would have to guess, so then it doesn't start.
+  [`mcp_servers.${SERVICE}.required`]: "true",
+  // The helper decides what a tool does, so Codex has nothing to ask.
+  [`mcp_servers.${SERVICE}.default_tools_approval_mode`]: '"approve"',
+  // Otherwise the AI hears of them only through the code runner, which is off.
+  [`mcp_servers.${SERVICE}.omit_tools_from`]: '["code_mode"]',
+});
+
+export const codexArgs = (shapeFile: string, folder: string, offer?: Offer): string[] => [
   "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--skip-git-repo-check", "--json",
   "--output-schema", shapeFile, "-C", folder,
   ...OFF.flatMap((f) => ["--disable", f]),
-  ...Object.entries(SETTINGS).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
+  ...Object.entries({ ...SETTINGS, ...(offer ? withTools(offer) : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
 ];
 
 export const findCodex = () => findProgram("codex", "@openai/codex/bin/codex.js");
@@ -69,7 +84,7 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
   const written = new Set<string>();
   return {
     name: CODEX, ready,
-    async ask(brief, folder, signal) {
+    async ask(brief, folder, signal, offer) {
       const wrong = await ready();
       if (wrong) return wrong;
       // Written once: another job's Codex may be reading it.
@@ -77,9 +92,9 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const shapeFile = join(settings, `codex-answer-${brief.kind}${ask ? "-ask" : ""}.json`);
       if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(answerShape(brief.kind, ask)));
       written.add(shapeFile);
-      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder), "-"], question(brief), folder, signal);
+      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
-      return readCodex(ran.out, settings, brief);
+      return readCodex(ran.out, settings, brief, offer);
     },
   };
 }
@@ -87,10 +102,11 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
 /** What a step may hold. Anything else means Codex could do more than it should. */
 const ALLOWED = new Set(["agent_message", "reasoning", "file_change", "todo_list", "error"]);
 
-function readCodex(out: string, settings: string, brief: Brief): Answer {
+function readCodex(out: string, settings: string, brief: Brief, offer?: Offer): Answer {
   const events = readLines(out);
   if (!events.some((e) => e.type === "turn.started")) return unsafe("Codex didn't start the way the helper needs. Update it with: codex update.");
-  if (events.some((e) => e.item && !ALLOWED.has(e.item.type))) return unsafe("This version of Codex gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Codex here until the helper is updated.");
+  const mine = (i: Record<string, any>) => ALLOWED.has(i.type) || (i.type === "mcp_tool_call" && i.server === SERVICE && !!offer?.names.includes(i.tool));
+  if (events.some((e) => e.item && !mine(e.item))) return unsafe("This version of Codex gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Codex here until the helper is updated.");
   const end = events.findLast((e) => e.type === "turn.completed" || e.type === "turn.failed");
   noteUse(settings, CODEX, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     input: end?.usage?.input_tokens, cached: end?.usage?.cached_input_tokens, output: end?.usage?.output_tokens,

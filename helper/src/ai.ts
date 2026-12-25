@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
 import type { Job, Reading, Shelf, ToCheck } from "../../home/src/shared/types.ts";
 import { NotStarted, runProgram } from "./program.ts";
+import { offerTools } from "./tools.ts";
+import type { Offer, Tool } from "./tools.ts";
 
 /** What an AI is told for one step. No key, no address, no job number: nothing it could use to act by itself. */
 export interface Brief {
@@ -37,6 +39,8 @@ export interface Brief {
   /** For the reviewer. It says nothing about who made them, because the home doesn't send that. */
   check: ToCheck[];
   others: string[];
+  /** The names of the tools it has for this step. */
+  tools: string[];
 }
 
 /** The name of a step in lists and files. */
@@ -54,8 +58,8 @@ export interface Ai {
   name: string;
   /** Looks whether it can be used here, without asking the AI anything. null: all good. */
   ready?(): Promise<Extract<Answer, { status: "trouble" }> | null>;
-  /** `folder` is the job's own folder, the only place the AI works in. */
-  ask(brief: Brief, folder: string, signal: AbortSignal): Promise<Answer>;
+  /** `folder` is the job's own folder, the only place the AI works in. `offer`: how its program reaches the step's tools. */
+  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer): Promise<Answer>;
 }
 
 export function briefFor(job: Job): Brief {
@@ -70,7 +74,7 @@ export function briefFor(job: Job): Brief {
     members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: job.reads ?? [], shelf: job.shelf ?? [],
-    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why } : null, check: job.check ?? [], others: job.others ?? [],
+    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why } : null, check: job.check ?? [], others: job.others ?? [], tools: [],
   };
 }
 
@@ -107,12 +111,16 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
   };
 }
 
-/** Asks an AI. A program that can't be started is trouble with this computer. */
-export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal): Promise<Answer> {
+/** Asks an AI. A program that can't be started is trouble with this computer. The tools are there only while it works. */
+export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = []): Promise<Answer> {
+  let offer: Awaited<ReturnType<typeof offerTools>> | undefined;
   try {
-    return await ai.ask(brief, folder, signal);
+    if (tools.length) offer = await offerTools(tools, signal, hide);
+    return await ai.ask({ ...brief, tools: tools.map((t) => t.name) }, folder, signal, offer);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
+  } finally {
+    offer?.close();
   }
 }
 
