@@ -311,15 +311,18 @@ describe("the page", () => {
 
   test("every page has the icons, and each file is there, exactly as in brand/", () => {
     const read = (f: string) => readFileSync(join(import.meta.dirname, "../", f));
-    const from = { "favicon.svg": "svg", "logo-for-light.svg": "svg", "logo-for-dark.svg": "svg", "favicon.ico": "ico", "apple-touch-icon.png": "png", "icon-192.png": "png", "icon-512.png": "png", "icon-maskable-512.png": "png" };
+    const from = { "icon.svg": "svg", "mark-for-light.svg": "svg", "mark-for-dark.svg": "svg", "logo-for-light.svg": "svg", "logo-for-dark.svg": "svg", "icon-64.png": "png", "apple-touch-icon.png": "png", "icon-192.png": "png", "icon-512.png": "png", "icon-maskable-512.png": "png" };
     for (const [f, folder] of Object.entries(from)) assert.ok(read(`public/${f}`).equals(read(`../brand/${folder}/${f}`)), f);
     const manifest = JSON.parse(read("public/manifest.webmanifest").toString()) as { name: string; icons: { src: string; sizes: string }[] };
     assert.equal(manifest.name, "Ringkeeper Agents");
     for (const { src, sizes } of manifest.icons) assert.equal(`${read(`public${src}`).readUInt32BE(16)}x${read(`public${src}`).readUInt32BE(20)}`, sizes, src);
     for (const html of [page.signInPage(), page.noPasswordPage(), page.homePage(), page.notFoundPage()]) {
-      for (const f of ["favicon.ico", "favicon.svg", "apple-touch-icon.png", "manifest.webmanifest"]) assert.ok(html.includes(`href="/${f}"`), f);
+      for (const f of ["icon-64.png", "icon.svg", "apple-touch-icon.png", "manifest.webmanifest"]) assert.ok(html.includes(`href="/${f}"`), f);
       for (const [, f] of html.matchAll(/(?:src|srcset)="\/([\w.-]+\.(?:svg|png))"/g)) assert.ok(Object.hasOwn(from, f), f);
     }
+    // The ring always stays: none of the drawings a page shows is the one without it.
+    for (const f of Object.keys(from).filter((x) => x.endsWith(".svg"))) assert.match(read(`public/${f}`).toString(), /<circle [^>]*fill="none"/, f);
+    assert.doesNotMatch([page.signInPage(), page.noPasswordPage(), page.homePage(), page.notFoundPage(), page.APP_JS, page.ALERTS_JS].join(), /favicon/);
     // The logo is a drawing. The name stays there as text.
     for (const html of [page.signInPage(), page.noPasswordPage(), page.homePage()]) assert.match(html.replace(/<title>.*?<\/title>/, ""), />Ringkeeper Agents</);
   });

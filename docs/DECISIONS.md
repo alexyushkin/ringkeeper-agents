@@ -58,7 +58,7 @@ With these choices:
 - **An approval that isn't used within 24 hours** no longer counts, and the user is asked again.
 - **Google's tools stay blocked until part 6**, and then only read.
 - **Connect isn't changed for M3**, unlike the plan from step 0. So deletes for a client with Connect's default setting are also asked on that computer's screen, and Google's sends and shares stay off.
-- **The logo and icons come from `brand/`** and are never redrawn or recolored. `home/public` has exact copies of what a browser needs, and a test compares them. Up to 48 px it is the icon without the ring, above that the one with it. `app.ico` and `app.icns` wait for the installer in M5.
+- **The logo and icons come from `brand/`** and are never redrawn or recolored. `home/public` has exact copies of what a browser needs, and a test compares them. The ring always stays, also in small icons, as the owner asked: the name is Ringkeeper. So the files without it (`favicon.*`, and the sizes up to 48 px in `app.ico`) aren't used. `app.ico` and `app.icns` wait for the installer in M5, which takes the small sizes from the files with the ring.
 
 **M4, approved the same day**, with made-up AIs only. Six parts, each its own pull request:
 

@@ -5,13 +5,16 @@ const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)}
 
 // The files in public/ are exact copies from brand/, and are never redrawn or recolored. Cloudflare serves them before the
 // home is asked, so they load without a sign-in.
-const ICONS = `<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml">` +
+const ICONS = `<link rel="icon" href="/icon-64.png" sizes="64x64" type="image/png"><link rel="icon" href="/icon.svg" type="image/svg+xml">` +
   `<link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">`;
 
+/** The ring with the lead and three members in it. The ring always stays, at every size. */
+const mark = (size: number) => `<picture><source srcset="/mark-for-dark.svg" media="(prefers-color-scheme:dark)"><img src="/mark-for-light.svg" alt="" width="${size}" height="${size}"></picture>`;
+
 /** The logo holds the name as a drawing, so the name is there as text too, for screen readers. On a very narrow screen the
- * icon in the logo would be 48 px or less. There the simple icon without the ring takes its place, next to that text. */
-const LOGO = `<span class="logo"><picture><source srcset="/logo-for-dark.svg" media="(prefers-color-scheme:dark)"><img src="/logo-for-light.svg" alt="" width="2184" height="512"></picture>` +
-  `<img class="small" src="/favicon.svg" alt="" width="40" height="40"><span class="name">Ringkeeper Agents</span></span>`;
+ * drawn name would be too small to read. There the mark takes its place, next to that text. */
+const LOGO = `<span class="logo"><span class="wide"><picture><source srcset="/logo-for-dark.svg" media="(prefers-color-scheme:dark)"><img src="/logo-for-light.svg" alt="" width="2184" height="512"></picture></span>` +
+  `<span class="small">${mark(48)}</span><span class="name">Ringkeeper Agents</span></span>`;
 
 const shell = (title: string, body: string, script = false) =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -29,7 +32,7 @@ export const noPasswordPage = () =>
 export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>Not found</h1><p><a href="/">Go to your home</a></p></main>`);
 
 export const homePage = () =>
-  shell("Ringkeeper Agents", `<header><a href="#/"><img src="/favicon.svg" alt="" width="28" height="28">Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
+  shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
 
 // The colors are Ringkeeper Connect's, which come from the Ringkeeper logo: alexyushkin/ringkeeper-connect,
@@ -44,7 +47,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:1rem;pa
 header a{display:flex;align-items:center;gap:.6rem;font-weight:600;color:inherit;text-decoration:none}
 header img,.logo img{border-radius:0}.logo{display:block}.logo .small{display:none}
 .logo .name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-@media(max-width:359px){.logo{display:flex;align-items:center;gap:.6rem;margin-bottom:1rem;font-size:1.35rem;font-weight:700}.logo picture{display:none}.logo .small{display:block}.logo .name{position:static;width:auto;height:auto;clip-path:none}}
+@media(max-width:359px){.logo{display:flex;align-items:center;gap:.6rem;margin-bottom:1rem;font-size:1.35rem;font-weight:700}.logo .wide{display:none}.logo .small{display:block}.logo .name{position:static;width:auto;height:auto;clip-path:none}}
 main{max-width:70rem;margin:0 auto;padding:1rem;display:grid;gap:1rem}
 main.narrow{max-width:26rem;padding-top:4rem;display:block}
 @media(min-width:56rem){main.two{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start}}
