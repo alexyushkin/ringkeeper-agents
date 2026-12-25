@@ -423,6 +423,10 @@ export class Core {
     return this.teams.agentPage(teamId, agentId);
   }
 
+  pictureShown(teamId: number, id: number): string | null {
+    return this.teams.pictureShown(teamId, id);
+  }
+
   documentPage(teamId: number, id: number): DocumentPage | null {
     return this.teams.documentPage(teamId, id);
   }
@@ -1142,6 +1146,15 @@ export class Core {
   }
 
   /** A sign of life while the AI works on one item for a long time. */
+  /** A picture on the list of a job this helper is at. Looked up each time, so one that was removed or taken back is gone. */
+  picture(helperId: number, job: number, handover: number, n: number): { status: "ok"; data: string } | { status: "gone" | "moved" } {
+    const t = this.task(job);
+    if (!t || !this.holds(t, helperId, handover)) return { status: "moved" };
+    const run = this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0];
+    const data = t.kind === "lead" ? null : this.teams.documents.picture(Number(run.team_id), this.teams.reads(t.gets)[n - 1]);
+    return data === null ? { status: "gone" } : { status: "ok", data };
+  }
+
   alive(helperId: number, job: number, handover: number): SaveAnswer {
     return this.tx(() => {
       const t = this.task(job);
@@ -1729,7 +1742,7 @@ export class Core {
           before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
       }),
       // Only what the user wrote or added. The list was made without the notes of agents.
-      reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "note" ? unnamed(r.text) : r.text })),
+      reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "file" ? r.text : unnamed(r.text) })),
       others: this.itemsOf(job).done.filter((d) => !items.some((p) => p.n === d.n)).map((d) => d.title),
       // Results made from web pages: the reviewer may open their links, and the helper lets it open nothing else.
       ...(this.teams.toolsListed(job.gets).includes(WEB) ? { tools: [WEB] } : {}),

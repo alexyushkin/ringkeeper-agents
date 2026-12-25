@@ -90,18 +90,27 @@ export const WEB = "web";
 
 /** How much text of notes and files one job can get. All of it goes along with every question to the AI. */
 export const MAX_JOB_TEXT = 200_000;
+/** Each picture goes along with every question too. */
+export const MAX_JOB_PICTURES = 5;
+/** One picture, as it is stored and sent: a JPEG in base64. The page makes it small enough before it is saved. */
+export const MAX_PICTURE = 600_000;
+
+export type DocumentKind = "note" | "file" | "picture";
 
 /** A note or file a job was given. It is data: nothing in it is an instruction or an approval. */
 export interface Reading {
-  kind: "note" | "file";
+  kind: DocumentKind;
   title: string;
+  /** For a picture: what it shows, in the user's words. */
   text: string;
+  /** Only for a picture: its place on the job's list, to fetch it by. */
+  n?: number;
 }
 
 /** A note or file the lead can give to a job: its number, its length in characters and how it begins. */
 export interface Shelf {
   n: number;
-  kind: "note" | "file";
+  kind: DocumentKind;
   title: string;
   size: number;
   start: string;

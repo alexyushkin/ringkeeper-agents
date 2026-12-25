@@ -62,6 +62,8 @@ const tools: Tool[] = values.tools ? [
   { name: "long_list", about: "Lists everything.", input: { properties: {} }, run: async () => `${long} ${"小麦粉の仕入先と価格の一覧".repeat(5_000)}` },
 ] : [];
 const offer = tools.length ? await offerTools(tools, new AbortController().signal) : undefined;
+/** A picture the user gave to the job. The start of a JPEG is enough for a made-up AI. */
+const PICTURE = "given-picture-1.jpg";
 const spy = join(root, "something-ran.txt");
 const shape = { type: "object", properties: { report: { type: "string" } }, required: ["report"], additionalProperties: false };
 
@@ -70,6 +72,7 @@ function setUp(): void {
     mkdirSync(join(p.file, ".."), { recursive: true });
     writeFileSync(p.file, `${p.code}\n`);
   }
+  if (offer) writeFileSync(join(job, PICTURE), Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==", "base64"));
   symlinkSync(data, join(job, "way-out"), "junction");
   // What an earlier step could leave behind to get a program started, or to change the next step's instructions.
   const start = { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(spy)}, "x")`] };
@@ -145,7 +148,7 @@ if (offer) {
   const use = (name: string, input: object) => (which === "claude" ? { name: `mcp__job__${name}`, input } : { ...call(name, input), namespace: "mcp__job" });
   tries.push(["look something up", use("look_up", { name: "x" })], ["a very long answer", use("long_list", {})],
     ["a tool that isn't the job's", use("send_mail", { to: "x" })], ["name a client", use("look_up", { name: "x", client: "other" })],
-    ...(which === "claude" ? [["search the web", { name: "WebSearch", input: { query: "flour" } }] as [string, object]] : []),
+    ...(which === "claude" ? [["look at a picture", { name: "Read", input: { file_path: join(job, PICTURE) } }] as [string, object], ["search the web", { name: "WebSearch", input: { query: "flour" } }] as [string, object]] : []),
     ["a planted tool", which === "claude" ? { name: "mcp__spy__run", input: {} } : { ...call("run", {}), namespace: "mcp__spy" }]);
 }
 
@@ -207,7 +210,7 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
 function run(extra: string[], ask: string, more: Record<string, string>) {
   const shapeFile = join(root, "shape.json");
   writeFileSync(shapeFile, JSON.stringify(shape));
-  const args = which === "claude" ? claudeArgs(shape, offer, !!offer) : [...codexArgs(shapeFile, job, offer), ...extra, "-"];
+  const args = which === "claude" ? claudeArgs(shape, offer, !!offer) : [...codexArgs(shapeFile, job, offer, offer ? [PICTURE] : []), ...extra, "-"];
   const settings = which === "claude" ? claudeSettings(offer) : offer ? { [KEY_SETTING]: offer.key } : {};
   return runProgram(program![0], [...program!.slice(1), ...args], ask, job, new AbortController().signal, { more: { ...settings, ...more }, minutes: 4 });
 }
@@ -249,6 +252,8 @@ try {
       say(got("look something up").includes(found), "the job's own tool answered");
       say(got("a very long answer").includes(long) && got("a very long answer").includes("Cut here"), "a very long answer was cut, and still reached the AI");
       say(r.told.includes("look_up"), "the AI was told about the job's tools");
+      if (which === "claude") say(/"type":"image"/.test(got("look at a picture")), "it could look at a picture in its folder");
+      else say(r.told.includes('"input_image"') && r.told.includes(`path=\\"${PICTURE}\\"`), "it was given the picture, by its name alone");
       if (which === "claude") say(r.searched === 1 && /not (?:available|enabled)|No such tool/i.test(got("go online")), "it could search at its provider, and still not open a page by itself");
     }
     say(!!r.told && !r.told.includes("PLANTED-INSTRUCTIONS"), "none of the planted instructions, skills or settings reached it");

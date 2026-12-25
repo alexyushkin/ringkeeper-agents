@@ -27,6 +27,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | questions | What the lead asked the user in a run, and the answer | one run |
 | documents | Notes and files: the name, the text, and who wrote it in which run, or that the user did. A removed one keeps only its number | one team |
 | shares | One note or file that the user let one other team read | the team that may read it |
+| pictures | The picture itself, for a row in documents that says what it shows | one team |
 
 Each job has a list of what it was given: the versions of its agent's skills, the rules that were in use, and the notes and files the lead chose for it. Changing or removing a skill or rule later doesn't change a job already given out. Notes and files are facts, so a job gets the text as it is when a computer takes the job, and nothing that was removed or taken back since. Teams can be removed, but their finished work stays.
 

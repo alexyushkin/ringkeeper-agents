@@ -2,12 +2,14 @@
 // It can be at several jobs at the same time, all of one team, each in its own folder with its own AI program.
 // Everything is written to this computer first and kept until the home confirms it, so a crash or a lost connection
 // costs at most the one result being worked on.
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Problem, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
-import { askAi, briefFor } from "./ai.ts";
+import { askAi, briefFor, pictureFile } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { Maker, askingFor } from "./changes.ts";
 import { NoAnswer, Refused, Removed } from "./client.ts";
@@ -68,6 +70,8 @@ export class Helper {
   /** The jobs an AI is working on right now, and how to stop each. */
   private readonly working = new Map<Job, { stop: AbortController; done: Promise<void> }>();
   /** When to ask the home for work next. */
+  /** The pictures of the jobs under way. Kept in memory only, never in the helper's own notes. */
+  private readonly seen = new Map<string, Buffer>();
   private askAt = 0;
   /** Until the home has answered once. */
   private fresh = true;
@@ -259,7 +263,7 @@ export class Helper {
     const folder = this.parts.store.jobFolder(job);
     const alive = setInterval(() => void this.stillMine(job), this.timing.alive);
     let a: Answer;
-    let tools: Tool[];
+    let tools: Tool[] = [];
     /** What the AI asks the user to change. It goes along with the result, and nothing happens here. */
     const wanted: Proposal[] = [];
     const hide = () => [this.parts.key, ...(this.parts.connect?.hide() ?? [])];
@@ -272,7 +276,7 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
-      a = await askAi(ai, briefFor(job), folder, stopped, tools, hide());
+      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, tools, hide()));
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
       if (stopped.aborted || !this.state.jobs.includes(job)) return;
@@ -339,6 +343,46 @@ export class Helper {
     this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message } : { why: "failed", message: a.message });
   }
 
+  /** Puts the job's pictures into its folder, anew for each step: the AI may write there. Null when all is well. */
+  private async pictures(job: Job, folder: string, stopped: AbortSignal): Promise<Answer | null> {
+    for (const r of [...(job.reads ?? [])]) {
+      if (!r.n) continue;
+      const key = `${job.id} ${job.handover} ${r.n}`;
+      while (!this.seen.has(key)) {
+        if (stopped.aborted) return { status: "failed", message: "Stopped." };
+        try {
+          const got = await this.parts.client.picture(job.id, job.handover, r.n);
+          if (got.status === "ok") this.seen.set(key, Buffer.from(got.data, "base64"));
+          else if (got.status === "gone") {
+            // The user removed it or took it back in the meantime.
+            job.reads = job.reads!.filter((x) => x !== r);
+            break;
+          } else {
+            this.movedOn(job.id, job.handover);
+            return { status: "failed", message: "The job moved on." };
+          }
+        } catch (e) {
+          if (e instanceof Refused) return { status: "failed", message: "A picture for this job couldn't be loaded from your home." };
+          if (!(e instanceof NoAnswer)) {
+            await this.stillMine(job);
+            return { status: "failed", message: "A picture for this job couldn't be loaded from your home." };
+          }
+          await new Promise<void>((r) => {
+            const t = setTimeout(r, this.timing.retry[0]);
+            stopped.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
+          });
+        }
+      }
+      const bytes = this.seen.get(key);
+      if (!bytes) continue;
+      const file = join(folder, pictureFile(r.n));
+      // Whatever the AI put in its place, even a folder.
+      rmSync(file, { recursive: true, force: true });
+      writeFileSync(file, bytes, { mode: 0o600 });
+    }
+    return null;
+  }
+
   /** The home says which AI does a job. An older home doesn't, and knows only one. */
   private aiName = (job: Job) => job.ai ?? this.parts.ais[0].name;
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.aiName(job) });
@@ -391,6 +435,7 @@ export class Helper {
   /** This computer no longer does this job. An AI still working on it is stopped, and there is room for another. */
   private letGo(job: Job): void {
     this.working.get(job)?.stop.abort();
+    for (const k of this.seen.keys()) if (k.startsWith(`${job.id} `)) this.seen.delete(k);
     this.state.jobs = this.state.jobs.filter((j) => j !== job);
     this.askAt = 0;
   }

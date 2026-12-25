@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, test } from "node:test";
 import { handle, pairingCode } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
@@ -42,7 +45,7 @@ const addHelper = async (me: Record<string, string>, name = "Laptop A") => {
 
 describe("signing in", () => {
   test("nothing is shown or changed without the password", async () => {
-    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"]]) {
+    for (const [m, p] of [["GET", "/api/overview"], ["POST", "/api/runs"], ["POST", "/api/pairing"], ["POST", "/api/helpers/1/remove"], ["POST", "/api/edit/save-rule"], ["GET", "/api/teams/1"], ["GET", "/api/teams/1/agents/1"], ["GET", "/api/teams/1/documents/1"], ["GET", "/api/teams/1/documents/1/picture"], ["POST", "/api/edit/save-document"], ["POST", "/api/edit/share"], ["GET", "/api/live"]]) {
       assert.equal((await send(m, p, m === "POST" ? { body: {} } : {})).status, 401, p);
     }
     assert.match(await (await send("GET", "/")).text(), /Your home's password/);
@@ -205,8 +208,30 @@ describe("the page", () => {
   });
 
   test("uses plain words", () => {
-    const all = [page.APP_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "");
+    const all = [page.APP_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "")
+      // Names inside the part that reads PDFs. Nobody sees them.
+      .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
     assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all));
+  });
+
+  test("the part that reads PDFs is exactly Mozilla's: pdfjs-dist 6.5.438, legacy/build", () => {
+    // To update it, take the three files from the npm package, look at what changed, and put the new sums here.
+    const sum = (f: string) => createHash("sha256").update(readFileSync(join(import.meta.dirname, "../public/pdf", f))).digest("hex");
+    assert.deepEqual(["pdf.min.mjs", "pdf.worker.min.mjs", "LICENSE"].map(sum), ["522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42", "b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31", "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"]);
+  });
+
+  test("a picture is only ever shown as a JPEG, to the signed-in user or a computer that is at its job", async () => {
+    const me = await signIn();
+    const picture = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5]).toString("base64");
+    const made = await send("POST", "/api/edit/save-document", { headers: me, body: { team: 1, kind: "picture", title: "Window", text: "Our window", picture } });
+    const { id } = (await made.json()) as { id: number };
+    const r = await send("GET", `/api/teams/1/documents/${id}/picture`, { headers: me });
+    assert.deepEqual([r.status, r.headers.get("Content-Type"), r.headers.get("X-Content-Type-Options"), Buffer.from(await r.arrayBuffer()).toString("base64")], [200, "image/jpeg", "nosniff", picture]);
+    assert.equal((await send("GET", "/api/teams/1/documents/99/picture", { headers: me })).status, 404);
+    const { auth } = await addHelper(me);
+    const asked = (headers?: Record<string, string>) => send("POST", "/helper/picture", { from: null, headers, body: { job: 1, handover: 1, n: 1 } });
+    assert.equal((await asked()).status, 401);
+    assert.deepEqual(await (await asked(auth)).json(), { status: "moved" });
   });
 
   test("may only load and call the home itself", async () => {

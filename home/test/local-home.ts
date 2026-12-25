@@ -1,7 +1,9 @@
 // The whole home without Cloudflare: the same routes and logic, over Node's own web server.
 // There are no live connections here, so helpers fall back to asking.
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { handle } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import { Problem } from "../src/shared/check.ts";
@@ -40,6 +42,11 @@ export async function startLocalHome(hold?: number, reviewer = false) {
     req.on("data", (b: Buffer) => parts.push(b));
     req.on("end", async () => {
       if (net.down) return req.socket.destroy();
+      // As Cloudflare does, before the home is asked.
+      if (/^\/pdf\/[\w.]+$/.test(req.url ?? "")) {
+        const file = join(import.meta.dirname, "../public", req.url!);
+        if (existsSync(file)) return res.writeHead(200, { "Content-Type": "text/javascript" }).end(readFileSync(file));
+      }
       const body = Buffer.concat(parts);
       const r = await handle(
         new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: body.length ? body : undefined }),

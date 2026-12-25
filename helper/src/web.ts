@@ -12,10 +12,13 @@ import { hideSecrets } from "../../home/src/shared/secrets.ts";
 import { WEB } from "../../home/src/shared/types.ts";
 import type { Job } from "../../home/src/shared/types.ts";
 import { readHtml } from "./html.ts";
+import { readPdf } from "./pdf.ts";
 import { ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
 const MAX_BYTES = 5_000_000;
+/** A PDF is of use only as a whole. */
+const MAX_PDF = 20_000_000;
 const PAGE_MS = 25_000;
 const MAX_HOPS = 5;
 /** What the AI gets at a time. Together with the lines above it, it stays under MAX_TOOL_TEXT. */
@@ -81,14 +84,14 @@ function get(u: URL, reach: Reach, signal: AbortSignal): Promise<IncomingMessage
     const how = u.protocol === "https:" ? secure : plain;
     // agent: false, so no connection is kept and no other setting of this computer comes into it.
     const req = how(u, { method: "GET", agent: false, lookup: finder(reach), signal, headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; RingkeeperAgents/0.1)", Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "en,*;q=0.5", "Accept-Encoding": "gzip, br, deflate",
+      "User-Agent": "Mozilla/5.0 (compatible; RingkeeperAgents/0.1)", Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5", "Accept-Language": "en,*;q=0.5", "Accept-Encoding": "gzip, br, deflate",
     } }, done);
     req.on("error", failed).end();
   });
 }
 
 /** Everything, or the beginning if it is too much. Counted after unpacking, so a small file can't turn into a huge one. */
-async function body(res: IncomingMessage): Promise<{ bytes: Buffer; cut: boolean }> {
+async function body(res: IncomingMessage, most = MAX_BYTES): Promise<{ bytes: Buffer; cut: boolean }> {
   const how = (res.headers["content-encoding"] ?? "").trim().toLowerCase();
   const unpack = how === "gzip" || how === "x-gzip" ? createGunzip() : how === "br" ? createBrotliDecompress() : how === "deflate" ? createInflate() : null;
   if (!unpack && how && how !== "identity") throw new ToolSays("The page came in a form that can't be read.");
@@ -98,7 +101,7 @@ async function body(res: IncomingMessage): Promise<{ bytes: Buffer; cut: boolean
   try {
     for await (const p of (unpack ?? res) as AsyncIterable<Buffer>) {
       parts.push(p);
-      if ((size += p.length) > MAX_BYTES) return { bytes: Buffer.concat(parts).subarray(0, MAX_BYTES), cut: true };
+      if ((size += p.length) > most) return { bytes: Buffer.concat(parts).subarray(0, most), cut: true };
     }
   } finally {
     res.destroy();
@@ -156,9 +159,14 @@ export async function openPage(address: string, signal: AbortSignal, reach: Reac
       const type = (res.headers["content-type"] ?? "").toLowerCase();
       const kind = type.split(";")[0].trim();
       const html = kind === "text/html" || kind === "application/xhtml+xml";
+      if (kind === "application/pdf") {
+        const { bytes, cut } = await body(res, MAX_PDF);
+        if (cut) throw new ToolSays("This PDF is too big to read here. Use another source.");
+        return { url: u.href, ...(await readPdf(bytes, signal)), links: [], hops };
+      }
       if (!html && kind && !kind.startsWith("text/") && !/^application\/(?:[\w.-]+\+)?(?:json|xml)$/.test(kind)) {
         res.destroy();
-        throw new ToolSays("This isn't a page with text. PDFs, pictures and other files can't be read here yet.");
+        throw new ToolSays("This is neither a page with text nor a PDF. Pictures and other files can't be read here.");
       }
       const { bytes, cut } = await body(res);
       if (!html && bytes.subarray(0, 4_096).includes(0)) throw new ToolSays("This isn't a page with text.");
@@ -209,7 +217,7 @@ export class Web {
     this.known = review ? new Set(links) : new Set([...this.before, ...inText([job.goal, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
     this.tool = {
       name: OPEN, web: review ? "links" : "any",
-      about: `Opens a public web page and returns its text with the links on it.${review ? " Only the links of the results you check can be opened." : ""} It only reads: it can't sign in, fill in a form or press a button. A long page comes in parts.`,
+      about: `Opens a public web page or PDF and returns its text with the links on it.${review ? " Only the links of the results you check can be opened." : ""} It only reads: it can't sign in, fill in a form or press a button. A long page comes in parts.`,
       input: { properties: { address: { type: "string", description: "The full address, with https://" }, part: { type: "integer", minimum: 1, description: "Which part of a long page. 1 if left out." } }, required: ["address"] },
       run: async ({ address, part }, signal) => {
         if (typeof address !== "string") throw new ToolSays("The address isn't readable.");
@@ -221,7 +229,7 @@ export class Web {
         if (!Number.isInteger(n) || n < 1 || n > parts) throw new ToolSays(`This page has ${parts === 1 ? "only one part" : `${parts} parts`}.`);
         const text = page.text.slice((n - 1) * PART, n * PART).toWellFormed();
         return [`Page: ${page.title || "(no title)"}`, `Address: ${page.url}`, ...(parts > 1 ? [`Part ${n} of ${parts}`] : []), "",
-          text || "(There is no text on this page. It may only show something in a browser. Use another source.)", ...(page.cut && n === parts ? ["", "(The page goes on, but it is too long to read further.)"] : [])].join("\n");
+          text || "(There is no text on this page. It may only show something in a browser, or be a scan. Use another source.)", ...(page.cut && n === parts ? ["", "(The page goes on, but it is too long to read further.)"] : [])].join("\n");
       },
     };
   }

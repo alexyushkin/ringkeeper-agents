@@ -4,12 +4,13 @@
 import type { Row, Sql } from "./core.ts";
 import { Problem } from "./shared/check.ts";
 import { hideSecrets } from "./shared/secrets.ts";
-import { MAX_JOB_TEXT } from "./shared/types.ts";
-import type { NewNote, Reading, Shelf } from "./shared/types.ts";
+import { MAX_JOB_PICTURES, MAX_JOB_TEXT, MAX_PICTURE } from "./shared/types.ts";
+import type { DocumentKind, NewNote, Reading, Shelf } from "./shared/types.ts";
 
 /** All of it goes along with every question to the AI, so a file is text and not too long. */
 export const MAX_FILE = 100_000;
 const MAX_NOTE = 10_000;
+const MAX_SHOWS = 1_000;
 const MAX_TITLE = 120;
 /** For one team. The agents may fill only half of it, so there is always room for the user. */
 const MAX_DOCUMENTS = 100;
@@ -26,6 +27,8 @@ export const DOCUMENT_TABLES = [
     changed_at INTEGER NOT NULL, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS shares (to_team INTEGER NOT NULL, from_team INTEGER NOT NULL, id INTEGER NOT NULL,
     made_at INTEGER NOT NULL, PRIMARY KEY (to_team, from_team, id)) WITHOUT ROWID`,
+  // Apart from documents, whose text says what a picture shows: only somebody who looks at one loads it.
+  `CREATE TABLE IF NOT EXISTS pictures (team_id INTEGER NOT NULL, id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (team_id, id))`,
 ];
 
 /** One line on a job's list: whose it is, its number there, and its name for the pages. */
@@ -33,7 +36,7 @@ export type Listed = [team: number, id: number, title: string];
 
 export interface DocumentLine {
   id: number;
-  kind: "note" | "file";
+  kind: DocumentKind;
   title: string;
   size: number;
   /** Who wrote it: "You", or the agent's name. */
@@ -47,7 +50,7 @@ export interface DocumentLine {
 export interface TeamDocuments {
   documents: DocumentLine[];
   /** What other teams' notes and files this one may read. */
-  shared: { team: number; teamName: string; id: number; kind: "note" | "file"; title: string; size: number }[];
+  shared: { team: number; teamName: string; id: number; kind: DocumentKind; title: string; size: number }[];
 }
 
 export interface DocumentPage extends DocumentLine {
@@ -62,7 +65,7 @@ export interface DocumentPage extends DocumentLine {
 type Sent = Record<string, unknown>;
 /** Everything but the text, which can be long: a page or a list never loads it. */
 const LINE = "d.team_id, d.id, d.kind, d.title, d.version, d.agent_id, d.run_id, d.changed_at, LENGTH(d.text) AS size";
-const kindOf = (r: Row) => r.kind as "note" | "file";
+const kindOf = (r: Row) => r.kind as DocumentKind;
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";
 
 /** A shared one, seen from the team it was shared with. Both teams must still have the same client. */
@@ -93,6 +96,7 @@ export class Documents {
     const found = chosen.filter((c) => this.readable(team, c));
     const size = found.reduce((n, c) => n + Number(this.readable(team, c)!.size), 0);
     if (size > MAX_JOB_TEXT) throw new Problem(`The lead gave one job ${size} characters of notes and files, and at most ${MAX_JOB_TEXT} fit.`);
+    if (found.filter((c) => this.readable(team, c)!.kind === "picture").length > MAX_JOB_PICTURES) throw new Problem(`The lead gave one job more than ${MAX_JOB_PICTURES} pictures.`);
     return found;
   }
 
@@ -103,10 +107,16 @@ export class Documents {
 
   /** The texts on a job's list, as they are now. Read for the job's own team. */
   read(team: number, list: Listed[]): Reading[] {
-    return list.flatMap((l) => {
+    return list.flatMap((l, i) => {
       const d = this.readable(team, l, ", d.text");
-      return d ? [{ kind: kindOf(d), title: l[2], text: String(d.text) }] : [];
+      return d ? [{ kind: kindOf(d), title: l[2], text: String(d.text), ...(d.kind === "picture" ? { n: i + 1 } : {}) }] : [];
     });
+  }
+
+  /** One picture, if this team may still look at it. */
+  picture(team: number, listed: Listed | undefined): string | null {
+    const d = listed && this.readable(team, listed);
+    return d?.kind === "picture" ? String(this.sql("SELECT data FROM pictures WHERE team_id = ? AND id = ?", d.team_id, d.id)[0].data) : null;
   }
 
   /** What the lead sees: the beginning of each. n is its place on the lead's list. */
@@ -176,29 +186,36 @@ export class Documents {
   // ---------- What the user changes. The team was looked up by the caller ----------
 
   save(team: Row, sent: Sent): { id: number } {
-    const kind = sent.kind === "file" ? "file" : "note";
-    const what = kind === "file" ? "The file" : "The note";
+    const kind = sent.kind === "file" || sent.kind === "picture" ? sent.kind : "note";
+    const what = `The ${kind}`;
     const title = this.clean(typeof sent.title === "string" ? sent.title.replace(/\s+/g, " ") : sent.title, `${what}'s name`, MAX_TITLE);
-    const written = this.clean(sent.text, what, kind === "file" ? MAX_FILE : MAX_NOTE);
+    const written = kind === "picture" ? this.clean(sent.text, "What the picture shows", MAX_SHOWS) : this.clean(sent.text, what, kind === "file" ? MAX_FILE : MAX_NOTE);
     const all = this.own(Number(team.id));
     const before = sent.id === undefined ? null : all.find((d) => d.id === sent.id && d.kind === kind);
     if (before === undefined) throw new Problem(`That ${kind} isn't here any more. Reload the page.`);
+    // Without a new one, a picture that is changed stays as it is.
+    const data = kind !== "picture" || (before && sent.picture === undefined) ? null : this.jpeg(sent.picture);
     // The same again, for example because our answer was lost: nothing to do.
     const twin = all.find((d) => String(d.title).toLowerCase() === title.toLowerCase());
-    const same = () => this.sql("SELECT text FROM documents WHERE team_id = ? AND id = ?", team.id, twin!.id)[0].text === written;
+    const same = () => this.sql("SELECT text FROM documents WHERE team_id = ? AND id = ?", team.id, twin!.id)[0].text === written
+      && (data === null || this.sql("SELECT data FROM pictures WHERE team_id = ? AND id = ?", team.id, twin!.id)[0].data === data);
     if (twin && twin.title === title && twin.kind === kind && (!before || twin === before) && same()) return { id: Number(twin.id) };
     if (twin && twin !== before) throw new Problem(`This team already has a ${twin.kind} called ${twin.title}. Choose another name, or change that one.`);
     if (!before) {
       if (all.length >= MAX_DOCUMENTS) throw new Problem(`A team can have at most ${MAX_DOCUMENTS} notes and files. Remove one first.`);
-      return { id: this.add(Number(team.id), kind, title, written, null, null) };
+      const id = this.add(Number(team.id), kind, title, written, null, null);
+      if (data !== null) this.sql("INSERT INTO pictures (team_id, id, data) VALUES (?, ?, ?)", team.id, id, data);
+      return { id };
     }
     if (before.version !== sent.version) throw new Problem(CHANGED);
     this.sql("UPDATE documents SET title = ?, text = ?, version = version + 1, changed_at = ? WHERE team_id = ? AND id = ?", title, written, this.now(), team.id, before.id);
+    if (data !== null) this.sql("UPDATE pictures SET data = ? WHERE team_id = ? AND id = ?", data, team.id, before.id);
     return { id: Number(before.id) };
   }
 
   remove(team: Row, id: unknown): { id: number } {
     this.sql("UPDATE documents SET removed = 1, title = '', text = '' WHERE team_id = ? AND id = ?", team.id, Number(id));
+    this.sql("DELETE FROM pictures WHERE team_id = ? AND id = ?", team.id, Number(id));
     this.sql("DELETE FROM shares WHERE from_team = ? AND id = ?", team.id, Number(id));
     return { id: Number(id) };
   }
@@ -230,10 +247,17 @@ export class Documents {
   private clean(v: unknown, what: string, max: number): string {
     if (typeof v !== "string" || !v.trim()) throw new Problem(`${what} is empty.`);
     // A Word file, a picture or a PDF holds these. Text never does.
-    if (/[\0-\x08\x0e-\x1f]/.test(v) || /^(?:%PDF|\{\\rtf)/.test(v)) throw new Problem(`${what} isn't plain text. Text files such as .txt, .md and .csv work. PDFs, pictures and Word or Excel files don't work yet.`);
+    if (/[\0-\x08\x0e-\x1f]/.test(v) || /^(?:%PDF|\{\\rtf)/.test(v)) throw new Problem(`${what} isn't plain text. Text files such as .txt, .md and .csv work, and PDFs with text in them. Word and Excel files don't work yet: save them as PDF or .csv.`);
     if (v.length > max) throw new Problem(`${what} is too long (${v.length} characters, at most ${max}). ${max === MAX_FILE ? "Split it up, or leave out what the team doesn't need." : "Shorten it."}`);
     if (hideSecrets(v) !== v) throw new Problem(`${what} seems to hold a key or password. Take it out: an agent never needs one.`);
     return v.trim();
+  }
+
+  /** What the page made of the chosen picture. It is always shown and sent on as a JPEG, so nothing else is taken. */
+  private jpeg(v: unknown): string {
+    if (typeof v !== "string" || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v) || v.length % 4) throw new Problem("This picture isn't readable. Choose a JPEG or PNG.");
+    if (v.length > MAX_PICTURE) throw new Problem("This picture is too big. Make it smaller, or show only the part that matters.");
+    return v;
   }
 
   private own(team: number): Row[] {
@@ -250,7 +274,7 @@ export class Documents {
     return free;
   }
 
-  private add(team: number, kind: "note" | "file", title: string, written: string, agent: number | null, run: number | null): number {
+  private add(team: number, kind: DocumentKind, title: string, written: string, agent: number | null, run: number | null): number {
     // Counted over removed ones too, so a number never comes back.
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM documents WHERE team_id = ?", team)[0].id);
     this.sql("INSERT INTO documents (team_id, id, kind, title, text, version, agent_id, run_id, changed_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)", team, id, kind, title, written, agent, run, this.now());
