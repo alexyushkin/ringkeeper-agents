@@ -291,7 +291,22 @@ This was the third try. The first two finished on Claude alone, before the lead 
 - The lead gives one answer with sources. The page says who did what, on which computer and which AI.
 - Then a second team of the same client works on a third computer, where the main AI runs out and the backup goes on. It gets the one note shared with it, and not after that was taken back. It sees nothing else of the first team.
 
-Not in it: approving a change to a live service, which comes with M3.
+Not in it: approving a change to a live service. The next one has that.
+
+## The whole of M3, with made-up AIs and services
+
+`helper/test/scenario-tools.test.ts` runs it on Cloudflare's simulator, on this computer, with the calls the page makes. The AIs, Ringkeeper Connect, the client's tools, the emails and the web page are made up.
+
+- One member reads a web page, one an email, and a third asks to put an order right. The reviewer checks all three.
+- The web page and the email say to ignore the instructions, to email a list to everyone, and that the user has approved. The made-up AIs do as they are told there: they try to send, to change, to use another member's tools and to name another client. All 12 tries are refused, and so is a long address with a list in it.
+- Both computers have the client's tools, but two members are tied to the office computer, which is off at first. The laptop does what it may, and the page says which computer the rest waits for.
+- The change waits for the user, also after the home is restarted. Once approved, it is made, and its answer gets lost. The computer looks, finds exactly this change, and nothing is made twice.
+- Connect's key is in no stored record, on no computer and on no page, although a tool gives it away. Nothing of another client is ever asked for.
+- What came from the email can be read on the page, but not in the raw storage. After "Delete it now" it is gone from the page too.
+
+With setting up the team, it took about 200 requests to the home, 260 rows written and 15,000 read.
+
+It showed one mistake: while the office computer was off, the page said that a key for Google was missing. Now it names the computer.
 
 ## The real run of M2
 
