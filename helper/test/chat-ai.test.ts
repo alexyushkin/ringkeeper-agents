@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { OLLAMA, OPENROUTER } from "../../home/src/shared/chat.ts";
 import type { Service } from "../../home/src/shared/chat.ts";
+import type { Effort } from "../../home/src/shared/models.ts";
 import { readItem } from "../../home/src/shared/check.ts";
 import { askAi } from "../src/ai.ts";
 import type { Answer, Brief } from "../src/ai.ts";
@@ -166,7 +167,7 @@ describe("OpenRouter's refusals", () => {
     assert.equal(services.questions.length, 0);
   });
 
-  test("busy means a short wait, or the one it asks for", async () => {
+  test("a service that doesn't answer means a short wait, or the one it asks for", async () => {
     for (const code of [408, 429, 502, 503]) {
       const a = await says({ code });
       assert.ok(a.status === "limit" && a.until! > Date.now() + 200_000 && a.until! <= Date.now() + 300_000, String(code));
@@ -176,7 +177,7 @@ describe("OpenRouter's refusals", () => {
       assert.ok(a.status === "limit" && a.until! <= Date.now() + 30_000, String(code));
     }
     const cut = await says("hang up");
-    assert.ok(cut.status === "limit" && /busy/.test(cut.message));
+    assert.ok(cut.status === "limit" && cut.what === "down" && /doesn't answer/.test(cut.message));
     assert.match(use().split("\n").at(-1)!, /input=unknown cached=unknown output=unknown dollars=unknown$/, "a question without an answer may still have cost something");
   });
 
@@ -244,6 +245,24 @@ describe("Ollama's refusals", () => {
   });
 });
 
+describe("how hard a model thinks", () => {
+  test("it is told only what it knows, or the next lower one, and nothing where nobody can choose it", async () => {
+    for (const [which, model, wanted, told] of [
+      [OPENROUTER, "made-up/thinks", "high", "high"], [OPENROUTER, "made-up/thinks-little", "high", "medium"], [OPENROUTER, "made-up/thinks-its-way", "high", undefined], [OPENROUTER, "made-up/writer", "low", undefined],
+      [OLLAMA, "thinks:1", "max", "high"], [OLLAMA, "made-up", "low", undefined],
+    ] as [string, string, Effort, Effort | undefined][]) {
+      services.asked.length = 0;
+      if (which === OLLAMA && !services.local.some((m) => m.name === model)) services.local.push({ name: model, model });
+      const a = await askAi(chatAi({ ...service(which), model }, folder), member, join(folder, "job"), never, [], [KEY], "", undefined, wanted);
+      assert.ok(a.status === "ok", JSON.stringify(a));
+      const [q] = services.questions;
+      assert.deepEqual([a.effort, which === OPENROUTER ? q.reasoning?.effort : q.think], [told, told], `${model} ${wanted}`);
+    }
+    await ask(OPENROUTER);
+    assert.ok(!("reasoning" in services.questions.at(-1)!), "without a choice nothing is said");
+  });
+});
+
 describe("a model chosen for one agent", () => {
   const with_ = (which: string, model: string) => askAi(chatAi(service(which), folder), member, join(folder, "job"), never, [], [KEY], model);
 
@@ -263,12 +282,12 @@ describe("a model chosen for one agent", () => {
       [OLLAMA, "gone:latest", /doesn't have the model gone:latest/], [OLLAMA, "simple", /can't use tools/], [OLLAMA, "far:cloud", /runs on Ollama's computers/], [OLLAMA, "--help", /isn't the name/],
     ] as const) {
       const a = await with_(which, model);
-      assert.ok(a.status === "failed" && why.test(a.message), JSON.stringify([model, a]));
+      assert.ok(a.status === "failed" && a.what === "model" && why.test(a.message), JSON.stringify([model, a]));
     }
     assert.equal(services.questions.length, 0);
     services.does = () => ({ code: 404 });
     const nobody = await with_(OPENROUTER, "made-up/other");
-    assert.ok(nobody.status === "failed" && /nobody for the model/.test(nobody.message));
+    assert.ok(nobody.status === "failed" && nobody.what === "model" && /nobody for the model/.test(nobody.message));
   });
 
   test("a key without a limit is still the computer's problem", async () => {

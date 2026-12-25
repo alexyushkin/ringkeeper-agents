@@ -66,6 +66,7 @@ export interface HelperParts {
 }
 
 /** What a job is called in this window. A title can say what was found in Google, and a window can be kept as a log. */
+const what = (a: { what?: GiveBack["what"] }) => (a.what ? { what: a.what } : {});
 const titled = (job: Job) => (job.google ? "a job that may read from Google" : `"${job.title}"`);
 
 export class Helper {
@@ -344,7 +345,7 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
-      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted));
+      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort));
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
       if (stopped.aborted || !this.state.jobs.includes(job)) return;
@@ -358,7 +359,7 @@ export class Helper {
     // Stopped, or the job moved on: whatever the AI said no longer counts.
     if (stopped.aborted || !this.state.jobs.includes(job)) return;
     if (a.status === "ok") {
-      const stamp = { ...this.stamp(job), ...(a.model ? { model: a.model } : {}) };
+      const stamp = { ...this.stamp(job), ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}) };
       try {
         const value = hideSecretsIn(a.value, hide());
         if (job.kind === "lead") {
@@ -403,7 +404,7 @@ export class Helper {
       return this.giveBack(job, { why: "trouble", what: a.what, message, ...all() });
     }
     this.parts.say(a.message);
-    this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message, ...all() } : { why: "failed", message: a.message, ...all() });
+    this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message, ...what(a), ...all() } : { why: "failed", message: a.message, ...what(a), ...all() });
   }
 
   /** Puts the job's pictures into its folder, anew for each step: the AI may write there. Null when all is well. */

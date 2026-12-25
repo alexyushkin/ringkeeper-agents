@@ -2,6 +2,8 @@
 // computer. The helper and the home both use this, so it needs nothing from either: whoever uses it says how to send.
 // Checked on December 25, 2026 against https://openrouter.ai/docs (chat completions, tool calling, structured outputs,
 // provider routing, errors, limits) and https://docs.ollama.com (api/chat, api/tags, context-length, cloud).
+import { upTo } from "./models.ts";
+import type { Effort } from "./models.ts";
 import type { Trouble } from "./trouble.ts";
 
 export const OPENROUTER = "OpenRouter";
@@ -32,6 +34,8 @@ export interface Service {
   key?: string;
   /** Only for Ollama: how much it keeps in mind at once. */
   context?: number;
+  /** How hard it thinks, only if the model knows this word. */
+  effort?: Effort;
 }
 
 export interface ChatTool {
@@ -63,9 +67,11 @@ export interface Used {
 
 export type ChatEnd =
   | { status: "ok"; value: unknown }
-  | { status: "limit"; until?: number; message: string }
+  /** down: the service doesn't answer. Nothing is used up. */
+  | { status: "limit"; until?: number; message: string; what?: "down" }
   | { status: "trouble"; what: Trouble; detail?: string; /** Only this model can't be used. */ model?: true }
-  | { status: "failed"; message: string };
+  /** model: the chosen model can't be used here. */
+  | { status: "failed"; message: string; what?: "model" };
 
 type Json = Record<string, any>;
 type Call = { id?: string; name: string; input: unknown };
@@ -110,7 +116,7 @@ async function ask(s: Service, path: string, body: Json | null, send: Send, sign
   throw new Ended(wrong(s, got, said));
 }
 
-const busy = (s: Service, wait = BUSY): ChatEnd => ({ status: "limit", until: Date.now() + wait, message: `${s.name} is too busy right now.` });
+const busy = (s: Service, wait = BUSY): ChatEnd => ({ status: "limit", what: "down", until: Date.now() + wait, message: `${s.name} doesn't answer right now.` });
 
 /** Goes by the numbers the service documents, never by its words: those can hold parts of the question or the key. */
 function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
@@ -148,7 +154,7 @@ const toolList = (tools: ChatTool[]) => tools.map((t) => ({ type: "function", fu
 async function turn(s: Service, q: ChatQuestion, messages: Json[], finish: boolean, send: Send, signal: AbortSignal): Promise<Turn> {
   if (isRouter(s)) {
     const got = await ask(s, "/chat/completions", {
-      model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT,
+      model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT, ...(s.effort ? { reasoning: { effort: s.effort } } : {}),
       // Every question of a talk with tools has to list them.
       ...(q.tools.length ? { tools: toolList(q.tools), tool_choice: finish ? "none" : "auto" } : {}),
       ...(finish ? { response_format: { type: "json_schema", json_schema: { name: q.answer.name, strict: true, schema: q.answer.shape } } } : {}),
@@ -174,7 +180,7 @@ async function turn(s: Service, q: ChatQuestion, messages: Json[], finish: boole
   const long = messages.reduce((n, m) => n + size({ ...m, images: undefined }), size(q.tools));
   if (long / 2.5 > context - Math.min(MOST_OUT, context / 4)) throw failed("This step is too long for the local model on this computer.");
   const got = await ask(s, "/api/chat", {
-    model: s.model, messages, stream: false, options: { num_ctx: context, num_predict: Math.min(MOST_OUT, Math.floor(context / 4)) },
+    model: s.model, messages, stream: false, ...(s.effort ? { think: s.effort } : {}), options: { num_ctx: context, num_predict: Math.min(MOST_OUT, Math.floor(context / 4)) },
     // Asked for both at once, a model would have to answer instead of using a tool.
     ...(finish ? { format: q.answer.shape } : q.tools.length ? { tools: toolList(q.tools) } : {}),
   }, send, signal);
@@ -268,7 +274,27 @@ export async function look(s: Service, send: Send, signal: AbortSignal): Promise
 }
 
 /** A model chosen for one agent that can't be used is that agent's problem. The others go on with the standard one. */
-export const chosenOnly = (end: ChatEnd): ChatEnd => (end.status === "trouble" && end.model ? { status: "failed", message: end.detail ?? "This model can't be used." } : end);
+export const chosenOnly = (end: ChatEnd): ChatEnd => (end.status === "trouble" && end.model ? { status: "failed", what: "model", message: end.detail ?? "This model can't be used." } : end);
+
+/** How hard the model can be told to think: the wanted effort, or the next lower one it knows. Empty: it isn't told, because
+ * the model doesn't know any, or nobody can say. This costs nothing. */
+export async function effortFor(s: Service, wanted: Effort, send: Send, signal: AbortSignal): Promise<Effort | ""> {
+  try {
+    if (isRouter(s)) {
+      const id = s.model.replace(/:(nitro|floor|exacto)$/, "");
+      const { data } = await ask(s, "/models", null, send, signal);
+      const can = object((Array.isArray(data) ? data : []).map(object).find((x) => x?.id === id)?.reasoning);
+      // null there means every one, and nothing at all that it can't be chosen.
+      if (!can || can.supported_efforts === undefined) return "";
+      return can.supported_efforts === null ? wanted : upTo(wanted, Array.isArray(can.supported_efforts) ? can.supported_efforts : []);
+    }
+    const values = object((await ask(s, "/api/show", { model: s.model }, send, signal)).thinking)?.values;
+    return upTo(wanted, Array.isArray(values) ? values : []);
+  } catch (e) {
+    if (e instanceof Ended) return "";
+    throw e;
+  }
+}
 
 /** The models Ollama has on this computer. Those that run on Ollama's computers are left out. */
 export async function installed(s: Service, send: Send, signal: AbortSignal): Promise<string[]> {

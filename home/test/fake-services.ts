@@ -14,8 +14,8 @@ export interface Asked {
 export type Does = { calls: { name: string; input: unknown }[] } | { text: string; cut?: true } | { code: number; error?: Json; after?: string; inside?: true } | "hang up" | "wait";
 
 const PARTS = {
-  openrouter: ["model", "messages", "stream", "max_completion_tokens", "tools", "tool_choice", "response_format", "provider"],
-  ollama: ["model", "messages", "stream", "options", "tools", "format"],
+  openrouter: ["model", "messages", "stream", "max_completion_tokens", "tools", "tool_choice", "response_format", "provider", "reasoning"],
+  ollama: ["model", "messages", "stream", "options", "tools", "format", "think"],
 };
 
 export class FakeServices {
@@ -29,6 +29,9 @@ export class FakeServices {
   models: Json[] = [
     { id: "made-up/writer", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000 },
     { id: "made-up/other", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000 },
+    { id: "made-up/thinks", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000, reasoning: { supported_efforts: null } },
+    { id: "made-up/thinks-little", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000, reasoning: { supported_efforts: ["low", "medium"] } },
+    { id: "made-up/thinks-its-way", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000, reasoning: { default_enabled: true } },
     { id: "made-up/plain", supported_parameters: ["max_tokens"], context_length: 200_000 },
     { id: "made-up/short", supported_parameters: ["tools", "structured_outputs"], context_length: 8_000 },
   ];
@@ -45,7 +48,7 @@ export class FakeServices {
     if (req.url === "/key") return end(200, { data: { label: "made up", limit: this.limit, limit_remaining: this.limit === null ? null : this.left } });
     if (req.url === "/models") return end(200, { data: this.models });
     if (req.url === "/api/tags") return end(200, { models: this.local });
-    if (req.url === "/api/show") return end(200, { capabilities: body.model.startsWith("simple") ? ["completion"] : ["completion", "tools"] });
+    if (req.url === "/api/show") return end(200, { capabilities: body.model.startsWith("simple") ? ["completion"] : ["completion", "tools"], ...(body.model.startsWith("thinks") ? { thinking: { values: ["low", "medium", "high"], default: "medium" } } : {}) });
     if (req.url !== "/chat/completions" && req.url !== "/api/chat") return end(404, { error: "not here" });
     const problem = this.problemWith(router ? "openrouter" : "ollama", body);
     if (problem) return end(400, router ? { error: { code: 400, message: problem } } : { error: problem });

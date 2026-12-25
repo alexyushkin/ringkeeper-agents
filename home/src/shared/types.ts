@@ -1,6 +1,7 @@
 // What the home and the helper say to each other. Nothing here belongs to one AI provider.
 
 import type { TeamPlan } from "./plan.ts";
+import type { Effort } from "./models.ts";
 import type { Trouble } from "./trouble.ts";
 
 /** Where something was read, and when. */
@@ -216,6 +217,8 @@ export interface Job {
   ai?: string;
   /** The model the user chose for that AI. Without it, the AI's standard one. */
   model?: string;
+  /** How hard it thinks. Without it, as that AI does by itself. */
+  effort?: Effort;
   member: { name: string; instructions: string; version: number };
   /** Its agent's own skills, and the rules for everyone in the team. A helper from before M2 ignores them. */
   skills: { title: string; text: string }[];
@@ -295,6 +298,8 @@ export interface SaveItem {
   ai: string;
   /** The model that did it, where the helper knows. */
   model?: string;
+  /** How hard it was told to think. */
+  effort?: Effort;
   n: number;
   item: Item;
   changes?: Proposal[];
@@ -306,6 +311,7 @@ export interface FinishJob {
   handover: number;
   ai: string;
   model?: string;
+  effort?: Effort;
   /** Only for the lead's own job. */
   move?: LeadMove;
   /** Only for the reviewer's job: one for each result. */
@@ -323,8 +329,9 @@ export interface GiveBack {
   why: "limit" | "failed" | "trouble" | "tools";
   /** For tools: what it can reach now. */
   report?: ToolReport;
-  /** For trouble: what is wrong. */
-  what?: Trouble;
+  /** For trouble: what is wrong. For limit: down, if the AI's service doesn't answer, which has nothing to do with the plan.
+   * For failed: model, if the AI can't start the chosen model. A home that doesn't know these two goes by the reason alone. */
+  what?: Trouble | "down" | "model";
   /** When the AI can be tried again, if known. */
   until?: number;
   message: string;

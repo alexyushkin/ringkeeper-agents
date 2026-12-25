@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
 import { stepName } from "../../home/src/shared/brief.ts";
 import type { Brief } from "../../home/src/shared/brief.ts";
-import type { Model } from "../../home/src/shared/models.ts";
+import type { Effort, Model } from "../../home/src/shared/models.ts";
 import { NotStarted, runProgram } from "./program.ts";
 import { offerTools } from "./tools.ts";
 import type { Note, Offer, Tool } from "./tools.ts";
@@ -14,12 +14,14 @@ export { briefFor, pictureFile, stepName } from "../../home/src/shared/brief.ts"
 export type { Brief };
 
 export type Answer =
-  | { status: "ok"; value: unknown; /** The model that answered, where that is known. */ model?: string }
-  /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does. */
-  | { status: "limit"; until?: number; message: string }
+  | { status: "ok"; value: unknown; /** The model that answered, where that is known. */ model?: string; /** How hard it was told to think. */ effort?: Effort }
+  /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does.
+   * down: the AI's service doesn't answer, so nothing is used up and it can be back in a moment. */
+  | { status: "limit"; until?: number; message: string; what?: "down" }
   /** It can't be used on this computer until the user fixes something. The job itself is fine. */
   | { status: "trouble"; what: Trouble; /** Shown on this computer only. Written here, never taken from what the program said. */ detail?: string }
-  | { status: "failed"; message: string };
+  /** model: the AI can't start the chosen model. The answer of an AI that didn't want to do the job is only failed. */
+  | { status: "failed"; message: string; what?: "model" };
 
 export interface Ai {
   name: string;
@@ -29,7 +31,8 @@ export interface Ai {
   ready?(): Promise<Extract<Answer, { status: "trouble" }> | null>;
   /** `folder` is the job's own folder, the only place the AI works in. `offer`: how its program reaches the step's tools. */
   /** `model`: the one the user chose for this agent. It is that one or none, never quietly another. Empty: the standard one. */
-  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer, model?: string): Promise<Answer>;
+  /** `effort`: how hard it thinks, if the user or the agent's level says so. */
+  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer, model?: string, effort?: Effort): Promise<Answer>;
   /** The models it has here, to choose from. This asks the AI nothing. */
   models?(): Promise<Model[]>;
 }
@@ -38,7 +41,7 @@ export interface Ai {
 export interface Practice {
   slow?: number;
   /** By step, or by AI and step, such as "one 3". */
-  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "tells" | "hang" | Trouble>;
+  at?: Record<string, "limit" | "failed" | "nonsense" | "leak" | "tells" | "hang" | "down" | "model" | Trouble>;
 }
 
 const PROGRAM = fileURLToPath(new URL("./practice-ai.ts", import.meta.url));
@@ -68,12 +71,12 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
 }
 
 /** Asks an AI. A program that can't be started is trouble with this computer. The tools are there only while it works. */
-export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = [], model = "", note?: Note): Promise<Answer> {
+export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = [], model = "", note?: Note, effort?: Effort): Promise<Answer> {
   let offer: Awaited<ReturnType<typeof offerTools>> | undefined;
   try {
     if (tools.length) offer = await offerTools(tools, signal, hide, note);
     const open = tools.find((t) => t.web)?.web ?? "";
-    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model);
+    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model, effort);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
   } finally {
@@ -81,6 +84,8 @@ export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortS
   }
 }
 
+const DOWN: Answer = { status: "limit", what: "down", message: "The AI's service doesn't answer right now." };
+const NO_MODEL: Answer = { status: "failed", what: "model", message: "The AI doesn't have the chosen model." };
 const UNREADABLE: Answer = { status: "failed", message: "The AI's answer wasn't readable." };
 
 /** One JSON object. */
@@ -89,6 +94,8 @@ function readOne(out: string): Answer {
     const v = JSON.parse(out) as { ended: string; again_at?: number; answer?: unknown };
     if (v.ended === "ok") return { status: "ok", value: v.answer };
     if (v.ended === "usage_limit") return { status: "limit", until: v.again_at, message: "The AI reached its usage limit." };
+    if (v.ended === "overloaded") return DOWN;
+    if (v.ended === "no_such_model") return NO_MODEL;
     if (v.ended === "signed_out" || v.ended === "key_refused") return { status: "trouble", what: v.ended };
     return { status: "failed", message: "The AI stopped with an error." };
   } catch {
@@ -103,6 +110,8 @@ function readTwo(out: string): Answer {
     const last = events.at(-1);
     if (last?.event === "final") return { status: "ok", value: JSON.parse(last.text ?? "") };
     if (last?.event === "rate_limited") return { status: "limit", until: Date.now() + (last.retry_after_seconds ?? 0) * 1000, message: "The AI reached its usage limit." };
+    if (last?.event === "error" && last.code === "unavailable") return DOWN;
+    if (last?.event === "error" && last.code === "unknown_model") return NO_MODEL;
     if (last?.event === "error" && last.code === "login_required") return { status: "trouble", what: "signed_out" };
     if (last?.event === "error" && last.code === "invalid_key") return { status: "trouble", what: "key_refused" };
     if (last?.event === "error") return { status: "failed", message: "The AI stopped with an error." };

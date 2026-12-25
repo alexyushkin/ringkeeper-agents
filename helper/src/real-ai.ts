@@ -35,9 +35,10 @@ export function noteUse(settings: string, ai: string, step: string, used: { inpu
   appendFileSync(join(settings, "ai-use.log"), `${new Date().toISOString()} ${ai} ${step} input=${n(used.input)} cached=${n(used.cached)} output=${n(used.output)}${"cost" in used ? ` dollars=${n(used.cost)}` : ""}\n`);
 }
 
-/** The provider is busy for a moment: not the plan's limit, and not the job's fault either. */
+/** The provider doesn't answer, or is too busy to: not the plan's limit, and not the job's fault either. */
 export const BUSY = 5 * 60_000;
-export const busy = (ai: string): Answer => ({ status: "limit", until: Date.now() + BUSY, message: `${ai} is too busy right now.` });
+export const busy = (ai: string): Answer => ({ status: "limit", what: "down", until: Date.now() + BUSY, message: `${ai} doesn't answer right now.` });
+export const noModel = (message: string): Answer => ({ status: "failed", what: "model", message });
 export const atLimit = (ai: string, until?: number): Answer => ({ status: "limit", until, message: `${ai} reached its usage limit.` });
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

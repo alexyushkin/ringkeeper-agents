@@ -13,6 +13,37 @@ export interface Model {
 export const CLAUDE_MODELS: Model[] = [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }];
 export const CLAUDE_STANDARD = "sonnet";
 
+/** How hard a model thinks before it answers. Each AI takes these words, as far as its model knows them. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+export const isEffort = (v: unknown): v is Effort => (EFFORTS as readonly unknown[]).includes(v);
+
+/** How much an agent's work asks of its AI. The user chooses this, and the table below makes a model and an effort of it. */
+export const LEVELS = ["light", "standard", "strong"] as const;
+export type Level = (typeof LEVELS)[number];
+export const isLevel = (v: unknown): v is Level => (LEVELS as readonly unknown[]).includes(v);
+
+/** When the table was last compared with the pages it comes from. */
+export const LEVELS_CHECKED = "December 25, 2026";
+/** What each level is for each AI, only with what that AI's own pages offer:
+ * Claude: https://code.claude.com/docs/en/model-config. Opus, Sonnet and Haiku all take low to max. Medium is for everyday
+ * work, high "where verification matters".
+ * Codex: https://learn.chatgpt.com/docs/models. Luna is for clear, repeatable tasks and starts with high, Sol for everyday
+ * work, Astra for the hardest. Plus offers only light and medium for Astra. */
+const TABLE: Record<string, Record<Level, { model: string; effort: Effort }>> = {
+  Claude: { light: { model: "haiku", effort: "medium" }, standard: { model: "sonnet", effort: "medium" }, strong: { model: "opus", effort: "high" } },
+  Codex: { light: { model: "gpt-6-luna", effort: "high" }, standard: { model: "gpt-6.2-sol", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
+};
+/** For any other AI, such as OpenRouter and Ollama: the model the user chose for it, thinking less or more. Whoever asks it
+ * leaves the effort out where the model doesn't know it:
+ * https://openrouter.ai/docs/guides/best-practices/reasoning-tokens, https://docs.ollama.com/capabilities/thinking. */
+const OTHERS: Record<Level, { model: string; effort: Effort }> = { light: { model: "", effort: "low" }, standard: { model: "", effort: "medium" }, strong: { model: "", effort: "high" } };
+/** Empty model: the AI's standard one. Without a level nothing is said, as before there were any. */
+export const atLevel = (ai: string, level: unknown): { model: string; effort: Effort | "" } => (isLevel(level) ? (Object.hasOwn(TABLE, ai) ? TABLE[ai] : OTHERS)[level] : { model: "", effort: "" });
+
+/** The highest of these that is not above the wanted one. Empty: none. */
+export const upTo = (wanted: Effort, has: readonly unknown[]): Effort | "" => EFFORTS.slice(0, EFFORTS.indexOf(wanted) + 1).findLast((e) => has.includes(e)) ?? "";
+
 /** It goes on a command line, so it can never look like an option. */
 const NAME = /^\w[\w./:-]{0,119}$/;
 export const isModel = (v: unknown): v is string => typeof v === "string" && NAME.test(v);
@@ -25,5 +56,9 @@ export function readModels(v: unknown): Record<string, Model[]> {
     ? [{ id: m.id, name: hideSecrets(String(m.name ?? "")).replace(/\s+/g, " ").trim().slice(0, 60) || m.id }] : []))]] : [])));
 }
 
-/** "Claude (Opus)". Without a model only the AI. */
-export const withModel = (ai: string, model: unknown): string => (isModel(model) ? `${ai} (${(ai === "Claude" && CLAUDE_MODELS.find((m) => m.id === model)?.name) || model})` : ai);
+const EFFORT_NAMES: Record<Effort, string> = { low: "low", medium: "medium", high: "high", xhigh: "extra high", max: "highest" };
+/** "Claude (Opus, high effort)". What isn't known is left out. */
+export function withModel(ai: string, model: unknown, effort?: unknown): string {
+  const more = [isModel(model) ? (ai === "Claude" && CLAUDE_MODELS.find((m) => m.id === model)?.name) || model : "", isEffort(effort) ? `${EFFORT_NAMES[effort]} effort` : ""].filter(Boolean);
+  return more.length ? `${ai} (${more.join(", ")})` : ai;
+}
