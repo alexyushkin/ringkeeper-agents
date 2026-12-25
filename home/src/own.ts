@@ -10,6 +10,7 @@ import type { ChatEnd, Send, Service, Used } from "./shared/chat.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
+import { EVENT_TITLE } from "./shared/types.ts";
 import type { GiveBack, Item, Job } from "./shared/types.ts";
 
 const MINUTE = 60_000;
@@ -233,7 +234,7 @@ export class OwnWork {
         return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), verdicts }), true);
       }
       const [n] = this.at!.left;
-      const read = (job.reads ?? []).map((r) => r.title);
+      const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
       // It opened no page and used no tool. Only what the job was given can be a source.
       const passed = [...job.results.flatMap((r) => r.items), ...job.done, ...(job.fix ?? [])].flatMap((i) => i.sources);
       const item: Item = readItem(value, [...read, ...passed.filter((s) => !s.url).map((s) => s.title)]);

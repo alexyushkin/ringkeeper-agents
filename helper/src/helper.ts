@@ -6,7 +6,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
-import { WEB } from "../../home/src/shared/types.ts";
+import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 import { askAi, briefFor, pictureFile } from "./ai.ts";
@@ -327,7 +327,7 @@ export class Helper {
           return this.queue(job, { to: "finish", body: { ...this.stamp(job), verdicts } });
         }
         const n = job.left[0];
-        const read = (job.reads ?? []).map((r) => r.title);
+        const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
         const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name), ...namesIn(value, tools)]);
         // The home knows a tool by its name on the list. One that never answered, or a name nobody gave out, is no source, so
         // what leans on it is a guess.

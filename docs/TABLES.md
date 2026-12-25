@@ -43,6 +43,8 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
 | schedules | When a team starts by itself and with which request, when that is due next, and the last work it started | one team |
+| starts | The private links that start a team: the user's request, how often it may start in 24 hours, and a hash of the link's key. Never the link itself | one team |
+| arrivals | One row per event that came through such a link: what was sent, how the same one is known again, and the work it started. Without work it waits in line | one private link |
 | google | That a run may have read from Google, since when, what its key is called, and whether its texts were deleted. The key itself is in Workers KV, not in any table | one run |
 | phones | Each phone or browser that gets alerts: its address at the browser's maker and its keys, or why it gets none any more | the home |
 | alerts | What the user is told on the phone: one row for each problem that is open now, what was told of it, and who still has to get it. No text of the work | the home |
@@ -55,7 +57,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 27, thirteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 29, fifteen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -69,6 +71,7 @@ That is 27, thirteen more than in the step 0 report. "rules" takes the place of 
 - **google**, because the 30 days, the key and the deletion belong to the whole run, and have to be known after its texts are gone.
 - **ties**, because where something may run is the user's choice, and has to stay when the agent's instructions change or its computer is removed.
 - **phones** and **alerts**, because a device outlasts any work, and because a problem is told once however often the home looks at it.
+- **starts** and **arrivals**, apart from schedules, because an event has details, can come twice and can wait in line. A time has none of that.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept

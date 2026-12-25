@@ -8,9 +8,10 @@ import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } 
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
 import type { UpdatesKept } from "./updates.ts";
-import { DATA, HOME_FILE, SAVED, SavedHome, damaged } from "./saved.ts";
+import { DATA, HOME_FILE, OLDEST_DATA, SAVED, SavedHome, damaged } from "./saved.ts";
 import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
+import type { Arrived } from "./starts.ts";
 import { fromFile, readPlan } from "./shared/plan.ts";
 import type { TeamPlan } from "./shared/plan.ts";
 import { STARTERS } from "./starters.ts";
@@ -26,7 +27,7 @@ import { standing } from "./learn.ts";
 import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, connectionOf, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
-import { ENDINGS, SEEN, WEB } from "./shared/types.ts";
+import { ENDINGS, EVENT_TITLE, SEEN, WEB } from "./shared/types.ts";
 import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
 export type Value = string | number | null;
@@ -72,7 +73,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
     code_hash TEXT, code_until INTEGER, key_hash TEXT, ais TEXT NOT NULL DEFAULT '[]',
-    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}')`,
+    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}', knows TEXT NOT NULL DEFAULT '[]')`,
   // A client or project. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
@@ -148,6 +149,9 @@ const TO_VERSION_5 = [
   "DROP TABLE progress_before",
 ];
 
+/** From version 7: a computer didn't say what else it knows how to do. */
+const TO_VERSION_8 = "ALTER TABLE helpers ADD COLUMN knows TEXT NOT NULL DEFAULT '[]'";
+
 const oneLine = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
 const list = (v: Value | undefined) => JSON.parse(String(v)) as number[];
 const troubles = (h: Row) => JSON.parse(String(h.trouble)) as Record<string, Trouble>;
@@ -217,6 +221,8 @@ export interface Restored {
   /** Pieces of work that were open, and are stopped here. */
   stopped: number;
   schedules: number;
+  /** Private links that need to be made anew. */
+  starts: number;
   /** Agents and connections that only certain computers may work for. Those computers aren't here. */
   tied: number;
   /** Pieces of work that read from Google. Their texts aren't in the file. */
@@ -236,7 +242,7 @@ export interface Overview {
   ais: string[];
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
-  runs: { id: number; team: string; request: string; scheduled: boolean; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
+  runs: { id: number; team: string; request: string; scheduled: boolean; /** Something from outside started it. */ byEvent: boolean; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
@@ -279,6 +285,8 @@ export interface RunPage {
   /** Only for a team thought up from a description. team: null until it is ready. saved: the team the user made of it. */
   proposal: { client: number; team: TeamPlan | null; saved: number | null } | null;
   request: string;
+  /** What came with the event that started it, if one did. */
+  event: { details: string; at: number } | null;
   status: RunStatus;
   note: string;
   answer: string | null;
@@ -352,6 +360,7 @@ export class Core {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
     if (version === String(DATA)) return;
+    if (version && !/\bknows\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'helpers'")[0].sql))) this.sql(TO_VERSION_8);
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
     if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
     if (version === "1" || version === "2" || version === "3") for (const change of TO_VERSION_4) this.sql(change);
@@ -359,7 +368,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (version === "6") return this.set("version", String(DATA));
+    if (version === "6" || version === "7") return this.set("version", String(DATA));
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
     this.set("salt", randomBytes(16).toString("hex"));
     if (version) {
@@ -421,7 +430,7 @@ export class Core {
       throw new Problem("This isn't a file of a saved home. Choose the one you saved with \"Save this home\".");
     }
     if (Number(head.version) > HOME_FILE || Number(head.data) > DATA) throw new Problem("This file is from a newer version of Ringkeeper Agents. Update this home first, then restore it.");
-    if (Number(head.version) !== HOME_FILE || Number(head.data) !== DATA) throw damaged();
+    if (Number(head.version) !== HOME_FILE || Number(head.data) < OLDEST_DATA) throw damaged();
     if (now) {
       if (now.id !== head.id || now.parts !== v.parts) throw new Problem("That's another file than the one you began with. Choose the first one, or stop and start again.");
       return { next: now.next };
@@ -449,7 +458,7 @@ export class Core {
     this.sql("DELETE FROM settings WHERE key = 'restoring'");
     this.event(0, "This home was restored from a file.");
     const count = (q: string) => Number(this.sql(`SELECT COUNT(*) AS n FROM ${q}`)[0].n);
-    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs"), stopped: open.length, schedules: count("schedules"), tied: count("ties"), google: count("google") };
+    return { savedAt, teams: count("teams WHERE removed = 0"), work: count("runs"), stopped: open.length, schedules: count("schedules"), starts: count("starts WHERE removed = 0"), tied: count("ties"), google: count("google") };
   }
 
   // ---------- What came from Google ----------
@@ -602,6 +611,12 @@ export class Core {
   }
 
   /** The user added an AI on that computer, or took one away. */
+  /** An older version of the helper says nothing, and gets no work that it couldn't do right. */
+  private knowsNow(id: number, knows: string[]): void {
+    const now = JSON.stringify(knows.filter((k) => k === "events"));
+    if (this.sql("SELECT knows FROM helpers WHERE id = ?", id)[0].knows !== now) this.sql("UPDATE helpers SET knows = ? WHERE id = ?", now, id);
+  }
+
   private hasNow(id: number, ais: string[]): void {
     const h = this.sql("SELECT * FROM helpers WHERE id = ?", id)[0];
     if (!ais.length || h.ais === JSON.stringify(ais)) return;
@@ -892,6 +907,23 @@ export class Core {
     });
   }
 
+  /** Something came through a private link. It may start a team, and nothing else. */
+  arrive(keyHash: string, mark: { id?: string; same: string }, details: string): Arrived {
+    return this.tx(() => {
+      const came = this.teams.starts.arrive(keyHash, mark, details);
+      if (came === "taken") {
+        this.signals.news = true;
+        this.startEvents();
+      }
+      return came;
+    });
+  }
+
+  private startEvents(): void {
+    const started = this.teams.starts.startDue((team, request, once) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once, "Started by an event, through its private link."));
+    if (started) this.signals.news = true;
+  }
+
   // ---------- The user: setting up teams ----------
 
   teamPage(id: number): TeamPage | null {
@@ -911,7 +943,7 @@ export class Core {
   }
 
   /** One change to a client, team, agent, skill, rule, note or file, or who may read one. */
-  edit(what: string, sent: Record<string, unknown>): { id: number } {
+  edit(what: string, sent: Record<string, unknown>): { id: number; key?: string } {
     return this.tx(() => {
       const done = this.teams.edit(what, sent);
       // Jobs keep what they were given, so helpers have nothing new to look at. Only these two can let waiting work go on.
@@ -1074,10 +1106,12 @@ export class Core {
    * `holding`: the jobs the helper is at now. One that does a job at a time doesn't say, and is at none when it asks.
    * `online`: which computers have a live connection, where the home can tell.
    * `can`: changes: it can make a change now. full: it has no room for another job.
-   * ais: the AIs it has now, said when it starts. */
-  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean; ais?: string[] } = {}): NextAnswer {
+   * ais: the AIs it has now, said when it starts.
+   * knows: what else its version can do. One that says nothing when it starts is an older one. */
+  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean; ais?: string[]; knows?: string[] } = {}): NextAnswer {
     return this.tx(() => {
       if (started && can.ais) this.hasNow(helperId, cleanAis(can.ais));
+      if (started || can.knows) this.knowsNow(helperId, can.knows ?? []);
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
       if (started) this.clearTrouble(h);
@@ -1153,7 +1187,7 @@ export class Core {
   save(helperId: number, sent: SaveItem): SaveAnswer {
     return this.guarded(() => {
       const t = this.task(sent.job);
-      let item = readItem(hideSecretsIn(sent.item), t ? [...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets).filter((n) => n !== WEB), ...this.passedOn(t, sent.item)] : []);
+      let item = readItem(hideSecretsIn(sent.item), t ? [...(this.eventOf(t.run_id) ? [EVENT_TITLE] : []), ...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets).filter((n) => n !== WEB), ...this.passedOn(t, sent.item)] : []);
       const n = whole(sent.n, "The result's number", 1, t ? Number(t.items) : 1);
       const before = t && this.newest(t).get(n);
       if (before && Number(before.handover) === sent.handover) return { status: "already", message: "This was saved before." };
@@ -1833,7 +1867,7 @@ export class Core {
       this.now(), this.now(),
     )[0];
     // Cloudflare's SQLite puts at most 5 SELECTs together.
-    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
+    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.teams.starts.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
     return all.length ? Math.min(...all) : null;
   }
 
@@ -1872,6 +1906,7 @@ export class Core {
     const started = this.teams.schedules.startDue((team, request, once, missed) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once,
       `Started by its schedule.${missed ? " This one also makes up for the times that were missed before." : ""}`));
     if (started) this.signals.news = true;
+    this.startEvents();
   }
 
   /** Keeps which AIs of a computer rest, without those whose rest is over, and when to look again. */
@@ -1949,8 +1984,8 @@ export class Core {
   }
 
   /** Whether the user lets this computer have the job, and it has everything the job may use, for the job's own client. */
-  private reaches(helper: number, t: Row): boolean {
-    if (!allowed(this.tiesOf(t), helper)) return false;
+  private reaches(helper: number, t: Row, anyVersion = false): boolean {
+    if (!allowed(this.tiesOf(t), helper) || (!anyVersion && this.tooOld(helper, t))) return false;
     // The home has no tools at all. Whoever checks a result with links should be able to open them.
     if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t);
     // Every computer reaches the web by itself.
@@ -1958,6 +1993,12 @@ export class Core {
     if (!look.length && !ask.length) return true;
     const has = this.teams.linkOf(helper, this.clientOf(t.run_id))?.tools ?? [];
     return look.every((n) => has.some((x) => x.name === n && !x.changes)) && ask.every((n) => has.some((x) => x.name === n && x.changes));
+  }
+
+  /** An older helper would leave out what came with the event, so the work would go wrong without anyone seeing why. */
+  private tooOld(helper: number, t: Row): boolean {
+    return helper !== this.own()?.id && !/"events"/.test(String(this.sql("SELECT knows FROM helpers WHERE id = ?", helper)[0]?.knows)) &&
+      /^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once));
   }
 
   private clientOf(run: Value): number {
@@ -2002,7 +2043,7 @@ export class Core {
         const count = (...of: ItemState[]) => states.filter((x) => of.includes(x.state as ItemState)).reduce((n, x) => n + Number(x.n), 0);
         const waiting = jobs.find((j) => j.status === "waiting" || j.status === "changing");
         return {
-          id: Number(r.id), team: String(r.team), request: String(r.request), scheduled: /^schedule:/.test(String(r.once)), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
+          id: Number(r.id), team: String(r.team), request: String(r.request), scheduled: /^schedule:/.test(String(r.once)), byEvent: /^event:/.test(String(r.once)), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
           itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"),
           asksYou: r.status === "working" && jobs.some((j) => j.kind === "lead" && j.status === "asking"),
           needsYou: r.status === "working" ? jobs.filter((j) => j.status === "asking").reduce((n, j) => n + [...this.newest(j).values()].filter((p) => p.state === "user").length, 0) : 0,
@@ -2101,7 +2142,7 @@ export class Core {
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
-      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
+      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null ? null : readPlan(JSON.parse(String(proposal.data))), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
@@ -2180,6 +2221,8 @@ export class Core {
     if (shut) return [shut, { key: `tied:${t.agent_id}`, what: "a computer it is allowed to use" }];
     // Another computer would be no help.
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
+    const old = helpers.length ? [] : all.filter((h) => this.reaches(Number(h.id), t, true));
+    if (old.length) return [`This work was started by an event, and that needs a newer version on ${or(old.map((h) => String(h.name)))}. Update Ringkeeper Agents there.${only}`, { key: `old:${old[0].id}`, what: `${old[0].name}, which needs an update` }];
     if (!helpers.length) return [`${this.waitingForTools(t)}${only}`, { key: `tools:${this.clientOf(t.run_id)}`, what: "a computer that reaches its tools" }];
     // The key is made only once a computer could start, so before that it isn't what the job waits for.
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
@@ -2425,6 +2468,10 @@ export class Core {
     });
   }
 
+  private eventOf(run: Value): { details: string } | null {
+    return this.teams.starts.eventOf(this.sql("SELECT once FROM runs WHERE id = ?", run)[0]?.once);
+  }
+
   /** The reviewer's job. It is built from the job, the results and the team rules alone. Nothing about who made them is read. */
   private reviewJob(t: Row, run: Row): Job {
     const job = this.task(t.checks)!;
@@ -2460,7 +2507,9 @@ export class Core {
     const run = this.sql("SELECT r.*, m.name AS team FROM runs r JOIN teams m ON m.id = r.team_id WHERE r.id = ?", t.run_id)[0];
     const g = this.google.of(run.id);
     const google = g ? { google: Number(g.since) + GOOGLE_KEEP } : {};
-    if (t.kind === "review") return { ...this.reviewJob(t, run), ...google };
+    // It goes along with the request, so everyone gets it, also the reviewer: it says nothing about who made what.
+    const e = this.eventOf(run.id), event = e ? { event: e.details } : {};
+    if (t.kind === "review") return { ...this.reviewJob(t, run), ...event, ...google };
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
@@ -2471,7 +2520,7 @@ export class Core {
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
-      goal: String(run.request), title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
+      goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.tools(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks") })) : [],
       ...(lead && this.proposal(run.id) ? { design: true } : {}),

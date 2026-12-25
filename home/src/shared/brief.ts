@@ -7,6 +7,8 @@ export interface Brief {
   /** For a member: which result to do now. */
   n: number;
   goal: string;
+  /** What came with the event that started this work, from outside. */
+  event?: string;
   member: Job["member"];
   /** The agent's own skills, and the team's rules. Both come from the user. */
   skills: Job["skills"];
@@ -59,7 +61,7 @@ export function briefFor(job: Job): Brief {
   const wanted = <T>(changes: T[] | undefined) => (changes?.length ? { changes } : {});
   const fix = job.fix?.find((f) => job.kind === "lead" || f.n === n);
   return {
-    kind: job.kind, n, goal: job.goal, member: job.member,
+    kind: job.kind, n, goal: job.goal, ...(job.event === undefined ? {} : { event: job.event }), member: job.member,
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], feedback: job.feedback ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,

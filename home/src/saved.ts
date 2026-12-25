@@ -9,7 +9,9 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 7;
+export const DATA = 8;
+/** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
+export const OLDEST_DATA = 7;
 
 /** Everything that goes into the file, and nothing else. Left out on purpose: settings, the keys of computers, phones and
  * what each computer can reach. A test compares this with the real tables, so a new column can't be forgotten.
@@ -35,6 +37,9 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "pictures", key: ["team_id", "id"], rest: ["data"], few: 1 },
   { table: "shares", key: ["to_team", "from_team", "id"], rest: ["made_at"] },
   { table: "schedules", key: ["id"], rest: ["team_id", "request", "picked", "last_run", "skipped", "made_at"] },
+  { table: "arrivals", key: ["start_id", "n"], rest: ["mark", "details", "at", "run_id", "began_at"], few: 20 },
+  // Without the link's key: the old home's link must not start work here too.
+  { table: "starts", key: ["id"], rest: ["team_id", "request", "per_day", "removed", "made_at"] },
   { table: "skills", key: ["agent_id", "id", "version"], rest: ["current", "title", "text", "made_at"] },
   { table: "agent_tools", key: ["agent_id"], rest: ["tools"] },
   { table: "agent_asks", key: ["agent_id"], rest: ["tools"] },
@@ -46,10 +51,11 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "helpers", key: ["id"], rest: ["name"] },
 ];
 
-/** What is written for each row, whatever the file says: no computer is paired, no schedule runs, no key is there. */
+/** What is written for each row, whatever the file says: no computer is paired, no schedule or link starts anything, no key is there. */
 const SET: Record<string, (now: number, r: Row) => Row> = {
   helpers: () => ({ status: "removed" }),
   schedules: () => ({ next_at: null }),
+  starts: () => ({ paused: 1, key_hash: null }),
   google: (now, r) => ({ key: "", dropped: 1, gone_at: r.gone_at ?? now }),
 };
 /** These hold lists or fields. A broken one would stop the whole home from opening. */
@@ -146,6 +152,8 @@ export class SavedHome {
     this.raw(`DELETE FROM ${gone("teams", "id", "agents", "team_id")}`);
     this.raw(`DELETE FROM ${gone("pictures", "team_id", "teams")}`);
     for (const t of ["rules", "documents"]) this.raw(`UPDATE ${t} SET run_id = NULL WHERE run_id NOT IN (SELECT id FROM runs)`);
+    // What still waited in line: the other home may have begun it since.
+    this.raw("DELETE FROM arrivals WHERE run_id IS NULL OR run_id NOT IN (SELECT id FROM runs) OR start_id NOT IN (SELECT id FROM starts)");
     this.raw("UPDATE schedules SET last_run = NULL WHERE last_run NOT IN (SELECT id FROM runs)");
   }
 }

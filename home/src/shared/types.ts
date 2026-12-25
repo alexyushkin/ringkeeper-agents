@@ -108,6 +108,9 @@ export interface Reading {
   n?: number;
 }
 
+/** What the details of an event are called on the page, and as a source. */
+export const EVENT_TITLE = "What started this work";
+
 /** A note or file the lead can give to a job: its number, its length in characters and how it begins. */
 export interface Shelf {
   n: number;
@@ -219,6 +222,8 @@ export interface Job {
   lessons?: string[];
   /** What the user asked for. */
   goal: string;
+  /** What came with the event that started this work. It is from outside, so data, like a page on the web. */
+  event?: string;
   title: string;
   instructions: string;
   items: number;

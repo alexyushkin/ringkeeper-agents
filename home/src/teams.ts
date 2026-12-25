@@ -5,6 +5,8 @@ import { checkable, close, MAX_RULE, opposite, sameRule } from "./learn.ts";
 import type { Row, Sql, Value } from "./core.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
 import type { ShownSchedule } from "./schedules.ts";
+import { START_TABLES, Starts } from "./starts.ts";
+import type { ShownStart } from "./starts.ts";
 import { DOCUMENT_TABLES, Documents } from "./documents.ts";
 import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
@@ -69,6 +71,7 @@ export const TEAM_TABLES = [
     PRIMARY KEY (what, id, connection)) WITHOUT ROWID`,
   ...DOCUMENT_TABLES,
   ...SCHEDULE_TABLES,
+  ...START_TABLES,
 ];
 
 /** Since version 7. */
@@ -156,6 +159,7 @@ export interface TeamPage extends TeamDocuments {
   asked: Learned[];
   writing: Writing;
   schedules: ShownSchedule[];
+  starts: ShownStart[];
 }
 
 export interface AgentPage {
@@ -187,12 +191,14 @@ export class Teams {
   private readonly now: () => number;
   readonly documents: Documents;
   readonly schedules: Schedules;
+  readonly starts: Starts;
 
   constructor(sql: Sql, now: () => number) {
     this.sql = sql;
     this.now = now;
     this.documents = new Documents(sql, now);
     this.schedules = new Schedules(sql, now);
+    this.starts = new Starts(sql, now);
   }
 
   /** The first team, so a new home can be used at once. */
@@ -408,7 +414,7 @@ export class Teams {
       rules: this.rules(id).map(shownRule),
       lessons: this.agents(id).flatMap((a) => this.lessons(id, Number(a.id)).map((r) => ({ ...shownRule(r), agent: { id: Number(a.id), name: String(a.name) } }))),
       asked: this.shownLearned(this.sql("SELECT * FROM rules WHERE team_id = ? AND status = 'asked' ORDER BY id", id)),
-      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id),
+      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id), starts: this.starts.shown(id),
     };
   }
 
@@ -433,7 +439,7 @@ export class Teams {
   // ---------- What the user changes ----------
 
   /** Runs inside one transaction: a problem keeps everything as it was. */
-  edit(what: string, sent: Sent): { id: number } {
+  edit(what: string, sent: Sent): { id: number; /** Only for a new private link, and only this once. */ key?: string } {
     switch (what) {
       case "save-client": return this.saveClient(sent);
       case "remove-client": return this.removeClient(sent);
@@ -459,6 +465,10 @@ export class Teams {
       case "save-schedule": return this.schedules.save(Number(this.team(sent.team).id), sent);
       case "pause-schedule": return this.schedules.pause(Number(this.team(sent.team).id), sent.id, sent.paused);
       case "remove-schedule": return this.schedules.remove(Number(this.team(sent.team).id), sent.id);
+      case "save-start": return this.starts.save(Number(this.team(sent.team).id), sent);
+      case "new-link": return this.starts.renew(Number(this.team(sent.team).id), sent.id);
+      case "pause-start": return this.starts.pause(Number(this.team(sent.team).id), sent.id, sent.paused);
+      case "remove-start": return this.starts.remove(Number(this.team(sent.team).id), sent.id);
       case "save-document": return this.documents.save(this.team(sent.team), sent);
       case "remove-document": return this.documents.remove(this.team(sent.team), sent.id);
       case "share": return this.documents.share(this.team(sent.team), sent.id, this.team(sent.to));
@@ -592,6 +602,7 @@ export class Teams {
     this.sql("UPDATE teams SET removed = 1 WHERE id = ?", id);
     this.documents.teamRemoved(id);
     this.schedules.teamRemoved(id);
+    this.starts.teamRemoved(id);
     return { id };
   }
 

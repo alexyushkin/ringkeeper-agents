@@ -35,6 +35,9 @@ export const noPasswordPage = () =>
 
 export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>Not found</h1><p><a href="/">Go to your home</a></p></main>`);
 
+/** What a private link shows when somebody opens it. It never says whether the link is right. */
+export const linkPage = () => shell("A private link", `<main class="narrow"><h1>Nothing was started</h1><p>A link like this one starts a team when a service sends something to it. Opening it does nothing.</p><p>Put it into the service that should start the team, such as your form or Zapier, where it asks for a webhook address. Whoever has the link can start the team, so don't pass it on.</p></main>`);
+
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
@@ -63,7 +66,7 @@ li{padding:.7rem 0;border-top:1px solid var(--line)}li:first-child{border-top:0;
 label{display:block;margin-bottom:.25rem}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
 select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
-.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}
+.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}
 .check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem;margin:0}.check input{width:1.3rem;height:1.3rem;margin:0;flex:none;accent-color:var(--main)}.check+.hint{margin-top:0}
 .decide{border-left:4px solid var(--bad);padding-left:.75rem;margin:.5rem 0}
 a.button{display:inline-flex;align-items:center;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);color:inherit;text-decoration:none}
@@ -152,7 +155,7 @@ function runRow(r) {
   return el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
-    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : "")),
+    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · by an event" : "")),
     r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
     r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
@@ -423,7 +426,7 @@ function teamPage(t) {
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
         t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions)),
       documentsBox(t, at), connectBox(t)),
-    el("div", { class: "col" }, schedulesBox(t, at),
+    el("div", { class: "col" }, schedulesBox(t, at), startsBox(t, at),
       learnedBox(t.asked, "Is this a rule?") || "",
       el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job. If two go against each other, the lower one counts."),
         t.rules.some((r) => !r.code) ? el("ul", {}, t.rules.filter((r) => !r.code).map((r) => ruleRow(t, r))) : el("p", {}, "No rules yet."),
@@ -462,6 +465,48 @@ function schedulesBox(t, at) {
       el("div", { class: "buttons" }, button(at + "/schedule/" + s.id, "Change"), el("button", { onclick: act(send("pause-schedule", s, { paused: !s.paused })) }, s.paused ? "Turn on" : "Pause"),
         el("button", { class: "quiet", onclick: ask("Remove this schedule? Work it already started goes on.", send("remove-schedule", s)) }, "Remove"))))) : el("p", {}, "None yet."),
     el("div", { class: "buttons" }, button(at + "/schedule/new", "Add a schedule")));
+}
+
+/** The private link that was just made. It is only here, until the page is loaded again: the home keeps no copy. */
+let madeLink = null;
+const showLink = (t, r) => { madeLink = { team: t.id, id: r.id, link: location.origin + "/start/" + r.key }; return "#/team/" + t.id + "/start/" + r.id + "/link"; };
+
+function startsBox(t, at) {
+  const send = (what, s, more) => () => api("edit/" + what, { team: t.id, id: s.id, ...more });
+  return el("section", {}, el("h2", {}, "Start on an event"), el("p", { class: "soft" }, "A service calls a private link, such as your website's form or Zapier, and the team starts. What it sends is information for the team, never an instruction. A change still waits for your approval each time."),
+    t.starts.length ? el("ul", {}, t.starts.map((s) => el("li", {},
+      s.paused || !s.hasLink ? tag("waiting", s.paused ? "Paused" : "Needs a new link") : null,
+      el("p", { class: "answer" }, s.request.length > 300 ? s.request.slice(0, 300) + "…" : s.request),
+      el("p", { class: "soft" }, "At most " + plural(s.perDay, "start") + " in 24 hours", s.last ? [" · ", el("a", { href: "#/work/" + s.last.run }, "Last: " + day(s.last.at)), " (" + words[s.last.status].toLowerCase() + ")"] : null),
+      s.waiting ? el("p", {}, plural(s.waiting, "event") + (s.waiting === 1 ? " waits" : " wait") + " in line." + (s.paused ? "" : s.fullUntil ? " It has used up its starts. The next one is on " + day(s.fullUntil) + "." : " One is done at a time.")) : null,
+      el("div", { class: "buttons" }, button(at + "/start/" + s.id, "Change"), el("button", { onclick: act(send("pause-start", s, { paused: !s.paused })) }, s.paused ? "Turn on" : "Pause"),
+        el("button", { onclick: () => { if (confirm((s.hasLink ? "Make a new link? The old one stops working at once." : "Make a new link?") + (s.waiting ? " What waits in line is deleted." : ""))) act(async () => { location.hash = showLink(t, await api("edit/new-link", { team: t.id, id: s.id })); })(); } }, "New link"),
+        el("button", { class: "quiet", onclick: ask("Remove this link? It stops working at once. Work it already started goes on.", send("remove-start", s)) }, "Remove"))))) : el("p", {}, "None yet."),
+    el("div", { class: "buttons" }, button(at + "/start/new", "Add a private link")));
+}
+
+function startForm(t, id) {
+  const s = t.starts.find((x) => x.id === id);
+  if (id !== null && !s) throw new Error("That link isn't here any more.");
+  form(s ? "Change what the event starts" : "Start " + t.name + " on an event", "#/team/" + t.id, s ? "Save" : "Make the link", [
+    { name: "request", label: "What should the team do each time?", long: true, max: 10000, value: s && s.request, hint: "For example: this is a new inquiry from our website. Look up what they need and draft an answer for me." },
+    { name: "perDay", label: "Most starts in 24 hours", type: "number", min: 1, most: 100, value: s ? s.perDay : 10, hint: "Each start uses up your AI plan. More events wait in line for the next day." },
+    { note: "One event is done at a time. The others wait in line, at most 20." },
+  ], async (v) => { const r = await api("edit/save-start", { team: t.id, ...(s ? { id } : {}), request: v.request, perDay: v.perDay }); if (r.key) return showLink(t, r); });
+}
+
+function linkForStart(t, id) {
+  if (!madeLink || madeLink.team !== t.id || madeLink.id !== id) { location.hash = "#/team/" + t.id; return; }
+  const shown = el("pre", { id: "private-link" }, madeLink.link);
+  main.className = "form";
+  main.replaceChildren(el("section", {}, el("h1", {}, "The private link"),
+    el("p", {}, el("strong", {}, "Copy it now: it is shown only this once. "), "If you lose it, make a new one on the team's page."),
+    shown, el("div", { class: "buttons" }, copyButton("Copy the link", madeLink.link, shown, "main"), button("#/team/" + t.id, "Done")),
+    el("h2", {}, "Where it goes"), el("ol", {},
+      el("li", {}, "Open the service that should start the team, such as your form, Zapier or n8n."),
+      el("li", {}, "Find where it can call an address, often called a webhook, and paste the link there. If it asks how to send, choose POST, and JSON if you can."),
+      el("li", {}, "Send a test from there. The team starts, and its work shows on your home's first page.")),
+    el("p", { class: "soft" }, "Whoever has the link can start this team, but can't see anything or approve anything. So give it only to that service, and never put it into a public web page.")));
 }
 
 function scheduleForm(t, id) {
@@ -996,6 +1041,7 @@ function workPage(r) {
   main.replaceChildren(
     el("div", { class: "col" },
       el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
+        r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
@@ -1089,7 +1135,7 @@ function homeFilePage(o) {
   const open = o.runs.filter((r) => r.status === "working").length, save = withBar(saveHome);
   const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open."); go.disabled = false; } }, "Save this home");
   main.replaceChildren(el("section", {}, el("h1", {}, "Save or restore this home"), el("h2", {}, "Save this home"),
-    el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
+    el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, private links without their addresses, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
     el("p", {}, "Left out: passwords and keys, your computers and phones, and what was read from Google with everything written from it, because Google's rules let nobody keep that for longer than 30 days."),
     el("p", {}, el("strong", {}, "The file isn't locked. "), "Whoever has it can read everything about your clients. Keep it somewhere safe."),
     open ? el("p", {}, plural(open, "piece") + " of work " + (open === 1 ? "isn't" : "aren't") + " finished. In a restored home " + (open === 1 ? "it is" : "they are") + " stopped, with everything finished so far. If you are moving, wait until " + (open === 1 ? "it is" : "they are") + " done.") : null,
@@ -1104,9 +1150,10 @@ function restoredPage(r) {
     r.stopped ? el("p", {}, plural(r.stopped, "piece") + " of work " + (r.stopped === 1 ? "was" : "were") + " open then, and " + (r.stopped === 1 ? "is" : "are") + " stopped here, so nothing is done twice.") : null,
     r.google ? el("p", {}, plural(r.google, "piece") + " of work had read from Google. " + (r.google === 1 ? "Its" : "Their") + " results aren't here.") : null,
     el("h2", {}, "What to do next"), el("ul", {},
-      el("li", {}, "In the old home, if it still runs: remove its computers and pause its schedules, so both don't do the same work."),
+      el("li", {}, "In the old home, if it still runs: remove its computers, and pause its schedules and private links, so both don't do the same work."),
       el("li", {}, "Here: add your computers again. On each one, choose again which client in Ringkeeper Connect belongs to which client here."),
       r.tied ? el("li", {}, "Some agents or connections were kept to certain computers. Choose the computers again on the team's page. Until then their work waits.") : null,
+      r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
       el("li", {}, "Turn on alerts again on each phone.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
@@ -1160,6 +1207,8 @@ function pageFor(hash) {
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
   if ((m = of(/^#\/team\/(\d+)\/name$/))) return { form: true, load: () => team(m[1]), draw: teamNameForm };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
+  if ((m = of(/^#\/team\/(\d+)\/start\/(\d+)\/link$/))) return { form: true, load: () => team(m[1]), draw: (t) => linkForStart(t, n(m[2])) };
+  if ((m = of(/^#\/team\/(\d+)\/start\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => startForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/schedule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => scheduleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), m[2] === "new" ? null : agent(m[1], m[2]), api("overview")]), draw: (d) => agentForm(...d) };

@@ -6,6 +6,7 @@ const WHOLE = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\brah_[0-9a-f]{16,}/g,
   /\brbw_[0-9a-f]{16,}/g,
+  /\bras_[0-9a-f]{16,}/g,
   /\bsk[-_](?:[A-Za-z]+[-_])*[A-Za-z0-9_-]{16,}/g,
   /\b(?:rk|pk|whsec)_(?:live|test)?_?[A-Za-z0-9]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
