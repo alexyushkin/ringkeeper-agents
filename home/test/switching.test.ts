@@ -362,7 +362,9 @@ describe("which AIs a team may use", () => {
     nothing(b);
     core.removeHelper(a);
     assert.match(waits(b), /Codex isn't allowed for this team\. You can allow it on the team's page/);
+    core.takeSignals();
     allow(["Claude", "Codex"], client);
+    assert.equal(core.takeSignals().look, true, "the computers hear that there is something to do now");
     assert.equal(take(b).ai, "Codex");
   });
 
@@ -384,12 +386,20 @@ describe("which AIs a team may use", () => {
     assert.deepEqual(team().ais.find((x) => x.ai === "OpenRouter"), { ai: "OpenRouter", connected: true, paid: true, on: true, by: [] });
   });
 
-  test("choosing an AI for a member is a yes for that member, and it can't be ticked off under them", () => {
+  test("choosing an AI for a member allows it for the team, and it can't be ticked off under them", () => {
     const a = pair("Laptop A", "Claude", "OpenRouter");
     start(a, { mainAi: "Claude", backups: [{ ai: "OpenRouter" }] });
     assert.throws(() => allow(["Claude"]), /Mia works with OpenRouter\. Choose another AI there first/);
     back(a, take(a), { why: "limit", until: home.clock.now + 60 * MINUTE });
     assert.equal(take(a).ai, "OpenRouter");
+    core.stop(run);
+    // Everybody else, who may use any AI, may use it now as well.
+    run = core.ask(1, "Look", "request-named-1").id;
+    assert.equal(take(a).ai, "OpenRouter");
+    core.stop(run);
+    set("Mia", { mainAi: "Claude", backups: [] });
+    run = core.ask(1, "Look", "request-named-2").id;
+    nothing(a);
   });
 
   test("a home from before goes on with what its teams used", () => {

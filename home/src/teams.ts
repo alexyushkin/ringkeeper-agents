@@ -775,12 +775,14 @@ export class Teams {
   }
 
   /** Which AIs an agent without a chosen one may use for this team. Until the user ticks them, those that cost nothing extra.
-   * One that costs money for each question needs a yes: a tick here, or for the user's own work the key they gave the home. */
+   * One that costs money for each question needs a yes: a tick, or for the user's own work the key they gave the home.
+   * Choosing an AI for a member is a yes for the team too, and the form says so. */
   mayUse(team: number): (ai: string) => boolean {
     const [t] = this.sql("SELECT t.ais, t.removed, c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team);
     const list = t.ais === null ? null : (JSON.parse(String(t.ais)) as string[]);
     const paid = !!(t.own || t.removed) && this.sql("SELECT 1 FROM settings WHERE key = 'own'").length > 0;
-    return (ai) => (list ? list.includes(ai) : paid || !PAID.includes(ai));
+    const named = this.agents(team).flatMap((a) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai)]);
+    return (ai) => named.includes(ai) || (list ? list.includes(ai) : paid || !PAID.includes(ai));
   }
 
   /** The AIs of the computers and of the home itself. */

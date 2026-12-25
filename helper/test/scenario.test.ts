@@ -59,6 +59,10 @@ test("a request goes from laptop to laptop and from AI to AI, is checked and put
   const b = await home.addComputer("Laptop B", "two");
   setPractice(b, { at: { 8: "tells", 9: "leak" } });
   home.start(b);
+  // It is an AI nobody allowed for this client yet. So the work waits, and the page says what to do.
+  await until("the page to ask for that AI", async () => (await home.page(id)).jobs.some((j) => /Practice AI two isn't allowed for this team/.test(j.waitingFor)));
+  assert.deepEqual(asked(b), []);
+  await home.edit("save-team", { team: research, name: "Lead research", jobs: 20, minutes: 120, waitingDays: 7, ais: ["Practice AI one", "Practice AI two"] });
   await isDone(id);
 
   const end = await home.page(id);

@@ -1060,8 +1060,9 @@ export class Core {
   edit(what: string, sent: Record<string, unknown>): { id: number; key?: string } {
     return this.tx(() => {
       const done = what === "save-claude" ? this.claude.save(sent) : what === "remove-claude" ? this.claude.remove(sent.id) : this.teams.edit(what, sent);
-      // Jobs keep what they were given, so helpers have nothing new to look at. Only these two can let waiting work go on.
-      this.signals = { look: what === "save-tie" || what === "save-tools", news: true };
+      // Jobs keep what they were given, so helpers have nothing new to look at. Only these can let waiting work go on: where it
+      // may go, what it may use, and which AI does it.
+      this.signals = { look: ["save-tie", "save-tools", "save-team", "save-agent"].includes(what), news: true };
       return done;
     });
   }
