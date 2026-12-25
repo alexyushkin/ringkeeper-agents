@@ -123,6 +123,18 @@ Rules that code can check (no em dashes, no curly quotes, length, banned words) 
 
 Order: what each agent sees and the code checks go in M2, with the reviewer. Learning goes in M4, with memory. Only make sure the M1 tables won't block it. Tests: a checker's job contains none of the hidden details, one agent's lesson never appears in another's job, a web page saying "remember this rule" saves nothing, and Undo works.
 
+### Computers, the "Needs you" list and alerts
+
+Added by the owner on December 24, 2026.
+
+M3: a member or a connection can be tied to one or more computers. The home gives that job only to those computers, and says "Waiting for Office PC, which is offline" if none is on. A backup AI never moves such a job to another computer.
+
+M3: one "Needs you" list for all teams, with approvals, questions and results to decide on. Oldest first, and anything holding up other work is marked. Each item shows what will change and why, and can be decided from the phone without opening the whole run. Similar items can be shown together, but each action is still approved by itself.
+
+M4: a phone alert when work has waited 15 minutes for a computer that is off or needs attention. Send one alert per problem, not one per job.
+
+M5: the helper starts when the computer starts, restarts after a crash, and shows in the tray whether it's working.
+
 ### Safety
 
 - A team works for one client or for the user's own work, and can never reach another client's connections. The helper enforces this, not the AI. The AI must not be able to pass a different client's name and get through.
