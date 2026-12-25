@@ -162,7 +162,9 @@ async function everythingWritten(): Promise<void> {
   core.foundChange(a, { change: id, seen: "other", said: SECRET });
   core.decideChange(id, { do: "happened" });
   finish(await take(), { move: { do: "ask", text: `${SECRET}?` } });
-  core.reply(run, { n: 1, text: `Yes, ${SECRET}` });
+  core.reply(run, { n: 1, text: `Yes, ${SECRET}. Always name ${SECRET} in the list.` });
+  // Said plainly, but it can hold what came from Google, so the user is asked first.
+  assert.deepEqual(page().learned.map((l) => [l.state, l.google, l.text]), [["asked", true, `Always name ${SECRET} in the list.`]]);
   give(await take(), { title: `Job about ${SECRET}`, instructions: SECRET });
   const last = await take();
   save(last, 1);
@@ -188,6 +190,13 @@ describe("how it is stored", () => {
     assert.ok(stored().includes("Sort the inbox"));
     await pass(31 * DAY);
     assert.equal(page().request, "Sort the inbox");
+  });
+
+  test("a rule from it is kept only if the user says so, and then for good", async () => {
+    await everythingWritten();
+    core.edit("save-rule", { team, id: page().learned[0].id, text: "Name the shop in the list.", agent: null });
+    await pass(31 * DAY);
+    assert.deepEqual([core.teamPage(team)!.rules.map((r) => r.text), core.teamPage(team)!.asked, stored().includes(SECRET)], [["Name the shop in the list."], [], false]);
   });
 
   test("a text that only looks locked is just a text", async () => {

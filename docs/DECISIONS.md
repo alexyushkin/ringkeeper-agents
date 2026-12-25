@@ -250,6 +250,19 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - **An alert that can't be delivered** is tried again for about 4 hours. If the browser takes none any more, the page says so.
 - **Signing out turns alerts off on that device.** At most 10 devices can have them.
 
+**Learning from you**
+
+- **No AI decides what is a rule. Your own words do.** A sentence that starts with "always", "never" or "from now on", or ends with "from now on", is saved at once, with "Learned: ..." and Undo. Only that sentence is saved. The rest of your comment stays with that piece of work.
+- **If it isn't clear, your home asks with one tap**: yes for the whole team, yes only for that member, change it first, or only this time. It asks when such a word stands somewhere else in the sentence, when the sentence points at the work ("never do this again"), and when "always" is in a request, where it is mostly about that request. Work goes on in the meantime, and nothing is saved until you answer.
+- **It reads what you type when you send a result back, answer the lead or ask a team.** What you quote doesn't count. It never reads what an agent, a reviewer, a page or a file says, and not the text of a result or an answer you edited, because most of that was written by an agent.
+- **"Say what to do next time"** on each piece of work is for praise, and for anything without those words. What you write there is a rule.
+- **A rule is for the whole team or for one member, and you can move it.** A rule for one member goes only to that member's jobs. The reviewer checks by the rules for the whole team, so it can't have its own.
+- **The same rule in other words is kept once. The exact opposite takes the older one's place**, and Undo brings that back. If an older rule is only about the same thing, your home shows both and you choose. Until then the newer one counts, and the AIs are told so.
+- **At most 30 rules for a team and 20 for one member.**
+- **After work read from Google, your home always asks first**, because your words can hold something that must be deleted after 30 days. The question is stored locked and goes with the rest.
+- **"No long dashes" and "no curly quotes" become writing rules**, which your home checks itself.
+- It understands English only. In another language, use "Say what to do next time".
+
 ## Open
 
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.

@@ -21,7 +21,8 @@ const data = (v: unknown) => `<data>\n${JSON.stringify(v, null, 1).replaceAll("<
 function ownWay(b: Brief): string {
   const skills = b.skills.map((s) => `\n\nHow you do "${s.title}", when it fits:\n${s.text}`).join("");
   const rules = b.rules.length ? `\n\nThe user's rules for everyone in the team:\n${b.rules.map((r) => `- ${r}`).join("\n")}` : "";
-  return skills + rules;
+  const own = b.lessons.length ? `\n\nThe user's rules only for you:\n${b.lessons.map((r) => `- ${r}`).join("\n")}` : "";
+  return skills + rules + own + (b.rules.length + b.lessons.length > 1 ? "\nIf two of the rules go against each other, the lower one counts." : "");
 }
 
 /** What came back, and why. The reasons come from the user's rules, the reviewer or the user, so they say what to change,

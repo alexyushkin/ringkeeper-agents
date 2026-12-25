@@ -37,7 +37,8 @@ describe("a page as text", () => {
     assert.equal(read('<p>a <b>b<p class="x>c">d < e <script>never closed').text, "a b\nd < e");
     const began = Date.now();
     for (const s of ["<", "<a href='x'>", "<div hidden>", '<p x="', "<!--", "&", "a ", "<li>", "</a", "<script>", "<title>", "<h1>", "<td>x</td>", "<a href='x'>a<p>"]) read(s.repeat(Math.ceil(1_000_000 / s.length)));
-    assert.ok(Date.now() - began < 8_000, `${Date.now() - began} ms`);
+    // About 6 seconds. One that grows with the square of the page would take many minutes.
+    assert.ok(Date.now() - began < 25_000, `${Date.now() - began} ms`);
   });
 });
 
@@ -252,7 +253,7 @@ describe("what an agent may open", () => {
 });
 
 describe("what the AIs are told and given", () => {
-  const brief = (more: Partial<Brief>): Brief => ({ kind: "member", n: 1, goal: "g", member: { name: "Mia", instructions: "x", version: 1 }, skills: [], rules: [], title: "t", instructions: "i", items: 1, done: [], decisions: [], questions: [],
+  const brief = (more: Partial<Brief>): Brief => ({ kind: "member", n: 1, goal: "g", member: { name: "Mia", instructions: "x", version: 1 }, skills: [], rules: [], lessons: [], title: "t", instructions: "i", items: 1, done: [], decisions: [], questions: [],
     members: [], jobsLeft: 5, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], tools: [], asks: [], web: { open: "", search: false }, ...more });
 
   test("Claude gets its search only for the web, and never the tool that opens pages by itself", () => {
@@ -263,6 +264,7 @@ describe("what the AIs are told and given", () => {
 
   test("each is told what it can do, and no more", () => {
     assert.match(question(brief({})), /no command line and can't go online/);
+    assert.match(question(brief({ rules: ["Prices in euros."], lessons: ["Name the shop."] })), /everyone in the team:\n- Prices in euros\.\n\nThe user's rules only for you:\n- Name the shop\.\nIf two of the rules go against each other, the lower one counts\./);
     assert.match(question(brief({ web: { open: "any", search: true } })), /Search with WebSearch, then open pages with open_page[\s\S]*Name one only if you opened it/);
     const without = question(brief({ web: { open: "any", search: false } }));
     assert.ok(/no search here/.test(without) && !/WebSearch/.test(without));

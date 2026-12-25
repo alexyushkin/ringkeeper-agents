@@ -92,7 +92,7 @@ test("a lead that only asks is stopped after 3 questions, and the user is told",
 
 test("what a real AI would be asked: it may ask only while it can, and the user's answer is outside the data", () => {
   const lead: Brief = {
-    kind: "lead", n: 1, goal: "GOAL", member: { name: "Lead", instructions: "HOW", version: 1 }, skills: [], rules: [], title: "T", instructions: "", items: 1, done: [], decisions: [], questions: [],
+    kind: "lead", n: 1, goal: "GOAL", member: { name: "Lead", instructions: "HOW", version: 1 }, skills: [], rules: [], lessons: [], title: "T", instructions: "", items: 1, done: [], decisions: [], questions: [],
     members: [{ name: "Mia", instructions: "x" }], jobsLeft: 5, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 3, reads: [], shelf: [], tools: [], asks: [], web: { open: "", search: false },
 };
   const moves = (b: Brief) => (answerShape(b.kind, mayAsk(b)) as { properties: { do: { enum: string[] } } }).properties.do.enum;

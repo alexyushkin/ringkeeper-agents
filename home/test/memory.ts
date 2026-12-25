@@ -21,7 +21,8 @@ export interface TestHome {
 export function backToVersion4(sql: Sql): void {
   sql("DROP TABLE checks");
   sql("ALTER TABLE tasks DROP COLUMN checks");
-  sql("ALTER TABLE rules DROP COLUMN code");
+  sql("DROP INDEX rules_learned");
+  for (const c of ["code", "run_id", "about"]) sql(`ALTER TABLE rules DROP COLUMN ${c}`);
   sql("ALTER TABLE progress RENAME TO progress_now");
   sql(`CREATE TABLE progress (task_id INTEGER NOT NULL, n INTEGER NOT NULL, handover INTEGER NOT NULL,
     helper_id INTEGER NOT NULL, ai TEXT NOT NULL, item TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY (task_id, n)) WITHOUT ROWID`);

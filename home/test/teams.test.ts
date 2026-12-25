@@ -207,11 +207,11 @@ describe("skills and team rules", () => {
 
   test("a rule kept for one agent never goes to the team", () => {
     edit("save-rule", { team: 1, text: "For all." });
-    // A lesson, as M4 will keep it.
-    home.sql("INSERT INTO rules (team_id, id, agent_id, text, source, status, made_at) VALUES (1, 99, 2, 'For Mia only.', 'user', 'used', 0)");
+    edit("save-rule", { team: 1, agent: 2, text: "For Mia only." });
     ask(1);
     assert.deepEqual(give("Mia").rules, ["For all."]);
     assert.deepEqual(core.teamPage(1)!.rules.map((r) => r.text), ["For all."]);
+    assert.deepEqual([take()].map((j) => [j.rules, j.lessons]), [[["For all."], ["For Mia only."]]]);
   });
 
   test("a rule remembers which one it replaced; the same rule twice is one", () => {
