@@ -329,12 +329,19 @@ function claudeBox(o) {
 }
 function connectClaudePage() {
   main.className = "form";
-  const at = location.origin + "/claude", address = el("pre", {}, at), line = "claude mcp add --transport http ringkeeper-agents " + at, command = el("pre", {}, line), then = "claude mcp login ringkeeper-agents", login = el("pre", {}, then);
+  const b = (s) => el("strong", {}, s), at = location.origin + "/claude", address = el("pre", {}, at), line = "claude mcp add --transport http ringkeeper-agents " + at, command = el("pre", {}, line), then = "claude mcp login ringkeeper-agents", login = el("pre", {}, then);
   main.replaceChildren(el("section", {}, el("h1", {}, "Connect Claude"),
     el("p", {}, "Then you can ask Claude to give a team work, to see how it goes, and to read what the team made."),
     el("p", { class: "soft" }, "Your home's address for Claude"), address, copyButton("Copy the address", at, address, "main"),
-    el("ol", {}, ["Open claude.ai/customize/connectors in a browser and sign in.", "Add a custom connector. Name it Ringkeeper Agents and paste the address.", "Press Connect. Your home opens: sign in, tick the clients Claude may see, and press Allow.",
-      "In a chat, ask: Which Ringkeeper teams do I have?"].map((s) => el("li", {}, s))),
+    el("ol", {}, [
+      [el("a", { href: "https://claude.ai/customize/connectors", target: "_blank", rel: "noreferrer" }, "Open Claude's connector page"), ". Sign in there if it asks."],
+      ["Press ", b("+ Add"), ", then ", b("Add custom connector"), "."],
+      ["Paste the address and press ", b("Continue"), ". Name it Ringkeeper Agents."],
+      ["For the sign-in, choose ", b("OAuth"), " and ", b("Automatic registration (DCR)"), ". Press ", b("Add"), "."],
+      ["Press ", b("Connect"), ". Your home opens: sign in, tick the clients Claude may see, and press ", b("Allow"), "."],
+      ["In a new chat, ask: Which Ringkeeper teams do I have?"],
+    ].map((s) => el("li", {}, ...s))),
+    el("p", { class: "soft" }, "If Claude doesn't see your teams, press + in the chat, then Connectors, and turn on Ringkeeper Agents. On a Team or Enterprise plan an owner adds the connector first."),
     el("p", {}, "It then works in Claude in the browser, on the computer and on the phone. When Claude asks whether it may give a team work, read first what it wants to send."),
     el("details", {}, el("summary", {}, "In Claude Code"), el("p", {}, "Run these two in a terminal, one after the other. The second one opens your home, to sign in and choose the clients."), command, copyButton("Copy the first", line, command), login, copyButton("Copy the second", then, login)),
     el("div", { class: "buttons" }, button("#/", "Back"))));

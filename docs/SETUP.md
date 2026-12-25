@@ -58,10 +58,14 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
   **Start after another team** starts it when another team of the same client is done, such as a team that writes after one that researches. You choose whether that team's answer goes along.
 - **Your teams from your own Claude.** In your home press **Connect Claude** and copy the address there.
-  1. Open claude.ai/customize/connectors in a browser and sign in.
-  2. Add a custom connector. Name it Ringkeeper Agents and paste the address.
-  3. Press **Connect**. Your home opens. Sign in there, tick the clients Claude may see, choose how many pieces of work it may give in 24 hours, and press **Allow**.
-  4. In a chat, ask: "Which Ringkeeper teams do I have?"
+  1. Open [Claude's connector page](https://claude.ai/customize/connectors) in a browser and sign in.
+  2. Press **+ Add**, then **Add custom connector**.
+  3. Paste the address and press **Continue**. Name it Ringkeeper Agents.
+  4. For the sign-in, choose **OAuth** and **Automatic registration (DCR)**. Press **Add**.
+  5. Press **Connect**. Your home opens. Sign in there, tick the clients Claude may see, choose how many pieces of work it may give in 24 hours, and press **Allow**.
+  6. In a new chat, ask: "Which Ringkeeper teams do I have?"
+
+  If Claude doesn't see your teams, press **+** in the chat, then **Connectors**, and turn on Ringkeeper Agents. On a Team or Enterprise plan an owner adds the connector first, in the organization's settings.
 
   Claude then gives your teams work and reads what they made. It can't approve or change anything in your home. Press **Allow** only if you have just started this in Claude yourself. Under **Claude** in your home you can change the clients or press **Disconnect**.
 - **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.

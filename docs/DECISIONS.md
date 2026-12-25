@@ -554,7 +554,7 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 - **Keys.** The code after "Allow" works once and for 5 minutes. A key works for an hour, then Claude gets a new pair by itself. An old one that comes back after 2 minutes was copied by somebody, so then the whole connection ends. After 60 days without use it ends too. Only hashes are kept, made with the home's password, so a new password also ends every connection.
 - **Limits.** 10 pieces of work in 24 hours unless the user chooses another number, 300 questions an hour, 10 connections. The same request to the same team within 10 minutes is the same work, because Claude sends again when an answer got lost.
 - **Not in the saved home.** A restored home has another address, so Claude is connected again there.
-- **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. **Not tested:** Claude in the browser and on the phone, a home on a real Cloudflare account, and a real AI choosing what to do.
+- **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. The same day a real home on Cloudflare was connected from Claude in the browser. **Not tested yet:** using it from there and from the phone, and a real AI choosing what to do.
 
 ## The real run of M2
 
