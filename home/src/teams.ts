@@ -268,7 +268,9 @@ export class Teams {
     for (const l of all) {
       if (!l || typeof l !== "object" || !clients.has(l.client)) continue;
       const tools = (Array.isArray(l.tools) ? l.tools : []).filter((t) => t && typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name)).slice(0, MAX_TOOLS_SHOWN)
-        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const } : {}) }));
+        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const } : {}), ...(t.google === true ? { google: true as const } : {}) }))
+        // Google's are only for reading.
+        .filter((t) => !(t.google && t.changes));
       const link: ToolLink = {
         client: l.client, as: told(l.as, 100), tools, left: { google: count(l.left?.google), web: count(l.left?.web) },
         problem: l.problem === "closed" || l.problem === "client" ? l.problem : "", note: told(l.note, 300),

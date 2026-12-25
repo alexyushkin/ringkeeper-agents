@@ -1,7 +1,9 @@
 // The home's logic over plain SQL. It knows nothing about Cloudflare, so tests run it on Node's built-in SQLite.
 // The pattern (an injected sql function, a clock and a transaction) follows alexyushkin/ringkeeper-board,
 // cloud/src/core.ts at 042d0f8c53c02d6650a9813e4e2033ec42a38d63. The logic here is new.
+import { randomBytes } from "node:crypto";
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
+import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
 import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
@@ -88,6 +90,7 @@ const TABLES = [
     helper_id INTEGER, ai TEXT, text TEXT NOT NULL, PRIMARY KEY (run_id, n)) WITHOUT ROWID`,
   ...TEAM_TABLES,
   ...CHANGE_TABLES,
+  ...GOOGLE_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -236,6 +239,8 @@ export interface RunPage {
   endedAt: number | null;
   /** Neither fake AIs nor plans report a cost, so it is unknown, not zero. */
   cost: null;
+  /** It read from Google: when that and everything written since is deleted, or that it was. */
+  google: { until: number; gone: boolean } | null;
   /** What the lead asked the user. An open question has no answer yet. */
   questions: { n: number; question: string; answer: string | null; at: number }[];
   /** Every version of the final answer, the newest first. Empty until there is one. */
@@ -261,30 +266,132 @@ export class Core {
   private readonly hold: number;
   private readonly teams: Teams;
   private readonly changes: Changes;
+  private readonly google: Google;
+  /** Runs with a job that may read from Google, and no key yet. */
+  private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
 
-  constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD) {
+  constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD, key: (run: number) => Uint8Array | undefined = () => undefined) {
+    this.google = new Google(sql, now, key);
+    sql = this.google.sql;
     this.sql = sql;
     this.now = now;
     this.tx = tx;
     this.hold = hold;
     this.teams = new Teams(sql, now);
-    this.changes = new Changes(sql, now);
+    this.changes = new Changes(sql, now, this.google);
     this.tx(() => this.setUp());
   }
 
   private setUp(): void {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
-    if (version === "5") return;
+    if (version === "6") return;
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
     if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
     if (version === "1" || version === "2" || version === "3") for (const change of TO_VERSION_4) this.sql(change);
     // Before version 3 there were no rules, so their table was made just now, with everything in it.
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
-    if (version) for (const change of TO_VERSION_5) this.sql(change);
-    else this.teams.first();
-    this.set("version", "5");
+    if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
+    this.set("salt", randomBytes(16).toString("hex"));
+    if (version) {
+      // The table can be from before there were marks, or be new.
+      if (!/\bmark\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'actions'")[0].sql))) this.sql("ALTER TABLE actions ADD COLUMN mark TEXT NOT NULL DEFAULT ''");
+      this.changes.markAll();
+    } else this.teams.first();
+    this.set("version", "6");
+  }
+
+  // ---------- What came from Google ----------
+
+  /** The runs that need a key before their next job can be given out. */
+  keysWanted(): number[] {
+    return [...this.wanted];
+  }
+
+  /** The key is safely kept, so from now on the run may read from Google, and all it writes is locked. False if the run
+   * has one already, or is over. */
+  keyReady(run: number, key: string): boolean {
+    this.wanted.delete(run);
+    return this.tx(() => {
+      if (!this.runGoesOn(run) || this.google.ever(run)) return false;
+      this.google.mark(run, this.clientOf(run), key);
+      this.signals = { look: true, news: true };
+      return true;
+    });
+  }
+
+  keysToDrop(): { run: number; key: string }[] {
+    return this.google.toDrop();
+  }
+
+  keyDropped(run: number): void {
+    this.google.dropped(run);
+  }
+
+  keyFound(run: number): void {
+    this.google.set(run, "away_at", null);
+  }
+
+  /** The key isn't where it should be. A new one can take a minute to show up. After ten the texts can never be read
+   * again, so they are taken out, and the rest of the home goes on. True if that was done. */
+  keyAway(run: number): boolean {
+    return this.tx(() => {
+      const g = this.google.of(run);
+      if (!g) return false;
+      if (g.away_at === null) this.google.set(run, "away_at", this.now());
+      if (g.away_at === null || this.now() - Number(g.away_at) < KEY_AWAY) return false;
+      this.forget(run, "The key for what this work read from Google is gone, so it can't be read any more. It was deleted.");
+      return true;
+    });
+  }
+
+  /** The user's button: deletes now what would be deleted later. */
+  forgetGoogle(run: number): { id: number } {
+    return this.tx(() => {
+      if (!this.google.of(run)) throw new Problem("This was deleted already. Reload the page.");
+      this.forget(run, "You deleted what this work read from Google, and everything written since.");
+      return { id: run };
+    });
+  }
+
+  private forget(id: number, why: string): void {
+    this.google.wipe(id);
+    const run = this.sql("SELECT * FROM runs WHERE id = ?", id)[0];
+    if (run.status === "working") this.endRun(run, "stopped", why);
+    else this.event(id, why);
+    this.signals.news = true;
+  }
+
+  /** Deletes what is due: after 30 days, or once the client's Google isn't connected on any computer any more. */
+  private forgetDue(): void {
+    const now = this.now();
+    for (const g of this.google.all()) {
+      const id = Number(g.run_id);
+      if (now >= Number(g.since) + GOOGLE_KEEP) {
+        this.forget(id, `What this work read from Google, and everything written since, was deleted after ${GOOGLE_DAYS} days. Google's rules allow no more.`);
+        continue;
+      }
+      // Closed, still starting or partly not working isn't disconnected. No computer with this client at all is, at once.
+      const links = this.teams.links(Number(g.client_id));
+      const there = links.some(({ link }) => link.problem || link.note || link.tools.some((x) => x.google));
+      if (there) this.google.set(id, "lost_at", null);
+      else if (links.length && g.lost_at === null) this.google.set(id, "lost_at", now);
+      else if (!links.length || now >= Number(g.lost_at) + GOOGLE_LOST) this.forget(id, "Google isn't connected for this client any more, so what this work read there, and everything written since, was deleted.");
+    }
+  }
+
+  /** Whether a job may read from Google. */
+  private readsGoogle(t: Row): boolean {
+    const names = this.toolsOf(t);
+    return names.length > 0 && this.teams.links(this.clientOf(t.run_id)).some(({ link }) => link.tools.some((x) => x.google && names.includes(x.name)));
+  }
+
+  /** A job that may read from Google waits a moment until its run has a key. */
+  private hasKey(t: Row): boolean {
+    if (this.google.of(t.run_id) || !this.readsGoogle(t)) return true;
+    this.wanted.add(Number(t.run_id));
+    return false;
   }
 
   /** What changed since the last call: look = helpers should ask for work or check their job, news = open pages should refresh. */
@@ -351,6 +458,7 @@ export class Core {
       if (!h) return false;
       this.sql("UPDATE helpers SET status = 'removed', key_hash = NULL WHERE id = ?", id);
       this.sql("DELETE FROM links WHERE helper_id = ?", id);
+      this.forgetDue();
       this.event(0, `${h.name} was removed.`, { helper: id });
       for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ?", id)) {
         this.jobTo(t, "waiting", { note: `${h.name} was removed. The job goes to the next computer.` });
@@ -452,6 +560,7 @@ export class Core {
   linksFrom(helperId: number, sent: ToolReport): { status: "saved" } {
     return this.tx(() => {
       if (this.teams.linksFrom(helperId, sent)) this.signals = { look: true, news: true };
+      this.forgetDue();
       return { status: "saved" };
     });
   }
@@ -497,13 +606,13 @@ export class Core {
       };
       const t =
         // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
-        mine.find((m) => !holding.includes(Number(m.id)) && aiFor(m)) ??
+        mine.find((m) => !holding.includes(Number(m.id)) && aiFor(m) && this.hasKey(m)) ??
         // One computer works for one team at a time, so no AI ever works next to another team's files.
         this.sql(
           `SELECT t.*, r.limits FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting' AND (? IS NULL OR r.team_id = ?)
            AND NOT (t.helper_id IS ? AND t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
           mine[0]?.team_id ?? null, mine[0]?.team_id ?? null, helperId, JSON.stringify(holding),
-        ).find((w) => aiFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online));
+        ).find((w) => aiFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online) && this.hasKey(w));
       if (!t) return { status: "nothing" };
       const ai = aiFor(t)!;
       const from = num(t.helper_id);
@@ -730,7 +839,8 @@ export class Core {
       this.changes.sawBefore(a, SEEN.find((s) => s === before));
       this.event(Number(a.run_id), `${this.helperName(helperId)} makes the change. ${changeName(a)}.`, { task: Number(a.task_id), helper: helperId });
       this.signals.news = true;
-      return { status: "go", clientId: Number(a.client_id), tool: String(a.tool), input: JSON.parse(String(a.details)) as Record<string, unknown>, what: changeName(a) };
+      const g = this.google.of(a.run_id);
+      return { status: "go", ...(g ? { google: Number(g.since) + GOOGLE_KEEP } : {}), clientId: Number(a.client_id), tool: String(a.tool), input: JSON.parse(String(a.details)) as Record<string, unknown>, what: changeName(a) };
     });
   }
 
@@ -837,6 +947,8 @@ export class Core {
   private keepNotes(t: Row, run: Row): void {
     const notes = [...this.newest(t).values()].filter((p) => p.state === "ok").flatMap((p) => (JSON.parse(String(p.item)) as Item).notes ?? []);
     if (!notes.length) return;
+    // A note goes on into other work, and there nobody could tell any more what came from Google, and when.
+    if (this.google.of(run.id)) return this.event(Number(run.id), `${this.memberName(t)} wrote ${notes.length === 1 ? "a note" : `${notes.length} notes`} for the team. ${notes.length === 1 ? "It wasn't" : "They weren't"} kept, because this work read from Google.`, { task: Number(t.id) });
     const { kept, full } = this.teams.documents.keep(Number(run.team_id), Number(t.agent_id), Number(run.id), notes);
     if (kept) this.event(Number(run.id), `${this.memberName(t)} wrote ${kept === 1 ? "a note" : `${kept} notes`} for the team.`, { task: Number(t.id) });
     if (full) this.event(Number(run.id), `${full === 1 ? "A note wasn't" : `${full} notes weren't`} kept, because the team's notes are full. Remove some on the team's page.`, { task: Number(t.id) });
@@ -852,7 +964,7 @@ export class Core {
     const reads = this.teams.documents.forReviewer(Number(run.team_id), this.teams.reads(t.gets));
     const gets = this.teams.listFor(Number(run.team_id), Number(reviewer.id), reads, t.gets);
     this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, checks) VALUES (?, ?, ?, 'review', ?, '', 1, 'waiting', ?, ?, ?)",
-      run.id, reviewer.id, reviewer.version, `Check: ${t.title}`, this.now(), gets, t.id);
+      run.id, reviewer.id, reviewer.version, this.google.lock(run.id, `Check: ${t.title}`), this.now(), gets, t.id);
     this.signals = { look: true, news: true };
   }
 
@@ -897,12 +1009,13 @@ export class Core {
 
   private say(t: Row, n: number, version: number, by: "code" | "reviewer" | "user", agent: number | null, verdict: string, notes: string): void {
     this.sql("INSERT INTO checks (task_id, n, version, k, by_whom, agent_id, verdict, notes, made_at) SELECT ?, ?, ?, COALESCE(MAX(k), 0) + 1, ?, ?, ?, ?, ? FROM checks WHERE task_id = ? AND n = ? AND version = ?",
-      t.id, n, version, by, agent, verdict, notes, this.now(), t.id, n, version);
+      t.id, n, version, by, agent, verdict, this.google.lock(t.run_id, notes), this.now(), t.id, n, version);
   }
 
   /** A passed result can be changed at any time, and once the work is over also one that nobody got to check.
    * Not one that is being checked or made: the reviewer or the maker would be working on an old text. */
   private canEdit(t: Row, p: Row): boolean {
+    if (this.google.ever(t.run_id)?.gone_at) return false;
     const over = ["done", "stopped", "stuck"].includes(String(t.status));
     return p.state === "ok" || (over && (p.state === "new" || p.state === "user"));
   }
@@ -970,7 +1083,7 @@ export class Core {
       const t = q && this.task(q.task_id);
       if (!t || t.status !== "asking" || q.n !== sent.n) throw new Problem("This was already answered, maybe on another device, or the work is over. Reload the page.");
       const said = sent.decide === true ? DECIDE_YOURSELF : typed(sent.text, "Your answer", 4_000);
-      this.sql("UPDATE questions SET answer = ?, answered_at = ? WHERE run_id = ? AND n = ?", said, this.now(), runId, q.n);
+      this.sql("UPDATE questions SET answer = ?, answered_at = ? WHERE run_id = ? AND n = ?", this.google.lock(runId, said), this.now(), runId, q.n);
       this.jobTo(t, "waiting", { givenBack: true });
       this.event(runId, sent.decide === true ? "You let the lead decide." : `You answered: ${oneLine(said, 300)}`, { task: Number(t.id) });
       this.signals = { look: true, news: true };
@@ -982,11 +1095,12 @@ export class Core {
   changeAnswer(runId: number, sent: Record<string, unknown>): { version: number } {
     return this.tx(() => {
       const run = this.sql("SELECT * FROM runs WHERE id = ? AND status = 'done'", runId)[0];
+      if (run && this.google.ever(runId)?.gone_at) throw new Problem("The answer was deleted, because this work read from Google. Ask the team again.");
       const last = run && this.answers(run)[0];
       if (!last || last.version !== sent.version) throw new Problem("The answer changed in the meantime, maybe on another device. Reload the page.");
       const written = typed(sent.text, "The answer", 20_000);
       const version = this.addResult(this.answerJob(runId)!, null, null, JSON.stringify({ do: "answer", text: written }));
-      this.sql("UPDATE runs SET answer = ? WHERE id = ?", written, runId);
+      this.sql("UPDATE runs SET answer = ? WHERE id = ?", this.google.lock(runId, written), runId);
       this.event(runId, "You changed the final answer.");
       this.signals.news = true;
       return { version };
@@ -1001,7 +1115,7 @@ export class Core {
   private answers(run: Row): RunPage["answers"] {
     const t = run.answer === null ? undefined : this.answerJob(run.id);
     if (!t) return [];
-    return this.sql("SELECT r.*, h.name AS helper FROM results r LEFT JOIN helpers h ON h.id = r.helper_id WHERE r.task_id = ? AND json_extract(r.data, '$.do') = 'answer' ORDER BY r.version DESC", t.id).map((r) => ({
+    return this.sql("SELECT r.*, h.name AS helper FROM results r LEFT JOIN helpers h ON h.id = r.helper_id WHERE r.task_id = ? ORDER BY r.version DESC", t.id).filter(isAnswer).map((r) => ({
       version: Number(r.version), text: (JSON.parse(String(r.data)) as { text: string }).text, by: r.helper_id === null ? "You" : `${this.memberName(t)} · ${r.helper} · ${r.ai}`, at: Number(r.made_at),
     }));
   }
@@ -1025,7 +1139,7 @@ export class Core {
 
   private addVersion(t: Row, n: number, version: number, state: ItemState, handover: number, helper: number | null, ai: string | null, item: Item): void {
     this.sql("INSERT INTO progress (task_id, n, version, state, handover, helper_id, ai, item, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      t.id, n, version, state, handover, helper, ai, JSON.stringify(item), this.now());
+      t.id, n, version, state, handover, helper, ai, this.google.lock(t.run_id, JSON.stringify(item)), this.now());
   }
 
   /** The newest version of each result, by number. */
@@ -1050,7 +1164,7 @@ export class Core {
       const asks = this.asksUsed(run.id);
       if (asks >= MAX_ASKS) return { status: "rejected", message: `The lead may ask you at most ${MAX_ASKS} times.` };
       this.addResult(t, helperId, ai, JSON.stringify(move));
-      this.sql("INSERT INTO questions (run_id, n, task_id, question, asked_at) VALUES (?, ?, ?, ?, ?)", run.id, asks + 1, t.id, move.text, this.now());
+      this.sql("INSERT INTO questions (run_id, n, task_id, question, asked_at) VALUES (?, ?, ?, ?, ?)", run.id, asks + 1, t.id, this.google.lock(run.id, move.text), this.now());
       this.jobTo(t, "asking", {});
       this.event(Number(run.id), `The lead asks you: ${oneLine(move.text, 300)}`, { task: Number(t.id), helper: helperId, ai });
       this.stopAtLimit(run.id);
@@ -1071,7 +1185,7 @@ export class Core {
         return { status: "saved", message: "The answer has to be written again." };
       }
       this.jobTo(t, "done", {});
-      this.sql("UPDATE runs SET answer = ? WHERE id = ?", move.text, run.id);
+      this.sql("UPDATE runs SET answer = ? WHERE id = ?", this.google.lock(run.id, move.text), run.id);
       this.event(Number(run.id), "The lead gave the final answer.", { task: Number(t.id), helper: helperId, ai });
       this.endRun(run, "done", why ? `The answer still breaks your rules. ${oneLine(why, 300)}` : "");
       return { status: "saved", message: "The answer is saved." };
@@ -1090,7 +1204,7 @@ export class Core {
       const reads = this.teams.documents.choose(Number(run.team_id), shelf, j.reads ?? []);
       ids.push(Number(this.sql(
         "INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, waits_for) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?, ?) RETURNING id",
-        run.id, m.id, m.version, j.title, j.instructions, j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
+        run.id, m.id, m.version, this.google.lock(run.id, j.title), this.google.lock(run.id, j.instructions), j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
       )[0].id));
       const first = (j.after ?? []).map((n) => `"${move.jobs[n - 1].title}"`);
       this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}${reads.length ? `, with ${and(reads.map(([, , title]) => `"${title}"`))} to read` : ""}.`, { task: Number(t.id), helper: helperId, ai });
@@ -1178,16 +1292,18 @@ export class Core {
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
          UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS})
-         UNION ALL SELECT ?
          UNION ALL SELECT MIN(others_until) FROM tasks WHERE status = 'waiting' AND others_until > ?
          UNION ALL SELECT MIN(resting_until) FROM helpers WHERE status = 'paired' AND resting_until > ?)`,
-      this.changes.nextWake(), this.now(), this.now(),
+      this.now(), this.now(),
     )[0];
-    return num(r.at);
+    // Cloudflare's SQLite puts at most 5 SELECTs together.
+    const all = [num(r.at), this.changes.nextWake(), this.google.nextWake()].filter((at) => at !== null);
+    return all.length ? Math.min(...all) : null;
   }
 
   private expire(): void {
     const now = this.now();
+    this.forgetDue();
     for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND hold_until <= ?", now)) {
       const name = this.helperName(num(t.helper_id));
       this.jobTo(t, "waiting", { note: `${name} went quiet. Any computer can carry on.` });
@@ -1433,12 +1549,14 @@ export class Core {
     const since = r.status === "working" ? Math.max(this.now() - Number(r.counted_to), 0) : 0;
     const busy = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status = 'working' LIMIT 1", id).length > 0;
     const answers = this.answers(r);
+    const google = this.google.ever(id);
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
+      google: google ? { until: Number(google.gone_at ?? Number(google.since) + GOOGLE_KEEP), gone: google.gone_at !== null } : null,
       answers, answerIsOlder: answers.length > 0 && edited !== null && edited > answers[0].at,
       jobs: this.jobsShown(r, online),
       events: this.sql("SELECT at, text FROM events WHERE run_id = ? ORDER BY n", id).map((e) => ({ at: Number(e.at), text: String(e.text) })),
@@ -1494,6 +1612,8 @@ export class Core {
     // Another computer would be no help.
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
     if (!helpers.length) return `${this.waitingForTools(t)}${only}`;
+    // The key is made only once a computer could start, so before that it isn't what the job waits for.
+    if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { main_ai: main, backup_ai: backup } = this.agentOf(t);
     const ai = String(main);
     if (backup && this.outOfCapacity(ai, t, online)) return `${this.waitingForBackup(ai, String(backup), helpers, online, !!only)}${only}`;
@@ -1624,7 +1744,7 @@ export class Core {
     const over = to === "done" || to === "stopped" || to === "stuck";
     const changed = this.sql(
       "UPDATE tasks SET status = ?, helper_id = ?, handover = ?, note = ?, failures = ?, hold_until = ?, ended_at = ?, failed_on = ?, others_until = ?, given_back = ?, ai = ? WHERE id = ? AND status = ? RETURNING id",
-      to, set.helper ?? t.helper_id, set.handover ?? t.handover, set.note ?? "", set.failures ?? t.failures,
+      to, set.helper ?? t.helper_id, set.handover ?? t.handover, this.google.lock(t.run_id, set.note ?? ""), set.failures ?? t.failures,
       to === "working" ? this.now() + this.hold : null, over ? this.now() : null,
       set.failedOn ? JSON.stringify(set.failedOn) : t.failed_on, set.failedOn ? this.now() + OTHERS_FIRST : null, set.givenBack ? t.handover : t.given_back, set.ai ?? t.ai, t.id, from,
     );
@@ -1644,13 +1764,14 @@ export class Core {
     for (const a of this.sql("SELECT * FROM actions WHERE task_id IN (SELECT id FROM tasks WHERE run_id = ?) AND status IN ('planned', 'asked', 'approved')", run.id)) {
       this.changes.to(a, "dropped", { note: "It wasn't made, because the work was over." });
     }
-    this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, note, this.now(), run.id);
+    this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, this.google.lock(run.id, note), this.now(), run.id);
     if (note) this.event(Number(run.id), note);
     this.signals = { look: true, news: true };
   }
 
   /** What a run that ends early has, in numbers. */
   private soFar(run: Row): string {
+    if (this.google.ever(run.id)?.gone_at) return "";
     const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member'", run.id);
     const all = jobs.flatMap((t) => [...this.newest(t).values()]);
     const total = jobs.reduce((n, t) => n + Number(t.items), 0) - all.filter((p) => p.state === "dropped").length;
@@ -1670,7 +1791,7 @@ export class Core {
 
   private addResult(t: Row, helperId: number | null, ai: string | null, data: string): number {
     const version = Number(this.sql("SELECT COALESCE(MAX(version), 0) + 1 AS v FROM results WHERE task_id = ?", t.id)[0].v);
-    this.sql("INSERT INTO results (task_id, version, helper_id, ai, data, made_at) VALUES (?, ?, ?, ?, ?, ?)", t.id, version, helperId, ai, data, this.now());
+    this.sql("INSERT INTO results (task_id, version, helper_id, ai, data, made_at) VALUES (?, ?, ?, ?, ?, ?)", t.id, version, helperId, ai, this.google.lock(t.run_id, data), this.now());
     return version;
   }
 
@@ -1710,7 +1831,7 @@ export class Core {
   private toFix(t: Row): Fix[] {
     const why = (n: Value, version: Value) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND version = ? AND verdict = 'back' ORDER BY k", t.id, n, version).map((c) => String(c.notes));
     if (t.kind === "lead") {
-      const last = this.sql("SELECT version, data FROM results WHERE task_id = ? AND json_extract(data, '$.do') = 'answer' ORDER BY version DESC LIMIT 1", t.id)[0];
+      const last = this.sql("SELECT version, data FROM results WHERE task_id = ? ORDER BY version DESC", t.id).find(isAnswer);
       return last ? [{ n: 0, title: "", text: (JSON.parse(String(last.data)) as { text?: string }).text ?? "", sources: [], why: why(0, last.version) }] : [];
     }
     return [...this.newest(t).values()].filter((p) => p.state === "back").map((p) => {
@@ -1753,13 +1874,15 @@ export class Core {
   private jobFor(taskId: number): Job {
     const t = this.sql("SELECT t.*, a.name AS member, a.instructions AS how, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.id = ?", taskId)[0];
     const run = this.sql("SELECT r.*, m.name AS team FROM runs r JOIN teams m ON m.id = r.team_id WHERE r.id = ?", t.run_id)[0];
-    if (t.kind === "review") return this.reviewJob(t, run);
+    const g = this.google.of(run.id);
+    const google = g ? { google: Number(g.since) + GOOGLE_KEEP } : {};
+    if (t.kind === "review") return { ...this.reviewJob(t, run), ...google };
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
       ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
-        : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }),
+        : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }), ...google,
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
@@ -1797,7 +1920,7 @@ export class Core {
 
   private event(runId: number, text: string, about: { task?: number; helper?: number | null; ai?: string } = {}): void {
     this.sql("INSERT INTO events (run_id, n, at, task_id, helper_id, ai, text) SELECT ?, COALESCE(MAX(n), 0) + 1, ?, ?, ?, ?, ? FROM events WHERE run_id = ?",
-      runId, this.now(), about.task ?? null, about.helper ?? null, about.ai ?? null, text, runId);
+      runId, this.now(), about.task ?? null, about.helper ?? null, about.ai ?? null, this.google.lock(runId, text), runId);
   }
 
   private setting(key: string): string | null {
@@ -1809,6 +1932,8 @@ export class Core {
     this.sql("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", key, value);
   }
 }
+
+const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do === "answer";
 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";

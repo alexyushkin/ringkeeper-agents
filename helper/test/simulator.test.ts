@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Overview } from "../../home/src/core.ts";
+import type { Job } from "../../home/src/shared/types.ts";
+import type { TeamPage } from "../../home/src/teams.ts";
 import { asked, setPractice, until } from "./kit.ts";
 import { HOLD_SECONDS, SimulatedHome } from "./simulated-home.ts";
 
@@ -80,4 +82,37 @@ test("two helpers ask at the same moment: one gets the job", { timeout: 120_000 
     assert.deepEqual(got.sort(), ["job", "nothing"]);
     await home.api(`runs/${id}/stop`, {});
   }
+});
+
+test("what is read from Google is locked with a key kept elsewhere, survives an update, and is gone when the user deletes it", { timeout: 120_000 }, async () => {
+  const SECRET = "FROM-THE-INBOX", MAIL = "mail__search_threads";
+  const team = await home.edit("add-team", { name: "Inbox", newClient: "Harbor Bakery" });
+  const { client, agents } = await home.api<TeamPage>(`teams/${team}`);
+  const { code } = await home.api<{ code: string }>("pairing", {});
+  const { key } = (await (await fetch(`${home.url}/helper/pair`, { method: "POST", body: JSON.stringify({ code, name: "Laptop G", ais: ["Practice AI one"] }) })).json()) as { key: string };
+  const tell = async <T>(path: string, body: object = {}) => (await (await fetch(`${home.url}/helper/${path}`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(body) })).json()) as T;
+  await tell("tools", { links: [{ client: client.id, as: "Harbor Bakery", problem: "", note: "", left: { google: 0, web: 0 }, tools: [{ name: MAIL, from: "Gmail", about: "Searches.", google: true }] }] });
+  await home.edit("save-tools", { team, agent: agents.find((x) => x.name === "Mia")!.id, before: { tools: [] }, tools: [MAIL] });
+  const { id } = await home.ask("Sort the PLAIN-REQUEST inbox", team);
+  const next = async () => {
+    const a = await tell<{ status: string; job: Job }>("next");
+    assert.equal(a.status, "job");
+    return { job: a.job, stamp: { job: a.job.id, handover: a.job.handover, ai: "Practice AI one" } };
+  };
+  const lead = await next();
+  await tell("finish", { ...lead.stamp, move: { do: "give_work", jobs: [{ member: "Mia", title: "Read", instructions: "I", items: 1 }] } });
+  // The key is made during this very question, so the job doesn't have to wait for another one.
+  const mia = await next();
+  assert.ok(mia.job.google! > Date.now() + 29 * 24 * 3_600_000);
+  await tell("save", { ...mia.stamp, n: 1, item: { title: SECRET, text: SECRET, points: [], sources: [], decisions: [], questions: [] } });
+  await tell("finish", mia.stamp);
+  await tell("finish", { ...(await next()).stamp, move: { do: "answer", text: SECRET } });
+
+  await home.restart();
+  assert.equal((await home.page(id)).answer, SECRET);
+  const raw = home.stored();
+  assert.ok(raw.includes("PLAIN-REQUEST") && !raw.includes(SECRET));
+  await home.api(`runs/${id}/forget-google`, {});
+  const end = await home.page(id);
+  assert.ok(end.google!.gone && !JSON.stringify(end).includes(SECRET));
 });

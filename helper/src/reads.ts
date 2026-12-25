@@ -55,8 +55,8 @@ export const opensAddresses = (input: unknown) => has(input, ["url", "urls", "ur
 export const runsCode = (input: unknown) => has(input, ["sql", "statement", "statements", "mutation", "graphql", "code", "script", "command"]);
 
 const GOOGLE = /\b(?:google|gmail|gdrive|gsheets|youtube)/i;
-/** Google's content has rules of its own, which come in part 6. Until then none of it is offered: not a connection that
- * says it is Google's, not one with many tools that do, and not a single tool that does. */
+/** Google lets AI agents use its Workspace only through its own tools, which Connect labels as such. Everything else that
+ * says it is Google's isn't offered: not a connection, not one with many tools that do, and not a single tool that does. */
 export function googles(from: string, id: string, about: string[]): (about: string) => boolean {
   const all = GOOGLE.test(from) || GOOGLE.test(id.replace(/_/g, " ")) || about.filter((a) => GOOGLE.test(a)).length * 3 >= about.length;
   return (a) => all || GOOGLE.test(a);

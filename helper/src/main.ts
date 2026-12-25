@@ -84,7 +84,15 @@ async function link(store: Store, saved: Settings, off: boolean, name?: string, 
   // Read again: a running helper doesn't write this file, but another window might have.
   store.saveSettings({ ...(store.settings() ?? saved), links: chosen ? [...others, chosen] : others });
   if (!chosen) {
-    console.log(`${client.name}'s teams can't look anything up in Connect on this computer any more.`);
+    console.log(`${client.name}'s teams can't look anything up in Connect on this computer any more. If no other computer has ${client.name}'s Google, your home deletes what they read there.`);
+    try {
+      const letGo = store.lock();
+      store.forgetGoogle(client.id);
+      letGo();
+    } catch (e) {
+      // A running helper hears it from the home.
+      if (!(e instanceof InUse)) throw e;
+    }
     await home.tell(await connect.report());
     return;
   }
@@ -150,7 +158,10 @@ async function main(): Promise<number> {
     say("Stopped. Finished work is safe, and unfinished jobs carry on next time.");
     return 0;
   } catch (e) {
-    if (e instanceof Removed) store.forgetHome();
+    if (e instanceof Removed) {
+      store.forgetHome();
+      store.forgetGoogle();
+    }
     throw e;
   } finally {
     letGo();

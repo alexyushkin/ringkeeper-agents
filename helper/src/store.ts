@@ -22,8 +22,8 @@ export interface Settings {
 
 export const AT_ONCE = 2;
 
-/** Something the home hasn't confirmed yet. Sent in order, and kept until the home answers. */
-export type Unsent = { to: "save"; body: SaveItem } | { to: "finish"; body: FinishJob } | { to: "give-back"; body: GiveBack };
+/** Something the home hasn't confirmed yet. Sent in order, and kept until the home answers, or as long as Google allows. */
+export type Unsent = ({ to: "save"; body: SaveItem } | { to: "finish"; body: FinishJob } | { to: "give-back"; body: GiveBack }) & { google?: number };
 
 export interface State {
   /** The jobs it is at, oldest first. */
@@ -68,6 +68,24 @@ export class Store {
 
   saveState(s: State): void {
     this.write("state.json", s);
+  }
+
+  /** Takes out jobs that hold something from Google and what is unsent of them: those whose time is over, or all. */
+  dropGoogle(s: State, which: (until: number, job?: Job) => boolean): Job[] {
+    const over = s.jobs.filter((j) => j.google && which(j.google, j));
+    s.jobs = s.jobs.filter((j) => !over.includes(j));
+    s.unsent = s.unsent.filter((u) => !over.some((j) => j.id === u.body.job) && !(u.google && which(u.google)));
+    // That a change was made has to be told. What the tool answered doesn't.
+    if (s.change?.google && which(s.change.google) && s.change.ending) s.change.ending.said = "";
+    return over;
+  }
+
+  /** The same while no helper is running: after this computer was removed, or its client was unlinked. */
+  forgetGoogle(client?: number): void {
+    const s = this.state();
+    this.dropGoogle(s, (_, job) => client === undefined || job?.clientId === client);
+    this.saveState(s);
+    this.clearJobFolders(s.jobs);
   }
 
   /** The folder an AI works in: one per job, so nothing of another job or team is in it. */

@@ -2,7 +2,9 @@
 // An agent can only ask for one. The exact details are written here once and never changed, so an approval is always for
 // exactly these: another detail is another row, with its own question. What really happened comes from here alone, never
 // from what an AI says about it.
-import type { Row, Sql } from "./core.ts";
+import type { Row, Sql, Value } from "./core.ts";
+import { markOf } from "./google.ts";
+import type { Google } from "./google.ts";
 import { CHANGE_CHANGES } from "./shared/status.ts";
 import type { ChangeState } from "./shared/status.ts";
 import type { Change, Proposal, Seen } from "./shared/types.ts";
@@ -25,11 +27,12 @@ const LOOK_BEFORE = 2 * MINUTE;
 export const BY = { computer: 0, user: 1, look: 2 } as const;
 
 export const CHANGE_TABLES = [
-  // details: exactly what is sent, as JSON with sorted fields. Nothing ever updates it.
+  // details: exactly what is sent, as JSON with sorted fields. Nothing ever updates it, only Google's rules delete it.
+  // mark: the same for two changes that are exactly the same. It stays, so neither is ever made twice by mistake.
   `CREATE TABLE IF NOT EXISTS actions (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, task_id INTEGER NOT NULL, n INTEGER NOT NULL,
     client_id INTEGER NOT NULL, tool TEXT NOT NULL, source TEXT NOT NULL, details TEXT NOT NULL, why TEXT NOT NULL, status TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '', said TEXT NOT NULL DEFAULT '', helper_id INTEGER, by_user INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
-    asked_at INTEGER NOT NULL, approved_at INTEGER, hold_until INTEGER, ended_at INTEGER)`,
+    asked_at INTEGER NOT NULL, approved_at INTEGER, hold_until INTEGER, ended_at INTEGER, mark TEXT NOT NULL DEFAULT '')`,
   `CREATE INDEX IF NOT EXISTS actions_by_task ON actions (task_id)`,
   `CREATE INDEX IF NOT EXISTS actions_alike ON actions (client_id, tool)`,
   `CREATE INDEX IF NOT EXISTS actions_open ON actions (status) WHERE status IN ('asked', 'approved', 'started', 'unsure')`,
@@ -69,10 +72,21 @@ export function outcome(a: Row): string {
 export class Changes {
   private readonly sql: Sql;
   private readonly now: () => number;
+  private readonly google: Google;
 
-  constructor(sql: Sql, now: () => number) {
+  constructor(sql: Sql, now: () => number, google: Google) {
     this.sql = sql;
     this.now = now;
+    this.google = google;
+  }
+
+  private mark(client: Value, tool: Value, details: Value): string {
+    return markOf(String(this.sql("SELECT value FROM settings WHERE key = 'salt'")[0].value), client, tool, details);
+  }
+
+  /** For changes kept before there were marks. */
+  markAll(): void {
+    for (const a of this.sql("SELECT id, client_id, tool, details FROM actions")) this.sql("UPDATE actions SET mark = ? WHERE id = ?", this.mark(a.client_id, a.tool, a.details), a.id);
   }
 
   /** Keeps what a result asks for. Nobody is asked before the result has passed. */
@@ -82,9 +96,9 @@ export class Changes {
       const details = sorted(p.input);
       if (seen.has(p.tool + details)) continue;
       seen.add(p.tool + details);
-      this.sql("INSERT INTO actions (run_id, task_id, n, client_id, tool, source, details, why, status, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?)",
-        t.run_id, t.id, n, client, p.tool, p.from, details, p.why, this.now());
-      if (p.look) this.sql("INSERT INTO looks (action_id, tool, input) VALUES ((SELECT MAX(id) FROM actions), ?, ?)", p.look.tool, sorted(p.look.input));
+      this.sql("INSERT INTO actions (run_id, task_id, n, client_id, tool, source, details, why, status, asked_at, mark) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?)",
+        t.run_id, t.id, n, client, p.tool, p.from, this.google.lock(t.run_id, details), this.google.lock(t.run_id, p.why), this.now(), this.mark(client, p.tool, details));
+      if (p.look) this.sql("INSERT INTO looks (action_id, tool, input) VALUES ((SELECT MAX(id) FROM actions), ?, ?)", p.look.tool, this.google.lock(t.run_id, sorted(p.look.input)));
     }
   }
 
@@ -110,7 +124,7 @@ export class Changes {
     const done = this.sql(
       `UPDATE actions SET status = ?, note = ?, said = ?, helper_id = ?, tries = ?, by_user = ?, asked_at = ?, approved_at = ?, hold_until = ?, ended_at = ?
        WHERE id = ? AND status = ? RETURNING id`,
-      to, set.note ?? "", set.said ?? a.said, set.helper ?? a.helper_id, set.tries ?? a.tries, set.by ?? BY.computer, to === "asked" || to === "unsure" ? now : a.asked_at,
+      to, this.google.lock(a.run_id, set.note ?? ""), this.google.lockLate(a.run_id, set.said ?? String(a.said)), set.helper ?? a.helper_id, set.tries ?? a.tries, set.by ?? BY.computer, to === "asked" || to === "unsure" ? now : a.asked_at,
       // Back from a computer that never sent it: the approval is as old as it was.
       to === "asked" ? null : to === "approved" && from === "asked" ? now : a.approved_at,
       to === "started" ? now + CHANGE_HOLD : null, over ? now : null, a.id, from,
@@ -149,7 +163,7 @@ export class Changes {
     const l = this.look(a)!;
     // Where it was there before already, looking again can't settle it.
     const wait = found === null || l.before === "none" ? LOOK_AGAIN[Number(l.tries) - 1] : undefined;
-    this.sql("UPDATE looks SET found = COALESCE(?, found), found_by = ?, next_at = ?, helper_id = NULL WHERE action_id = ?", found, by, wait === undefined ? null : this.now() + wait, a.id);
+    this.sql("UPDATE looks SET found = COALESCE(?, found), found_by = ?, next_at = ?, helper_id = NULL WHERE action_id = ?", this.google.lockLate(a.run_id, found), by, wait === undefined ? null : this.now() + wait, a.id);
   }
 
   /** Those whose time has come, once each. */
@@ -166,8 +180,8 @@ export class Changes {
 
   /** The newest other change that is exactly the same: for this client, with this tool and these details. */
   alike(a: Row, ...states: ChangeState[]): Row | undefined {
-    return this.sql("SELECT * FROM actions WHERE client_id = ? AND tool = ? AND details = ? AND id <> ? AND status IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1",
-      a.client_id, a.tool, a.details, a.id, JSON.stringify(states))[0];
+    return this.sql("SELECT * FROM actions WHERE client_id = ? AND tool = ? AND mark = ? AND id <> ? AND status IN (SELECT value FROM json_each(?)) ORDER BY id DESC LIMIT 1",
+      a.client_id, a.tool, a.mark, a.id, JSON.stringify(states))[0];
   }
 
   /** One that is exactly the same may have gone through and nobody has looked yet. */

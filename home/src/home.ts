@@ -4,11 +4,14 @@ import { DurableObject } from "cloudflare:workers";
 import type { CallName } from "./app.ts";
 import { Core, HOLD } from "./core.ts";
 import type { Row } from "./core.ts";
+import { KeyRing } from "./google.ts";
 import { Problem } from "./shared/check.ts";
 
 export interface Env {
   HOME: DurableObjectNamespace<HomeObject>;
   HOME_PASSWORD?: string;
+  /** Keeps the keys for what was read from Google, outside the storage that can be restored. */
+  KEYS?: KVNamespace;
   /** For tests only: a shorter wait before a silent helper's job moves on. */
   TEST_HOLD_SECONDS?: string;
   /** For tests only: count the rows read and written. */
@@ -17,6 +20,7 @@ export interface Env {
 
 export class HomeObject extends DurableObject<Env> {
   private readonly core: Core;
+  private readonly keys: KeyRing;
   private wake: number | null | undefined;
   private readonly measured = { calls: 0, rowsRead: 0, rowsWritten: 0, timers: 0 };
 
@@ -30,7 +34,8 @@ export class HomeObject extends DurableObject<Env> {
       return rows;
     };
     const hold = Number(env.TEST_HOLD_SECONDS) > 0 ? Number(env.TEST_HOLD_SECONDS) * 1000 : HOLD;
-    this.core = new Core(sql, Date.now, (fn) => ctx.storage.transactionSync(fn), hold);
+    this.keys = new KeyRing(env.KEYS);
+    this.core = new Core(sql, Date.now, (fn) => ctx.storage.transactionSync(fn), hold, this.keys.get);
     // Answered by Cloudflare without waking this object, so quiet connections cost no running time.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -39,7 +44,7 @@ export class HomeObject extends DurableObject<Env> {
     this.measured.calls++;
     try {
       const all = name === "overview" ? [this.online()] : name === "runPage" ? [args[0], this.online()] : name === "next" ? [...args.slice(0, 3), this.online(), args[4]] : args;
-      const value = (this.core[name] as (...a: unknown[]) => unknown).apply(this.core, all);
+      const value = await this.keys.call(this.core, name, () => (this.core[name] as (...a: unknown[]) => unknown).apply(this.core, all));
       if (name === "removeHelper") for (const ws of this.ctx.getWebSockets(`helper:${args[0]}`)) ws.close(4001, "removed");
       return { value };
     } catch (e) {
@@ -80,7 +85,7 @@ export class HomeObject extends DurableObject<Env> {
   async alarm(): Promise<void> {
     this.measured.timers++;
     this.wake = null;
-    this.core.tick();
+    await this.keys.call(this.core, "tick", () => this.core.tick());
     await this.after();
   }
 

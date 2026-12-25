@@ -52,10 +52,11 @@ const one = async (name = "airtable__list_orders") => (await connect.toolsFor(jo
 const says = (what: RegExp) => (e: unknown) => e instanceof ToolSays && what.test(e.message);
 
 describe("what is offered", () => {
-  test("what clearly just reads, apart from what can change something. Nothing of Google's, and nothing that opens an address", async () => {
+  test("what clearly just reads, apart from what can change something. Of Google's only its own tools, and nothing that opens an address", async () => {
     const [l] = (await connect.report()).links;
-    assert.deepEqual(l.tools.filter((t) => !t.changes).map((t) => [t.name, t.from, t.shared]), [["airtable__list_orders", "Airtable", undefined], ["airtable__get_order", "Airtable", undefined], ["news__search_news", "News", true]]);
-    assert.deepEqual([l.as, l.left, l.problem], ["Harbor Bakery", { google: 2, web: 1 }, ""]);
+    assert.deepEqual(l.tools.filter((t) => !t.changes).map((t) => [t.name, t.from, t.shared]), [["airtable__list_orders", "Airtable", undefined], ["airtable__get_order", "Airtable", undefined], ["mail__search_threads", "Gmail", undefined], ["news__search_news", "News", true]]);
+    assert.deepEqual([l.as, l.left, l.problem], ["Harbor Bakery", { google: 1, web: 1 }, ""]);
+    assert.deepEqual(l.tools.filter((t) => t.google).map((t) => t.name), ["mail__search_threads"]);
     assert.deepEqual(l.tools.filter((t) => t.changes).map((t) => t.name), ["airtable__update_order", "airtable__delete_order", "db__query"]);
     assert.equal(l.tools[0].about, "Lists the orders.", "without Connect's label");
   });
@@ -335,8 +336,8 @@ describe("through the home", () => {
     assert.deepEqual([unknown.code, notThere.code, new Store(a.folder).settings()!.links], [1, 1, undefined]);
     const done = await helper("link", "harbor bakery", "Harbor Bakery");
     assert.equal(done.code, 0, done.out);
-    assert.match(done.out, /There are 3 ways to look things up, and 3 to change something once you approve it/);
-    assert.equal(w.home.core.teamPage(team)!.offers.length, 6);
+    assert.match(done.out, /There are 4 ways to look things up, and 3 to change something once you approve it/);
+    assert.equal(w.home.core.teamPage(team)!.offers.length, 7);
     assert.match((await helper("link", "My own work", "Harbor Bakery")).out, /already Harbor Bakery here/);
     assert.equal((await helper("unlink", "Harbor Bakery")).code, 0);
     assert.equal(w.home.core.teamPage(team)!.links.length, 0);

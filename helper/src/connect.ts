@@ -38,6 +38,8 @@ interface Found {
   shared: boolean;
   /** It can change something, so an AI only gets to ask for it. */
   changes: boolean;
+  /** One of Google's own tools. */
+  google: boolean;
   input: Tool["input"];
 }
 interface Look {
@@ -121,8 +123,9 @@ export class Connect {
     for (const link of this.links()) {
       const l = await this.look(link, 0);
       links.push({
-        client: link.client, as: l.as, problem: l.problem, note: l.note, left: l.left,
-        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const } : {}) })),
+        // While something is starting, a tool that isn't there yet isn't gone.
+        client: link.client, as: l.as, problem: l.problem, note: l.note || (l.starting ? "Some tools are still starting." : ""), left: l.left,
+        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const } : {}), ...(t.google ? { google: true as const } : {}) })),
       });
     }
     return { links };
@@ -130,7 +133,7 @@ export class Connect {
 
   /** These tools for this job, locked to its client. All of them, or NoTools: half of what it needs would be guesswork.
    * `asks`: those it may only ask the user for. They come without a way to use them. */
-  async toolsFor(job: Pick<Job, "clientId">, names: string[], signal: AbortSignal, asks: string[] = []): Promise<Tool[]> {
+  async toolsFor(job: Pick<Job, "clientId" | "google">, names: string[], signal: AbortSignal, asks: string[] = []): Promise<Tool[]> {
     const link = this.links().find((l) => l.client === job.clientId);
     if (!link) throw new NoTools("No client in Ringkeeper Connect is chosen for this team's client on this computer.");
     let l = await this.look(link);
@@ -147,11 +150,13 @@ export class Connect {
       throw new NoTools(l.problem === "closed" ? "Ringkeeper Connect isn't open on this computer. Open it here."
         : l.problem ? `${link.clientName} can't be reached in Ringkeeper Connect on this computer.` : `Ringkeeper Connect doesn't have this for ${link.clientName} now: ${missing.join(", ")}.${l.note ? ` ${l.note}` : ""}`);
     }
+    // The home says until when anything of the job may be kept. Without that, nothing is read from Google.
+    if (!job.google && l.tools.some((t) => t.google && names.includes(t.name))) throw new NoTools("Your home didn't say how long what is read from Google may be kept. Update your home.");
     const taken = new Set<string>();
     return [...names, ...asks].map((n) => {
       const t = l.tools.find((x) => x.name === n)!;
       if (t.changes) return { name: shortName(t.name, taken), id: t.name, asks: true, about: `${t.from}: ${t.about}`, input: t.input, run: () => Promise.reject(new ToolSays("Only the user can allow this.")) };
-      return { name: shortName(t.name, taken), id: t.name, about: `${t.from}: ${t.about}`, input: t.input, run: (input, stop) => this.run(link, t.name, input, stop) };
+      return { name: shortName(t.name, taken), id: t.name, about: `${t.from}: ${t.google ? "Google's own tool, unchanged. " : ""}${t.about}`, input: t.input, run: (input, stop) => this.run(link, t.name, input, stop) };
     });
   }
 
@@ -320,20 +325,23 @@ function readList(l: Look, as: string, said: string): void {
     const id = cut > 0 ? name.slice(0, cut) : "";
     const about = typeof t.description === "string" ? t.description : "";
     // "[Harbor's Airtable, via Ringkeeper Connect] Lists the bases." The AI gets only "Airtable" and what it does.
-    const label = /^\[([^\n]*?)(?:, via Ringkeeper Connect|: Google's own tool, [^\]\n]*)\]\s?/.exec(about);
+    const label = /^\[([^\n]*?)(?:, via Ringkeeper Connect|(: Google's own tool), [^\]\n]*)\]\s?/.exec(about);
     const every = `, for every client (now ${as})`;
     const shared = !!label?.[1].endsWith(every);
     const own = label ? (shared ? label[1].slice(0, -every.length) : label[1].startsWith(`${as}'s `) ? label[1].slice(as.length + 3) : label[1]) : id;
     const input = (t.arguments && typeof t.arguments === "object" ? t.arguments : {}) as Record<string, unknown>;
-    return { name, id, action: cut > 0 ? name.slice(cut + 2) : name, from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input };
+    return { name, id, googles: !!label?.[2], action: cut > 0 ? name.slice(cut + 2) : name, from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input };
   });
   for (const id of new Set(tools.map((t) => t.id))) {
     const mine = tools.filter((t) => t.id === id);
     const google = googles(mine[0].from, id, mine.map((t) => t.about));
     for (const t of mine) {
-      if (google(`${t.action.replace(/_/g, " ")} ${t.about}`)) l.left.google++;
+      const changes = !reads(t.action) || runsCode(t.input);
+      // Of Google's only its own tools, and only to read: a change there could send or share something.
+      const own = t.googles && !changes && !opensAddresses(t.input);
+      if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")} ${t.about}`))) l.left.google++;
       else if (opensAddresses(t.input)) l.left.web++;
-      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes: !reads(t.action) || runsCode(t.input), input: shapeOf(t.input) });
+      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, google: own, input: shapeOf(t.input) });
     }
   }
 }

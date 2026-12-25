@@ -184,7 +184,7 @@ function computers(o) {
       h.doing ? el("p", {}, h.doing) : null,
       h.problem ? el("p", {}, h.problem) : null,
       h.problem ? el("button", { onclick: act(() => api("helpers/" + h.id + "/try-again", {})) }, "Try again") : null,
-      el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished work goes to another computer.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
+      el("button", { class: "quiet", onclick: () => { if (confirm("Remove " + h.name + "? It stops at once. Its unfinished work goes to another computer. If no other computer has a client's Google, what was read there is deleted.")) act(() => api("helpers/" + h.id + "/remove", {}))(); } }, "Remove"))))
       : el("p", {}, "No computer is added yet. Your team's work runs on a computer you add."),
     code, el("button", { onclick: act(async () => { pairing = await api("pairing", {}); }) }, "Add a computer"));
 }
@@ -275,10 +275,10 @@ const tiedWords = (tied) => tied.map((h) => h.name + (h.removed ? " (removed)" :
 /** What the client's connections are, computer by computer. The choice itself is made on that computer. */
 function connectBox(t) {
   const soft = (s) => el("p", { class: "soft" }, s);
-  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
+  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google (only its own tools that just read are offered)" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
   return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. You choose what each agent gets."),
     t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to look things up" + (l.changes ? " and " + l.changes + " that can change something" : "")),
-      l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered yet: " + more(l).join(", ") + ".") : null))) : null,
+      l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered: " + more(l).join(", ") + ".") : null))) : null,
     t.connections.length ? [el("h3", {}, "Where each one is used"), soft("For all teams of " + t.client.name + "."), el("ul", {}, t.connections.map((c) => el("li", {}, el("div", { class: "row" },
       el("span", {}, c.name + ": " + (c.tied ? "only on " + tiedWords(c.tied) : "any computer that has it")), el("a", { href: "#/team/" + t.id + "/connection/" + encodeURIComponent(c.id) + "/where", "aria-label": "Choose computers for " + c.name }, "Choose")))))] : null,
     el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
@@ -504,7 +504,7 @@ function toolsForm(t, a) {
   const has = (o) => (o.changes ? a.asks : a.tools).includes(o.name);
   const part = (changes) => [...new Set(all.filter((o) => !!o.changes === changes).map((o) => o.from))].flatMap((f) => [{ heading: f + (changes ? ": changes, only after you approve each one" : ": look things up") }, ...all.filter((o) => o.from === f && !!o.changes === changes).map((o) => ({
     name: "t" + all.indexOf(o), type: "checkbox", value: has(o), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
-    hint: [o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
+    hint: [o.google ? "Google's own tool." : "", o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
   const ticked = (v, changes) => all.filter((o, i) => v["t" + i] && !!o.changes === changes).map((o) => o.name);
   const web = a.tools.includes("web"), some = all.length > 0;
   const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), ...(some ? [{ value: "client", text: "The client's tools" }] : [])];
@@ -514,6 +514,7 @@ function toolsForm(t, a) {
       hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
     { note: "Searches the web and opens public pages, on whichever computer does the job. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
     { note: "Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI.", ...later },
+    ...(all.some((o) => o.google) ? [{ note: "Google allows keeping what its tools find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The same happens when Google is disconnected. Copy what you need before.", ...later }] : []),
     ...[...part(false), ...part(true)].map((f) => ({ ...f, ...later })),
   ], (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools: v.use === "web" ? ["web"] : v.use === "client" ? ticked(v, false) : [], asks: v.use === "client" ? ticked(v, true) : [] }));
   main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". What you add counts for new jobs. What you take away also counts for jobs that haven't started, and for changes that aren't made yet."));
@@ -609,7 +610,7 @@ function answerBox(r) {
   const [now, ...old] = r.answers;
   return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : "The lead's answer"),
     r.answerIsOlder ? el("p", {}, "You changed a result after this answer was written, so it may still hold the old text.") : null,
-    el("p", { class: "answer" }, now.text), el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
+    el("p", { class: "answer" }, now.text), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
     old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), el("p", { class: "answer" }, v.text)))) : null);
 }
 
@@ -627,6 +628,8 @@ function workPage(r) {
       el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
+        r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
+        r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop") : null),
       ...questionBox(r).filter(Boolean), answerBox(r) || "",
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),

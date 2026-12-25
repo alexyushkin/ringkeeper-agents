@@ -16,7 +16,7 @@ export function plainHome(t: TestHome): Home {
   return {
     async call(name, ...args) {
       try {
-        return { value: (t.core[name] as (...a: unknown[]) => never).apply(t.core, args) };
+        return { value: await t.ring().call(t.core, name, () => (t.core[name] as (...a: unknown[]) => never).apply(t.core, args)) };
       } catch (e) {
         if (e instanceof Problem) return { problem: e.message };
         throw e;

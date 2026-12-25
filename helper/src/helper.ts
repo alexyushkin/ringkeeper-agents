@@ -58,6 +58,9 @@ export interface HelperParts {
   timing?: Timing;
 }
 
+/** What a job is called in this window. A title can say what was found in Google, and a window can be kept as a log. */
+const titled = (job: Job) => (job.google ? "a job that may read from Google" : `"${job.title}"`);
+
 export class Helper {
   private readonly parts: HelperParts;
   private readonly timing: Timing;
@@ -117,8 +120,9 @@ export class Helper {
     if (this.parts.connect) void this.lookAtConnect(this.parts.connect);
     this.makeChange();
     try {
+      this.dropOld();
       if (this.state.jobs.length) {
-        this.parts.say(`Carrying on with ${this.state.jobs.map((j) => `"${j.title}"`).join(" and ")}.`);
+        this.parts.say(`Carrying on with ${this.state.jobs.map(titled).join(" and ")}.`);
         await this.send();
         await Promise.all(this.state.jobs.map((j) => this.stillMine(j)));
       }
@@ -188,6 +192,7 @@ export class Helper {
   /** Sends what is finished, starts what can start, and asks for more if there is room. */
   private async turn(): Promise<void> {
     this.poked = false;
+    this.dropOld();
     await this.send();
     this.dropFinished();
     for (const job of this.state.jobs) {
@@ -226,6 +231,17 @@ export class Helper {
     this.askAt = Date.now() + (a.status === "resting" ? Math.min(Math.max(a.until - Date.now(), 1_000), idle) : idle);
   }
 
+  /** What came from Google, and what was written from it, is deleted here too when its time is over, also if the home
+   * can't be reached. */
+  private dropOld(): void {
+    const now = Date.now();
+    const has = [...this.state.jobs, ...this.state.unsent, this.state.change].some((x) => x?.google && x.google <= now);
+    if (!has) return;
+    for (const job of this.parts.store.dropGoogle(this.state, (until) => until <= now)) this.letGo(job);
+    this.keep();
+    this.parts.say("Deleted what was read from Google. Its rules allow keeping it for 30 days at most.");
+  }
+
   private take(got: Job): void {
     // Handed out again under a new number: the old one no longer counts.
     for (const old of this.state.jobs.filter((j) => j.id === got.id)) this.movedOn(old.id, old.handover);
@@ -234,9 +250,9 @@ export class Helper {
     this.state.jobs.push(job);
     this.keep();
     const saved = job.done.length;
-    this.parts.say(`${job.kind === "review" ? "Checking" : "Working on"} "${job.title}"${this.parts.ais.length > 1 ? ` with ${this.aiName(job)}` : ""}${saved ? `, carrying on after ${saved} finished` : ""}.`);
+    this.parts.say(`${job.kind === "review" ? "Checking" : "Working on"} ${titled(job)}${this.parts.ais.length > 1 ? ` with ${this.aiName(job)}` : ""}${saved ? `, carrying on after ${saved} finished` : ""}.`);
     // Everything was already saved by the last helper: only the finish is missing.
-    if (!job.left.length) this.queue({ to: "finish", body: this.stamp(job) });
+    if (!job.left.length) this.queue(job, { to: "finish", body: this.stamp(job) });
   }
 
   private start(job: Job): void {
@@ -295,12 +311,12 @@ export class Helper {
         if (job.kind === "lead") {
           const move = readMove(value);
           job.left = [];
-          return this.queue({ to: "finish", body: { ...this.stamp(job), move } });
+          return this.queue(job, { to: "finish", body: { ...this.stamp(job), move } });
         }
         if (job.kind === "review") {
           const verdicts = readVerdicts((value as { verdicts?: unknown } | null)?.verdicts, (job.check ?? []).map((c) => c.n));
           job.left = [];
-          return this.queue({ to: "finish", body: { ...this.stamp(job), verdicts } });
+          return this.queue(job, { to: "finish", body: { ...this.stamp(job), verdicts } });
         }
         const n = job.left[0];
         const read = (job.reads ?? []).map((r) => r.title);
@@ -326,8 +342,8 @@ export class Helper {
         job.questions.push(...item.questions);
         const list: Unsent[] = [{ to: "save", body: { ...this.stamp(job), n, item, ...(wanted.length ? { changes: wanted } : {}) } }];
         if (!job.left.length) list.push({ to: "finish", body: this.stamp(job) });
-        this.parts.say(`Finished ${n} of ${job.items} in "${job.title}".`);
-        return this.queue(...list);
+        this.parts.say(`Finished ${n} of ${job.items} in ${titled(job)}.`);
+        return this.queue(job, ...list);
       } catch (e) {
         if (!(e instanceof Problem)) throw e;
         a = { status: "failed", message: `The AI's answer couldn't be used. ${e.message}` };
@@ -389,7 +405,7 @@ export class Helper {
 
   private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "report" | "message">): void {
     this.letGo(job);
-    this.queue({ to: "give-back", body: { ...this.stamp(job), ...how } });
+    this.queue(job, { to: "give-back", body: { ...this.stamp(job), ...how } });
   }
 
   /** Sends what the home hasn't confirmed yet, oldest first. */
@@ -425,7 +441,7 @@ export class Helper {
     this.state.unsent = this.state.unsent.filter((x) => x.body.job !== job || x.body.handover !== handover);
     const mine = this.state.jobs.find((j) => j.id === job && j.handover === handover);
     if (mine) {
-      this.parts.say(`"${mine.title}" moved on or was stopped, so this computer lets it go.`);
+      this.parts.say(`${titled(mine)} moved on or was stopped, so this computer lets it go.`.replace(/^a/, "A"));
       this.letGo(mine);
     }
     this.keep();
@@ -477,8 +493,8 @@ export class Helper {
     this.retryAt = 0;
   }
 
-  private queue(...list: Unsent[]): void {
-    this.state.unsent.push(...list);
+  private queue(job: Job, ...list: Unsent[]): void {
+    this.state.unsent.push(...list.map((u) => (job.google ? { ...u, google: job.google } : u)));
     this.keep();
   }
 
