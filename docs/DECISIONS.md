@@ -302,7 +302,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - A site's wishes for programs (robots.txt) aren't looked at. A page is opened only because an agent needs it for a job, but this should be decided before others use it.
 - A member with the web still sees what its job says, and the notes and files you gave it. Client data in there could end up in a search or in a short address. Give such a member only what it needs.
 
-- Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet, and no real AI has asked for one.
+- Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet. Real AIs asked for one in the third real run, against a stand-in service.
 - Looking for a change after a lost answer was tested with a stand-in service. With Connect's own code only the looking itself ran, because its made-up tools don't keep changes. How often real services answer in a way that can be compared isn't known yet. Where they don't, you are asked.
 - A look sees what the tool shows. If a record with the very same details was there before but wasn't in that answer, and is in the later one, the change counts as made although it may not have been. An answer that says it has more to show is never used as proof that something wasn't there.
 - A tool can answer that all is well when it isn't. The log can't tell.
@@ -316,7 +316,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.
 - An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
-- The helper keeps its key in a file only the user's account can read. Use the system's own key storage when the installer comes (M5).
+- The app keeps its keys in the system's own key store. The helper as a command, such as on a server, still keeps them in a file only the user's account can read.
 - With several teams busy, a computer stays with the one it works for until none of that team's jobs is under way. Somebody with one computer and a very long request may want the others to get a turn.
 - A stopped helper keeps its jobs for up to 5 minutes. It could hand them back when stopped on purpose.
 
