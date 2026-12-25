@@ -2,6 +2,15 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.3
+
+- **Update where you look for it.** Your home and the app show their version at the bottom, and the button to update right there.
+- **No old warning about an AI.** If Claude or Codex can't be checked for a moment, the app looks again every minute, and the warning goes away by itself.
+- **Connecting Claude is easier.** The steps open Claude's page with one click and name its buttons.
+- **The guide is right about updating without a build link.** Cloudflare refuses "Retry build" for the first build of a home, so it now says what works.
+
+Update both your home and the app on your computers.
+
 ## 0.1.2
 
 - **Your teams from your own Claude.** Press **Connect Claude** in your home and follow the steps. You choose which clients Claude may see. It can give your teams work and read results, but can't approve or change anything.
