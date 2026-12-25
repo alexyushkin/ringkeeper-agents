@@ -21,7 +21,9 @@ if (args.join(" ") === "login status") {
 if (args.join(" ") === "debug models") {
   if (set.models === "broken") process.exit(1);
   const m = (slug: string, priority: number, visibility = "list", tool_mode: string | null = "code_mode_only") => ({ tool_mode, slug, display_name: slug.toUpperCase(), visibility, priority, base_instructions: "x".repeat(400_000) });
+  // It's long: leaving before it's all written would cut it short on Linux.
   print({ models: [m("made-up-small", 2), m("made-up-big", 1), m("made-up-hidden", 0, "hide"), m("--not-a-name", 3), m("made-up-old", 4, "list", null)] });
+  await new Promise<void>((done) => process.stdout.write("", () => done()));
   process.exit(0);
 }
 
