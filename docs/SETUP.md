@@ -2,7 +2,7 @@
 
 About 15 minutes. You need no terminal and nothing you have to pay for, except an AI: your own Claude or ChatGPT plan, an OpenRouter key, or a model on your computer.
 
-> **New.** Step 1 and adding a Windows computer worked on a real Cloudflare account. The rest hasn't been tried there yet.
+> **New.** Steps 1 to 3 worked on a real Cloudflare account, with a Windows computer and Claude. The rest hasn't been tried there yet.
 
 **Rather be led?** Your AI app, such as Claude, ChatGPT or Grok, can take you through it, and press the buttons if it can use your browser. [Copy the text for it](SETUP-WITH-AI.md).
 
@@ -51,9 +51,9 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
 ## Updates
 
-**Your home** says when a new version is ready. To update with one button, make a private build link once: in Cloudflare open **Workers & Pages**, choose your home, then **Settings**, **Builds**, **Deploy Hooks**. Give it any name, choose the branch **main**, press **Create** and copy the link. In your home open **Updates** and paste it. It can only build your home again.
+**Your home** says when a new version is ready. To update with one button, make a private build link once: in Cloudflare open **Workers & Pages**, choose your home, then **Settings**, **Builds**, **Deploy Hooks**. Press **Add**, give it any name, choose the branch **main**, create it and copy the link. In your home open **Updates** and paste it. It can only build your home again.
 
-Without a link: in Cloudflare open your home, then **Builds**, open the newest build and press **Retry build**.
+Without a link: in Cloudflare open your home, then **Deployments**, open the newest build and press **Retry build**.
 
 **The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**. An app on a Mac that isn't signed can't do that: it says so and links to the new one.
 
@@ -69,7 +69,7 @@ In your home, press **Save or restore**. The file has your teams, work, notes an
 - **"Can't reach your home"**: check the internet there. Finished work is kept, and sent once the connection is back.
 - **An AI is signed out, or its key is refused**: the app and your home say which one, and what to do.
 - **You forgot the password**: in Cloudflare open your home, then **Settings**, **Variables and Secrets**, and give HOME_PASSWORD a new value. Everybody has to sign in again.
-- **Your home shows an error after an update**: your data is safe. In Cloudflare open **Builds** to see why, and press **Retry build**.
+- **Your home shows an error after an update**: your data is safe. In Cloudflare open your home, then **Deployments**, to see why, and press **Retry build**.
 - **Removing the app** leaves what the helper kept, in the folder .ringkeeper-agents in your user folder. Press **Leave this home** in the app first if you want its keys gone.
 
 ## On a server

@@ -307,16 +307,16 @@ function updateBox(u) {
   const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), el("p", { class: "answer" }, u.newest.about)) : null;
   if (u.doing === "updating") return el("section", {}, el("h2", {}, "Updating your home"), el("p", {}, "Version " + u.newest.version + " is on its way. It takes a few minutes. Your teams go on, and nothing is lost. Reload this page then."));
   return el("section", {}, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
-    u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Builds, to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
+    u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
     el("div", { class: "buttons" }, u.linked ? el("button", { class: "main", onclick: act(() => api("updates/update", {})) }, "Update") : button("#/updates", "How to update")));
 }
 const homeBox = (u) => el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
   el("p", { class: "soft" }, "Version " + u.version + (u.newest ? "" : ". A newer one shows up here by itself.")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
-  { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Give it any name, choose the branch main, press Create and copy the link." },
+  { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, create it and copy the link." },
   { name: "link", label: "The build link", type: "password", max: 400, hint: "It can only build your home again, nothing else. Your home keeps it locked and never shows it again." },
-  { note: "Without a link: in Cloudflare open your home, then Builds, open the newest build and press Retry build. Every build brings the newest version." },
+  { note: "Without a link: in Cloudflare open your home, then Deployments, open the newest build and press Retry build. Every build brings the newest version." },
 ], (v) => api("updates/link", v).then(() => "#/"));
 
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");

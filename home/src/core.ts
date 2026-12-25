@@ -312,7 +312,7 @@ export interface RunPage {
 }
 
 /** What the page says when the data is from a newer version than the home that runs. */
-export const NEWER_DATA = "Your home runs an older version than the one it ran before, so it does nothing, to keep your data safe. Update it: in Cloudflare open your home, then Builds, and build it again.";
+export const NEWER_DATA = "Your home runs an older version than the one it ran before, so it does nothing, to keep your data safe. Update it: in Cloudflare open your home, then Deployments, and build it again.";
 
 export class Core {
   private readonly sql: Sql;
