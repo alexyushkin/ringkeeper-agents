@@ -106,7 +106,7 @@ function runRow(r) {
   return el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
     r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
-    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt)),
+    el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : "")),
     r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
     r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
 }
@@ -257,7 +257,7 @@ function teamPage(t) {
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
         t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions)),
       documentsBox(t, at), connectBox(t)),
-    el("div", { class: "col" },
+    el("div", { class: "col" }, schedulesBox(t, at),
       el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job."),
         t.rules.some((r) => !r.code) ? el("ul", {}, t.rules.filter((r) => !r.code).map((r) => el("li", {}, el("p", {}, r.text), el("div", { class: "buttons" }, button(at + "/rule/" + r.id, "Change"),
           el("button", { class: "quiet", onclick: ask("Remove this rule?", () => api("edit/remove-rule", { team: t.id, id: r.id })) }, "Remove"))))) : el("p", {}, "No rules yet."),
@@ -268,6 +268,50 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
         el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
+}
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zone = (tz) => tz.includes("/") ? tz.split("/").slice(-1)[0].replace(/_/g, " ") + " time" : tz;
+const list = (l) => l.length < 2 ? l.join("") : l.slice(0, -1).join(", ") + " and " + l[l.length - 1];
+function whenWords(p) {
+  if (p.every === "hours") return (p.hours === 1 ? "Every hour, on the hour" : "Every " + p.hours + " hours, counted from midnight") + (p.tz === HERE ? "" : ", " + zone(p.tz));
+  const [h, m] = p.time.split(":").map(Number);
+  return (p.every === "day" ? "Every day" : p.every === "weekdays" ? "Monday to Friday" : p.every === "week" ? "Every " + list(p.days.map((d) => DAYS[d - 1])) : p.day === 31 ? "On the last day of every month" : "On day " + p.day + " of every month") +
+    " at " + new Date(2027, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (p.tz === HERE ? "" : ", " + zone(p.tz));
+}
+const day = (ms) => new Date(ms).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function schedulesBox(t, at) {
+  const send = (what, s, more) => () => api("edit/" + what, { team: t.id, id: s.id, ...more });
+  return el("section", {}, el("h2", {}, "Schedules"), el("p", { class: "soft" }, "The team starts by itself, with the limits below. A change still waits for your approval each time."),
+    t.schedules.length ? el("ul", {}, t.schedules.map((s) => el("li", {},
+      el("div", { class: "row" }, el("h3", {}, whenWords(s.picked)), s.paused ? tag("waiting", "Paused") : null),
+      el("p", { class: "answer" }, s.request.length > 300 ? s.request.slice(0, 300) + "…" : s.request),
+      el("p", { class: "soft" }, s.paused ? "Doesn't start until you turn it on again." : "Next: " + day(s.nextAt),
+        s.last ? [" · ", el("a", { href: "#/work/" + s.last.run }, "Last: " + day(s.last.at)), " (" + words[s.last.status].toLowerCase() + ")"] : null),
+      s.skipped ? el("p", {}, "Skipped " + (s.skipped === 1 ? "once" : s.skipped + " times in a row") + ", because the work before isn't finished.") : null,
+      el("div", { class: "buttons" }, button(at + "/schedule/" + s.id, "Change"), el("button", { onclick: act(send("pause-schedule", s, { paused: !s.paused })) }, s.paused ? "Turn on" : "Pause"),
+        el("button", { class: "quiet", onclick: ask("Remove this schedule? Work it already started goes on.", send("remove-schedule", s)) }, "Remove"))))) : el("p", {}, "None yet."),
+    el("div", { class: "buttons" }, button(at + "/schedule/new", "Add a schedule")));
+}
+
+function scheduleForm(t, id) {
+  const s = t.schedules.find((x) => x.id === id);
+  if (id !== null && !s) throw new Error("That schedule isn't here any more.");
+  const p = s ? s.picked : { every: "weekdays", time: "08:00", tz: HERE };
+  const only = (...of) => ({ after: "every", when: (i) => of.includes(i.every.value) });
+  const opts = (l) => l.map(([value, text]) => ({ value: String(value), text }));
+  form(s ? "Change schedule" : "Add a schedule for " + t.name, "#/team/" + t.id, "Save", [
+    { name: "request", label: "What should the team do each time?", long: true, max: 10000, value: s && s.request, hint: "For example: look what changed on our suppliers' price pages since the last time." },
+    { name: "every", label: "How often", value: p.every, options: opts([["day", "Every day"], ["weekdays", "Monday to Friday"], ["week", "On some days of the week"], ["month", "Once a month"], ["hours", "Every few hours"]]) },
+    ...DAYS.map((d, i) => ({ name: "d" + (i + 1), type: "checkbox", label: d, value: p.days ? p.days.includes(i + 1) : i === 0, ...only("week") })),
+    { name: "day", label: "Day of the month", value: String(p.day || 1), options: opts([...Array(31).keys()].map((i) => [i + 1, i === 30 ? "The last day" : String(i + 1)])), hint: "In a month without that day, it's the last one.", ...only("month") },
+    { name: "hours", label: "Every", value: String(p.hours || 4), options: opts([1, 2, 3, 4, 6, 8, 12].map((h) => [h, plural(h, "hour")])), hint: "On the hour, counted from midnight. Each time uses up your AI plan.", ...only("hours") },
+    { name: "time", type: "time", label: "At", value: p.time || "08:00", ...only("day", "weekdays", "week", "month") },
+    ...(p.tz === HERE ? [{ note: "In " + zone(HERE) + ", also when you travel or the clocks change." }] : [{ name: "tz", label: "Time zone", value: p.tz, options: opts([[p.tz, zone(p.tz)], [HERE, zone(HERE) + ", as on this device"]]) }]),
+    { note: "If the work before isn't finished yet, that time is skipped. If your home couldn't start some, it starts once, not once for each." },
+  ], (v) => api("edit/save-schedule", { team: t.id, ...(s ? { id } : {}), request: v.request, every: v.every, tz: v.tz || HERE, time: v.time, day: Number(v.day), hours: Number(v.hours), days: DAYS.map((_, i) => i + 1).filter((d) => v["d" + d]) }));
 }
 
 const tiedWords = (tied) => tied.map((h) => h.name + (h.removed ? " (removed)" : "")).join(" or ") + (tied.every((h) => h.removed) ? ". Choose another computer, or this waits." : "");
@@ -681,6 +725,7 @@ function pageFor(hash) {
   if (hash === "#/new-team") return { form: true, load: () => api("overview"), draw: newTeamForm };
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
+  if ((m = of(/^#\/team\/(\d+)\/schedule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => scheduleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), m[2] === "new" ? null : agent(m[1], m[2]), api("overview")]), draw: (d) => agentForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/tools$/))) return { form: true, load: () => team(m[1]), draw: (t) => {
