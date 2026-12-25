@@ -10,7 +10,7 @@ import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } f
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle"
-  | "design" | "lookAtFile" | "teamFile" | "starters" | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
+  | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -29,6 +29,8 @@ export interface Settings {
 export const KEY_PREFIX = "rah_";
 export const MIN_PASSWORD = 10;
 const MAX_BODY = 1_000_000;
+/** One part of a saved home: usually less than half of the other limit, but one result alone can be as big as that. */
+const MAX_PART = 8_000_000;
 // No 0, O, 1, I or L: they look alike when typed from a phone.
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
@@ -64,10 +66,10 @@ export function pairingCode(): string {
 /** As typed: any case, with or without the dash. */
 const cleanCode = (typed: unknown) => String(typed ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
 
-async function body(request: Request): Promise<Record<string, unknown>> {
-  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY) throw new Refused(problem("That's too big to save.", 413));
+async function body(request: Request, most = MAX_BODY): Promise<Record<string, unknown>> {
+  if (Number(request.headers.get("Content-Length") ?? 0) > most) throw new Refused(problem("That's too big to save.", 413));
   const text = await request.text();
-  if (text.length > MAX_BODY) throw new Refused(problem("That's too big to save.", 413));
+  if (text.length > most) throw new Refused(problem("That's too big to save.", 413));
   try {
     const v: unknown = JSON.parse(text);
     if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
@@ -125,6 +127,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const b = await body(request);
     return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? "")));
   }
+  if (at === "POST /api/home/save") return json(await call("saveHome", (await body(request)).at));
+  if (at === "POST /api/home/restore") return json(await call("restore", await body(request, MAX_PART)));
   if (at === "POST /api/new-team") return json(await call("design", await body(request)));
   if (at === "POST /api/team-file") return json(await call("lookAtFile", (await body(request)).text));
   if (at === "GET /api/starters") return json(await call("starters"));

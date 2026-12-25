@@ -7,7 +7,7 @@
 
 Build a team of AI agents and use it from any device. It runs in your own free Cloudflare account, on whichever AI you have.
 
-**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can read public web pages, and look things up in your tools through Ringkeeper Connect. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. This has worked once with real Claude and Codex, on made-up data.
+**Status: early building. There is nothing to install yet.** With made-up AIs, on one computer, a whole request works from start to finish: a team shares the work, it moves from one laptop to another on another AI, a reviewer sends results back, and nothing finished is redone. It has also worked once with real Claude and Codex, on made-up work. Teams can read public web pages, and look things up in your tools through Ringkeeper Connect. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. This has worked once with real Claude and Codex, on made-up data. A whole home can be saved in one file and restored into a new one.
 
 ## Two parts
 

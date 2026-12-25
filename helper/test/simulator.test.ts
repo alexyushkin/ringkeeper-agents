@@ -128,3 +128,38 @@ test("what is read from Google is locked with a key kept elsewhere, survives an 
   const end = await home.page(id);
   assert.ok(end.google!.gone && !JSON.stringify(end).includes(SECRET));
 });
+
+test("the whole home goes into a file and into a new home, which is updated in the middle of it", { timeout: 120_000 }, async (t) => {
+  type Part = { table: string; columns: string[]; rows: unknown[][] };
+  const picture = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(440_000, 7)]).toString("base64");
+  await home.edit("save-document", { team: 1, kind: "picture", title: "The shop", text: "A made-up shop", picture });
+  const file: { head: Record<string, unknown>; parts: Part[] } = { head: {}, parts: [] };
+  for (let at: string | null = ""; at !== null;) {
+    const r: { head: Record<string, unknown> | null; part: Part | null; next: string | null } = await home.api("home/save", { at });
+    if (r.head) file.head = r.head;
+    if (r.part) file.parts.push(r.part);
+    at = r.next;
+  }
+  assert.ok(!JSON.stringify(file).includes("FROM-THE-INBOX"));
+
+  const other = await new SimulatedHome().open();
+  try {
+    const step = (more: object) => other.api<{ next: number; restored?: { work: number; teams: number } }>("home/restore", { id: file.head.id, ...more });
+    await step({ do: "start", head: file.head, parts: file.parts.length });
+    for (const [n, part] of file.parts.entries()) {
+      if (n === 3) await other.restart();
+      assert.equal((await step({ do: "part", n, part })).next, n + 1);
+    }
+    const { restored } = await step({ do: "end" });
+    const runs = file.parts.filter((p) => p.table === "runs").reduce((n, p) => n + p.rows.length, 0);
+    assert.equal(restored!.work, runs);
+    assert.equal(JSON.stringify(await other.page(1)), JSON.stringify(await home.page(1)));
+    const there = await other.api<Overview>("overview");
+    assert.deepEqual([there.helpers.length, there.restoring], [0, null]);
+    assert.deepEqual(there.teams.map((x) => x.name), (await home.api<Overview>("overview")).teams.map((x) => x.name));
+    const m = (await (await fetch(`${other.url}/test/measure`)).json()) as { rowsWritten: number };
+    t.diagnostic(`${runs} pieces of work in ${file.parts.length} parts, ${Math.round(JSON.stringify(file).length / 1000)} KB. Rows written since the restart: ${m.rowsWritten} for ${file.parts.slice(3).reduce((n, p) => n + p.rows.length, 0)} rows`);
+  } finally {
+    await other.close();
+  }
+});
