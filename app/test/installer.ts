@@ -1,17 +1,22 @@
 // Installs, updates and removes the app for real, so it only runs on a computer that is thrown away afterwards: GitHub's. It
 // uses the folders and the start with the computer that a user gets.
-//   node test/installer.ts <the older installer> <the newer installer>      (Windows)
+//   node test/installer.ts <folder with the installers 0.0.1, 0.0.2 and the newest>      (Windows)
+// They were made to look for new versions at FEED, on the same computer.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { startLocalHome } from "../../home/test/local-home.ts";
 import { Driven, sleep, until } from "./drive.ts";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "win32") throw new Error("This installs and removes the real app. It only runs on GitHub's Windows machines.");
-const [older, newer] = process.argv.slice(2);
+const files = process.argv[2];
+const installer = (v: string) => join(files, `Ringkeeper-Agents-Setup-${v}.exe`);
+const newest = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const FEED = 48200;
 const place = join(process.env.LOCALAPPDATA!, "Programs", "ringkeeper-agents");
 const exe = join(place, "Ringkeeper Agents.exe");
 const folder = join(homedir(), ".ringkeeper-agents");
@@ -29,7 +34,7 @@ const install = (file: string) => {
   const r = spawnSync(file, ["/S"], { timeout: 300_000 });
   assert.equal(r.status, 0, `the installer ended with ${r.status}`);
 };
-const version = () => powershell(`(Get-Item '${exe}').VersionInfo.ProductVersion`);
+const version = () => powershell(`(Get-Item '${exe}').VersionInfo.FileVersion`);
 
 const home = await startLocalHome();
 const work = async (what: string) => {
@@ -39,7 +44,7 @@ const work = async (what: string) => {
 
 say("A clean install.");
 assert.ok(!existsSync(place) && !existsSync(folder));
-install(older);
+install(installer("0.0.1"));
 assert.ok(existsSync(exe));
 const first = version();
 const d = await Driven.start(exe, []);
@@ -66,9 +71,9 @@ await until("the app to be back", () => mainPid() && mainPid() !== before, 90);
 await until("its helper", () => existsSync(join(folder, "helper.lock")));
 await (await work("sugar"))();
 
-say("An update while it runs.");
+say("Another version installed by hand, while it runs.");
 const asked = Date.now();
-install(newer);
+install(installer("0.0.2"));
 say(`It took ${Math.round((Date.now() - asked) / 1000)} seconds.`);
 assert.notEqual(version(), first);
 assert.equal(readFileSync(join(folder, "settings.json"), "utf8"), settings, "what the user set is as it was");
@@ -79,6 +84,30 @@ const u = await Driven.start(exe, ["--background"]);
 await paper();
 say("The new version goes on with the same home, without adding it again.");
 assert.equal(home.core.overview().helpers.length, 1);
+
+say("It updates itself.");
+const feed = createServer((req, res) => {
+  const f = join(files, decodeURIComponent((req.url ?? "").split("?")[0].slice(1)));
+  say(`  asked for ${req.url?.split("?")[0]}`);
+  if (!existsSync(f)) return res.writeHead(404).end();
+  res.writeHead(200, { "Content-Length": statSync(f).size });
+  createReadStream(f).pipe(res);
+});
+await new Promise<void>((r) => feed.listen(FEED, "127.0.0.1", r));
+// Opened by the user: the window comes up.
+await (await Driven.start(exe, [])).ended;
+await u.see(/Version 0\.0\.2/);
+await u.press("Look for a newer version").catch(() => {});
+await u.see(new RegExp(`Version ${newest.replaceAll(".", "\\.")} is ready`), 180);
+const [was, pressed] = [mainPid(), Date.now()];
+await u.press("Update now");
+await until("the newest version to run", () => version() === newest && mainPid() && mainPid() !== was && existsSync(join(folder, "helper.lock")), 240);
+say(`It took ${Math.round((Date.now() - pressed) / 1000)} seconds.`);
+assert.equal(readFileSync(join(folder, "settings.json"), "utf8"), settings);
+await (await work("eggs"))();
+assert.equal(home.core.overview().helpers.length, 1);
+assert.equal(startsWithComputer().status, 0);
+feed.close();
 
 say("Removed while it runs.");
 const un = spawnSync(join(place, "Uninstall Ringkeeper Agents.exe"), ["/S"], { timeout: 300_000 });

@@ -1,0 +1,10 @@
+{
+  // What your home needs in Cloudflare. The newest version brings its own settings: only the name, the account, your own
+  // addresses and the id of the store below are taken from here.
+  "name": "ringkeeper-agents",
+  "main": "home/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "HOME", "class_name": "HomeObject" }] },
+  "exports": { "HomeObject": { "type": "durable-object", "storage": "sqlite" } },
+  "kv_namespaces": [{ "binding": "KEYS" }]
+}

@@ -283,7 +283,7 @@ describe("the page", () => {
   });
 
   test("uses plain words", () => {
-    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "")
+    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage()].join("\n").replace("Workers &amp; Pages", "").replace("Workers & Pages", "")
       // Names inside the part that reads PDFs. Nobody sees them.
       .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
     // GitHub's own address for the download isn't a text anybody reads.

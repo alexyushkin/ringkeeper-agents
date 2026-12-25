@@ -9,6 +9,8 @@ import type { Home } from "../src/app.ts";
 import { OwnWork } from "../src/own.ts";
 import type { OwnParts } from "../src/own.ts";
 import { Problem } from "../src/shared/check.ts";
+import { Updates } from "../src/updates.ts";
+import type { UpdatesParts } from "../src/updates.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
@@ -22,8 +24,23 @@ export const ownWork = (t: TestHome, more: Partial<OwnParts> = {}): OwnWork => n
   store: { get: async (k) => t.keys.get(k) ?? null, put: async (k, v) => void t.keys.set(k, v), delete: async (k) => void t.keys.delete(k) }, ...more,
 });
 
-export function plainHome(t: TestHome, own = ownWork(t)): Home {
+export const updatesOf = (t: TestHome, more: Partial<UpdatesParts> = {}): Updates => new Updates({
+  core: t.core, now: () => t.clock.now, news: () => {}, send: async () => ({ status: 404, header: () => null, text: "" }),
+  store: { get: async (k) => t.keys.get(k) ?? null, put: async (k, v) => void t.keys.set(k, v), delete: async (k) => void t.keys.delete(k) }, ...more,
+});
+
+export function plainHome(t: TestHome, own = ownWork(t), updates = updatesOf(t)): Home {
   return {
+    async updates(ask) {
+      try {
+        const value = await updates.ask(ask);
+        if (ask.do === "look") await updates.look();
+        return { value };
+      } catch (e) {
+        if (e instanceof Problem) return { problem: e.message };
+        throw e;
+      }
+    },
     async own(ask) {
       try {
         return { value: await own.set(ask) };
@@ -46,14 +63,14 @@ export function plainHome(t: TestHome, own = ownWork(t)): Home {
   };
 }
 
-export async function startLocalHome(hold?: number, reviewer = false, more: Partial<OwnParts> = {}) {
+export async function startLocalHome(hold?: number, reviewer = false, more: Partial<OwnParts> = {}, updates: Partial<UpdatesParts> = {}) {
   const t = testHome(hold, reviewer);
   // Real time, from the test clock's start, plus whatever a test adds.
   const began = Date.now() - t.clock.now;
   Object.defineProperty(t.clock, "now", { get: () => Date.now() - began + shift.ms, set: () => {} });
   const shift = { ms: 0 };
   const own = ownWork(t, more);
-  const home = plainHome(t, own);
+  const home = plainHome(t, own, updatesOf(t, updates));
   /** Set by a test to answer as if the internet were down. */
   const net = { down: false, seen: [] as string[], drop: null as null | ((path: string) => boolean) };
   const server = createServer((req, res) => {

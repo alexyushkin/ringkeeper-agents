@@ -444,6 +444,17 @@ As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.
 
 Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
 
+## M5: updates
+
+- **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
+- **The home looks for a new version at most twice a day**, and only while somebody has its page open. It asks GitHub for one small file and says nothing about itself.
+- **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Not tried on a real account yet.
+- **Without a link, "Retry build" in Cloudflare does the same**, since every build fetches the newest version. This replaces the "Run update" button on GitHub from step 0: a copy with such a button would need more rights in the user's GitHub.
+- **An older home never touches newer data.** Cloudflare can go back to an earlier version. That one now says so and does nothing, until it is updated.
+- **The home, the helper and the app always have the same version**, and are published together by one tag, after all tests. A draft first, public only when every file is there.
+
+Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. Not tested: the deploy button and the build link on a real account, and publishing.
+
 ## M5: the helper as an app
 
 As read on December 25, 2026: Electron's pages on [its key storage](https://www.electronjs.org/docs/latest/api/safe-storage), [starting with the computer](https://www.electronjs.org/docs/latest/api/app) and [security](https://www.electronjs.org/docs/latest/tutorial/security), and where [Claude Code](https://code.claude.com/docs/en/setup), Codex ([Windows](https://raw.githubusercontent.com/openai/codex/main/scripts/install/install.ps1), [Mac](https://raw.githubusercontent.com/openai/codex/main/scripts/install/install.sh)) and [npm](https://docs.npmjs.com/cli/v11/configuring-npm/folders) put their programs.
@@ -454,6 +465,7 @@ As read on December 25, 2026: Electron's pages on [its key storage](https://www.
 - **A sign-in button opens the official program's own sign-in, in its own window.** The helper only starts it and sees nothing of it.
 - **Before files are replaced or removed, the app is asked to close.** The helper finishes what it is writing and stops its AIs.
 - **The tray's icon is the logo with its ring.** A dot in the corner says that something needs you, or that the helper is off.
+- **Its own updates** come from the releases on GitHub. It puts a new version in when you say so, or by itself while its window is closed and nothing has been going on for 5 minutes. By itself it tries each version once. It never updates as a side effect of closing, because the app is also closed while it is being removed.
 - **Not signed yet.** A certificate costs money, so that is the owner's to decide. Until then Windows and a Mac warn, and the app on a Mac can't update itself.
 - **With the app, no key is in the helper's folder.** The app keeps them in the system's own store and hands them over when the helper starts. A key is safe there before anything else is written. Keys from the command line move over by themselves, and after that the command line says to open the app.
 - **Windows protects such keys from other people on the computer, not from other programs of the same person.** A Mac does both. That is how the systems work.

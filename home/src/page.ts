@@ -272,6 +272,24 @@ const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "A
   { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
 ], (v) => api("own", v).then(() => "#/"));
 
+/** Only while there is a newer version. */
+function updateBox(u) {
+  if (!u.newest) return null;
+  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), el("p", { class: "answer" }, u.newest.about)) : null;
+  if (u.doing === "updating") return el("section", {}, el("h2", {}, "Updating your home"), el("p", {}, "Version " + u.newest.version + " is on its way. It takes a few minutes. Your teams go on, and nothing is lost. Reload this page then."));
+  return el("section", {}, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
+    u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Builds, to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
+    el("div", { class: "buttons" }, u.linked ? el("button", { class: "main", onclick: act(() => api("updates/update", {})) }, "Update") : button("#/updates", "How to update")));
+}
+const homeBox = (u) => el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
+  el("p", { class: "soft" }, "Version " + u.version + (u.newest ? "" : ". A newer one shows up here by itself.")), el("p", {}, el("a", { href: "#/updates" }, "Updates")));
+const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
+  { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
+  { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Give it any name, choose the branch main, press Create and copy the link." },
+  { name: "link", label: "The build link", type: "password", max: 400, hint: "It can only build your home again, nothing else. Your home keeps it locked and never shows it again." },
+  { note: "Without a link: in Cloudflare open your home, then Builds, open the newest build and press Retry build. Every build brings the newest version." },
+], (v) => api("updates/link", v).then(() => "#/"));
+
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const aiWords = (a) => a.mainAi === "any" ? "any AI" : a.mainAi + (a.backupAi ? ", backup " + a.backupAi : "");
 const sendBackWords = (n) => n ? "A result is sent back at most " + plural(n, "time") + ", then you decide" : "You decide about each result that isn't right";
@@ -1027,9 +1045,9 @@ function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."));
-  const side = el("div", { class: "col" }, computers(o), ownBox(o), alertsBox(o), el("section", {}, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore"))));
-  const waits = JSON.stringify([o.needs, o.learned]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, needsBox(o), learnedBox(o.learned, "What your teams learned", true));
+  const side = el("div", { class: "col" }, computers(o), ownBox(o), alertsBox(o), homeBox(o.updates));
+  const waits = JSON.stringify([o.needs, o.learned, o.updates]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
@@ -1085,7 +1103,8 @@ function pageFor(hash) {
   } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
-  return { load: () => api("overview"), draw: homeView };
+  if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
+  return { load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: homeView };
 }
 
 let showing = 0, openForm = "", fromHome = false, lastHash = location.hash;

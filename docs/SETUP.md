@@ -1,0 +1,75 @@
+# Set up Ringkeeper Agents
+
+About 15 minutes. You need no terminal and nothing you have to pay for, except an AI: your own Claude or ChatGPT plan, an OpenRouter key, or a model on your computer.
+
+> **Not ready to use yet.** The steps work once the first version is published. They haven't been tried on a real Cloudflare account.
+
+## 1. Your home
+
+Your home is a web page of your own that is always online. It runs in your free Cloudflare account.
+
+1. Make a free account at [Cloudflare](https://dash.cloudflare.com/sign-up) and one at [GitHub](https://github.com/signup), if you don't have them.
+2. Press this button: [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/alexyushkin/ringkeeper-agents/tree/main/starter)
+3. Connect GitHub when Cloudflare asks. It puts a small copy into your GitHub account. The copy holds nothing private.
+4. Choose a password of at least 10 characters where it says HOME_PASSWORD. Leave everything else as it is, and press the button to create it.
+5. After a few minutes Cloudflare shows the address of your home. It ends in workers.dev. Open it, sign in with your password, and bookmark it. On a phone, add it to your Home Screen.
+
+## 2. A computer that does the work
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="pictures/app-dark.png">
+  <img alt="The app's first window: the home's address, a code, a name for this computer, and the AIs that may work here" src="pictures/app-light.png" width="300" align="right">
+</picture>
+
+1. On the computer, get the app from the [newest version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest): **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
+2. Open it. Until it is signed, Windows and a Mac warn first. On Windows press **More info**, then **Run anyway**. On a Mac open **System Settings**, **Privacy & Security**, and press **Open Anyway**.
+3. In your home, press **Add a computer**. It shows an address and a code.
+4. Type both into the app, tick the AIs that may work there, and press **Add this computer**.
+
+The app stays in the tray, or in the menu bar on a Mac, and starts when you sign in to the computer. A dot on its icon says that something needs you. You can add more computers the same way: when one is off, another one goes on with the work.
+
+**Which AI?**
+
+- **Claude** or **Codex** use your own plan, through the official program. If it isn't on the computer, the app links to how to install it. If it is signed out, press **Sign in**: the program's own window opens, and nobody else sees your sign-in.
+- **OpenRouter** takes a key you pay for by use. Give the key a spending limit there. It stays in this computer's own key store.
+- **A model on this computer** is free and nothing leaves the computer. It needs [Ollama](https://ollama.com/download) and a strong computer.
+- **Practice AI** is made up and free. It only shows how things work.
+
+<br clear="right">
+
+## 3. Your first team
+
+Your home has a team to start with. Write what it should do and press **Ask the team**. Under **New team** you can describe another one, choose a ready one, or start empty. Each team works for one client.
+
+## 4. If you like
+
+- **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app and say which client is which. Then choose on the team's page what each agent may use. Every change waits for your yes.
+- **Alerts on your phone.** Open your home on the phone and turn them on under **Alerts**. On an iPhone, open it from the Home Screen.
+- **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
+
+## Updates
+
+**Your home** says when a new version is ready. To update with one button, make a private build link once: in Cloudflare open **Workers & Pages**, choose your home, then **Settings**, **Builds**, **Deploy Hooks**. Give it any name, choose the branch **main**, press **Create** and copy the link. In your home open **Updates** and paste it. It can only build your home again.
+
+Without a link: in Cloudflare open your home, then **Builds**, open the newest build and press **Retry build**.
+
+**The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**. An app on a Mac that isn't signed can't do that: it says so and links to the new one.
+
+Your teams, work, settings and keys stay as they are.
+
+## Keep a copy, or move
+
+In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. In a new home, choose that file there, then add your computers again.
+
+## If something doesn't work
+
+- **"No computer is on"**: look at the app on that computer. Its icon has a grey dot when it is off.
+- **"Can't reach your home"**: check the internet there. Finished work is kept, and sent once the connection is back.
+- **An AI is signed out, or its key is refused**: the app and your home say which one, and what to do.
+- **You forgot the password**: in Cloudflare open your home, then **Settings**, **Variables and Secrets**, and give HOME_PASSWORD a new value. Everybody has to sign in again.
+- **Your home shows an error after an update**: your data is safe. In Cloudflare open **Builds** to see why, and press **Retry build**.
+- **Removing the app** leaves what the helper kept, in the folder .ringkeeper-agents in your user folder. Press **Leave this home** in the app first if you want its keys gone.
+
+## On a server
+
+Without a screen there is no app. Install [Node.js](https://nodejs.org) 24 or newer, get this repo, and in `helper/` run the command your home shows under **On a server, without the app**, then `npm run helper -- start`. To update, get the newest version of the repo and start it again.

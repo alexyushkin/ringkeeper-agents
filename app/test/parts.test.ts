@@ -14,6 +14,7 @@ import { Keeper } from "../src/keeper.ts";
 import type { KeeperParts } from "../src/keeper.ts";
 import { Keys } from "../src/keys.ts";
 import type { Lock } from "../src/keys.ts";
+import { CHECK_AGAIN, CHECK_EVERY, QUIET_FOR, Updates } from "../src/updates.ts";
 import { statusOf } from "../src/words.ts";
 import { sleep, until } from "./drive.ts";
 
@@ -158,6 +159,68 @@ test("the tray and the window say what matters most", () => {
   assert.equal(says({ ais: [signedOut] }), "look: Can't work now");
   assert.equal(says(null), "off: Starting");
   assert.equal(statusOf(null, 3).title, "The helper can't start");
+});
+
+describe("new versions of the app", () => {
+  let now: number, idle: boolean, checks: number, tried: string | undefined, put: [boolean | undefined, boolean | undefined][];
+  let hear: Record<string, (...a: any[]) => void>;
+  const updater = { autoDownload: false, autoInstallOnAppQuit: true, logger: null as unknown, on: (e: string, f: (...a: any[]) => void) => (hear[e] = f), checkForUpdates: async () => void checks++, quitAndInstall: (a?: boolean, b?: boolean) => void put.push([a, b]) };
+  let up: Updates;
+  const make = () => (up = new Updates({ updater, changed: () => {}, idle: () => idle, tried: () => tried, trying: (v) => (tried = v), now: () => now }));
+  const later = (ms: number) => {
+    for (const end = now + ms; now < end; ) {
+      now += 30_000;
+      up.look();
+    }
+  };
+  beforeEach(() => {
+    [now, idle, checks, tried, put, hear] = [1_000_000, false, 0, undefined, [], {}];
+    make();
+  });
+
+  test("it looks soon after the start, then every 6 hours, and sooner after a failure", () => {
+    assert.equal(updater.autoInstallOnAppQuit, false, "removing the app must not bring it back");
+    later(60_000);
+    assert.equal(checks, 1);
+    hear["update-not-available"]();
+    later(CHECK_EVERY);
+    assert.equal(checks, 2);
+    hear.error();
+    assert.equal(up.shown.is, "failed");
+    later(CHECK_AGAIN);
+    assert.equal(checks, 3);
+  });
+
+  test("it is put in by itself only while nothing goes on, and once", () => {
+    hear["update-available"]({ version: "0.2.0" });
+    hear["update-downloaded"]({ version: "0.2.0" });
+    later(QUIET_FOR * 3);
+    assert.deepEqual(put, []);
+    idle = true;
+    later(QUIET_FOR - 60_000);
+    idle = false;
+    later(60_000);
+    idle = true;
+    later(QUIET_FOR - 60_000);
+    assert.deepEqual(put, [], "a short rest isn't enough");
+    later(120_000);
+    assert.deepEqual(put, [[true, true]]);
+    // It is started again and still has the old version: the user decides from here.
+    make();
+    hear["update-downloaded"]({ version: "0.2.0" });
+    later(QUIET_FOR * 3);
+    assert.equal(put.length, 1);
+    up.install(true);
+    assert.deepEqual(put[1], [false, true]);
+  });
+
+  test("an app that can't put it in itself says where to get it", () => {
+    hear["update-available"]({ version: "0.2.0" });
+    hear.error();
+    assert.deepEqual(up.shown, { is: "by-hand", version: "0.2.0" });
+    up.install(true);
+    assert.deepEqual(put, []);
+  });
 });
 
 test("the installer brings along every file the helper needs", () => {

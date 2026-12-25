@@ -204,6 +204,7 @@ function homeSection(): HTMLElement {
   const start = el("input", { type: "checkbox", id: "start", checked: s.startWithComputer, onchange: () => void agents.startWithComputer(start.checked).catch(() => {}) });
   return el("section", {}, el("h2", {}, "This computer"),
     el("label", { className: "check" }, start, "Start when I sign in to this computer"),
+    versionLine(),
     open === "leave"
       ? el("div", {}, el("p", {}, "This computer stops working for your home and forgets its key. What isn't sent yet is lost. If your home still exists, remove this computer there too."),
         el("div", { className: "buttons" }, press("Leave this home", async () => {
@@ -216,6 +217,21 @@ function homeSection(): HTMLElement {
         draw();
       }, "quiet")));
 }
+
+/** What there is to say about new versions. */
+function updateNote(): HTMLElement | null {
+  const { is, version } = s.update;
+  if (is === "ready") return el("div", {}, el("p", {}, `Version ${version} is ready. Your settings stay as they are.`),
+    el("div", { className: "buttons" }, press("Update now", () => agents.update("install"))),
+    el("p", { className: "soft" }, "Or it is put in by itself, once this window is closed and the helper has nothing to do."));
+  if (is === "by-hand") return el("p", {}, `There is a version ${version}. This one can't update itself. `, go("Get it", "newest"));
+  return null;
+}
+const versionLine = () => {
+  const { is } = s.update;
+  return el("p", { className: "soft", id: "versions" }, `Version ${s.version}. `, is === "looking" || is === "coming" ? "Looking for a newer one…" : is === "newest" ? "It is the newest. " : is === "failed" ? "Couldn't look for a newer one. Check your internet. " : "",
+    ["", "newest", "failed"].includes(is) && press("Look for a newer version", () => agents.update("check"), "link"));
+};
 
 /** Drawn again and again, so the page keeps what the user opened. */
 let linesOpen = false;
@@ -231,7 +247,7 @@ const statusBox = () => {
     !!home && el("div", { className: "buttons" },
       now!.on ? press("Stop", () => agents.ask({ do: "stop" })) : press("Start", () => agents.ask({ do: "start" }), "main"),
       press("Open your home", () => agents.go("home"))),
-    !!home && details);
+    updateNote(), !!home && details);
 };
 
 function draw(): void {

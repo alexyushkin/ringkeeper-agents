@@ -47,7 +47,9 @@ module.exports = {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  publish: null,
+  // Where an installed app looks for a newer version. Nothing is sent there by building: every script here says --publish never.
+  // TEST_FEED is for tests only: a made-up place for releases on the same computer.
+  publish: env.TEST_FEED ? { provider: "generic", url: env.TEST_FEED } : { provider: "github", owner: "alexyushkin", repo: "ringkeeper-agents" },
 
   win: {
     target: [{ target: "nsis", arch: ["x64"] }],
