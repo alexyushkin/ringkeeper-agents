@@ -59,9 +59,11 @@ After installing or updating one of them, run `npm run check-locks -- claude` or
 
 ## The helper as an app
 
-For Windows and Mac there is an app, so nobody needs a terminal. It has a window and an icon in the tray that says whether the helper works. It starts when you sign in to the computer, starts the helper again after a crash, and keeps your keys in the system's own key store.
+For Windows there is an app, so nobody needs a terminal. It has a window and an icon in the tray that says whether the helper works. It starts when you sign in to the computer, starts the helper again after a crash, and keeps your keys in the system's own key store.
 
-To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows and a Mac warn before they open it.
+To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows warns before it opens it.
+
+The newest version also has files for a Mac. Don't count on them yet: they aren't signed, can't update themselves, and no user has tried them.
 
 ## A key of your own, or a local model
 

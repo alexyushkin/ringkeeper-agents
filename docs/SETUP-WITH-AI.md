@@ -24,7 +24,7 @@ The rest of this page is written for you, the assistant. The person asked you to
 ## What you are setting up
 
 - **The home**: the person's own web page in their own free Cloudflare account. It holds their teams of AI agents, and its address ends in `workers.dev`.
-- **The app**: runs on their Windows computer or Mac and does the work there, with the AIs they choose.
+- **The app**: runs on their Windows computer and does the work there, with the AIs they choose. It is for Windows only for now. If they only have a Mac, say so before you begin.
 
 Nothing here has to be paid for, except an AI they may already have. If a page asks for a payment, stop and say so.
 
@@ -43,7 +43,7 @@ Stop, tell them what to do, and wait. That is also so when you can use their bro
 - Making an account, signing in, codes sent to them, and "I'm not a robot" checks.
 - Allowing Cloudflare to use GitHub, and accepting terms. Say in one sentence what they are allowing.
 - Choosing the password, and pasting any key, code or private link.
-- Opening the app although Windows or the Mac warns. Tell them it isn't signed yet, and that they should only go on if they got it from the address in step 2.
+- Opening the app although Windows warns. Tell them it isn't signed yet, and that they should only go on if they got it from the address in step 2.
 - Anything that costs money.
 - In the home: **Allow** for Claude and which clients it may see, **Approve**, **Decline**, answers to the lead, and yes or no to a rule. Those are the person's own decisions.
 
@@ -80,8 +80,8 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
 
 ## Step 2: a computer that does the work
 
-1. On that computer, open https://github.com/alexyushkin/ringkeeper-agents/releases/latest and get the right file: **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
-2. The person opens it. The system warns, see above. On Windows it is **More info**, then **Run anyway**. On a Mac it is **System Settings**, **Privacy & Security**, then **Open Anyway**.
+1. On that computer, open https://github.com/alexyushkin/ringkeeper-agents/releases/latest and get the file **Setup .exe**.
+2. The person opens it. Windows warns, see above. It is **More info**, then **Run anyway**.
 3. In the home, press **Add a computer**. It shows the home's address and a code.
 4. The person copies both into the app, gives the computer a name and ticks the AIs that may work there:
    - **Claude** or **Codex**: their own Claude or ChatGPT plan, through the official program on that computer. The app says if it is missing or signed out, and helps with both. The person signs in inside the program's own window.

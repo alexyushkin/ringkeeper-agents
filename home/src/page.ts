@@ -319,7 +319,7 @@ function computers(o) {
     el("p", {}, "On the computer that should work for your teams, open the Ringkeeper Agents app and put in these two:"),
     el("p", { class: "soft" }, "Your home's address"), address, copyButton("Copy the address", location.origin, address), el("p", { class: "soft" }, "Code"), typed, copyButton("Copy the code", pairing.code, typed),
     el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + "."),
-    el("p", {}, el("a", { href: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest", target: "_blank", rel: "noreferrer" }, "Get the app"), " for Windows or Mac."),
+    el("p", {}, el("a", { href: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest", target: "_blank", rel: "noreferrer" }, "Get the app"), " for Windows."),
     el("details", {}, el("summary", {}, "On a server, without the app"), el("pre", {}, "npm run helper -- pair " + location.origin + " " + pairing.code))) : null;
   return el("section", {}, el("h2", {}, "Computers"),
     o.helpers.length ? el("ul", {}, o.helpers.map((h) => el("li", {},
