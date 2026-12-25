@@ -19,7 +19,7 @@ import type { Connect } from "./connect.ts";
 import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
-import { toolsFor } from "./tools.ts";
+import { SERVICE, toolsFor } from "./tools.ts";
 import { Web, readsWeb } from "./web.ts";
 import type { Reach } from "./web.ts";
 import type { Tool } from "./tools.ts";
@@ -320,12 +320,15 @@ export class Helper {
         }
         const n = job.left[0];
         const read = (job.reads ?? []).map((r) => r.title);
-        const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name)]);
-        // The home knows a tool by its name on the list. One that never answered is no source, so what leans on it is a guess.
+        const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name), ...namesIn(value, tools)]);
+        // The home knows a tool by its name on the list. One that never answered, or a name nobody gave out, is no source, so
+        // what leans on it is a guess.
         for (const s of item.sources) if (!s.url && !read.includes(s.title)) s.title = tools.find((t) => t.name === s.title)?.id ?? s.title;
         // On the web only a page that was opened is a source. What a search showed, or the AI remembers, isn't.
         if (web) for (const s of item.sources) if (s.url) s.readAt = web.readAt(s.url, s.readAt) ?? "";
-        const real = item.sources.filter((s) => (s.url && s.readAt) || read.includes(s.title) || used.has(s.title));
+        // What a result given to this job names may be named again: that one was checked.
+        const passed = new Set(job.results.flatMap((r) => r.items).flatMap((i) => i.sources.filter((s) => !s.url).map((s) => s.title)));
+        const real = item.sources.filter((s) => (s.url && s.readAt) || read.includes(s.title) || used.has(s.title) || passed.has(s.title));
         for (const p of item.points) {
           const at = p.source === undefined ? -1 : real.indexOf(item.sources[p.source]);
           if (at >= 0) p.source = at;
@@ -534,4 +537,19 @@ export class Helper {
       this.wake = finish;
     });
   }
+}
+
+/** What an answer names as a source without a link. A tool that is named the way the AI's own program calls it, such as
+ * "mcp__job__orders" or "job.orders", gets its own name back. */
+function namesIn(answer: unknown, tools: Tool[]): string[] {
+  const sources = (answer as { sources?: unknown } | null)?.sources;
+  if (!Array.isArray(sources)) return [];
+  const names: string[] = [];
+  for (const s of sources as ({ url?: unknown; title?: unknown } | null)[]) {
+    if (s?.url !== "" || typeof s.title !== "string") continue;
+    const said = s.title.trim();
+    s.title = tools.find((t) => [`mcp__${SERVICE}__${t.name}`, `${SERVICE}.${t.name}`].includes(said))?.name ?? said;
+    names.push(s.title as string);
+  }
+  return names;
 }

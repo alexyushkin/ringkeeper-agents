@@ -646,7 +646,7 @@ export class Core {
   save(helperId: number, sent: SaveItem): SaveAnswer {
     return this.guarded(() => {
       const t = this.task(sent.job);
-      let item = readItem(hideSecretsIn(sent.item), t ? [...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets).filter((n) => n !== WEB)] : []);
+      let item = readItem(hideSecretsIn(sent.item), t ? [...this.teams.reads(t.gets).map(([, , title]) => title), ...this.teams.toolsListed(t.gets).filter((n) => n !== WEB), ...this.passedOn(t, sent.item)] : []);
       const n = whole(sent.n, "The result's number", 1, t ? Number(t.items) : 1);
       const before = t && this.newest(t).get(n);
       if (before && Number(before.handover) === sent.handover) return { status: "already", message: "This was saved before." };
@@ -674,6 +674,14 @@ export class Core {
       this.signals.news = true;
       return { status: "saved", message: `Result ${n} is saved.` };
     });
+  }
+
+  /** What the results given to this job name as a source without a link. Whoever builds on them may name it too. */
+  private passedOn(t: Row, item: Item | undefined): string[] {
+    // Read only when it matters, which is rare.
+    if (!Array.isArray(item?.sources) || !item.sources.some((s) => s?.url === "")) return [];
+    return this.sql("SELECT * FROM tasks WHERE run_id = ? AND status = 'done' AND id IN (SELECT value FROM json_each(?))", t.run_id, t.waits_for)
+      .flatMap((w) => this.itemsOf(w).done).flatMap((d) => d.sources.filter((s) => !s.url).map((s) => s.title));
   }
 
   /** The job is finished. The result is put together here, from what was saved, never from what the AI says it did. */

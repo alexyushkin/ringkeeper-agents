@@ -275,6 +275,47 @@ describe("through the home", () => {
     assert.ok(!everything(a.folder).includes(KEY) && !JSON.stringify(w.home.sql("SELECT * FROM progress")).includes(KEY));
   });
 
+  // Real Claude names a tool the way its own program does. The first real run stopped at that.
+  for (const [named, basis] of [["mcp__job__airtable__list_orders", "checked"], ["The mill's email", "assumed"]]) test(`a source named "${named}" doesn't stop the job, and what it says is ${basis}`, async () => {
+    const a = await w.pair("Laptop A", "one");
+    const usual = asks([]);
+    const ai: Ai = { ...usual, ask: async (brief, ...rest) => {
+      const answer = await usual.ask(brief, ...rest);
+      if (answer.status === "ok" && brief.kind === "member") (answer.value as { sources: { title: string }[] }).sources[0].title = named;
+      return answer;
+    } };
+    w.start(a.folder, "one", [ai], 1, { connect: chosen(a.folder) });
+    await until("the list", () => w.home.core.teamPage(team)!.offers.length);
+    tick("Mia", "airtable__list_orders");
+    const run = w.home.core.ask(team, "Find 1 orders", "once-connect-6").id;
+    await until("the answer", () => w.page(run).status !== "working");
+    const [done] = w.page(run).jobs.find((j) => j.kind === "member")!.done;
+    assert.deepEqual([w.page(run).status, done.sources.map((s) => s.title), done.points[0].basis, fake.ran.length], ["done", basis === "checked" ? ["airtable__list_orders"] : [], basis, 1]);
+  });
+
+  // In the first real run a reviewer asked twice for the source of an email that another member had found, and the member
+  // who built on it had no way to name it.
+  test("a job names the source of a result it was given. One from a job it didn't wait for is no source", async () => {
+    const a = await w.pair("Laptop A", "one");
+    const ann = w.home.core.edit("save-agent", { team, name: "Ann", instructions: "Uses what others found.", mainAi: "any" }).id;
+    assert.ok(ann);
+    const usual = asks([]);
+    const job = (member: string, title: string, after: number[]) => ({ member, title, instructions: "I", items: 1, after, reads: [] });
+    const ai: Ai = { ...usual, ask: async (brief, ...rest) => {
+      if (brief.kind === "lead" && !brief.results.length) return { status: "ok", value: { do: "give_work", text: "", jobs: [job("Mia", "Look", []), job("Ann", "Builds on it", [1]), job("Ann", "Doesn't", [])] } };
+      const answer = await usual.ask(brief, ...rest);
+      if (brief.kind === "member" && brief.member.name === "Ann" && answer.status === "ok") Object.assign(answer.value as object, { sources: [{ url: "", title: brief.results[0]?.items[0].links[0] ?? "airtable__list_orders", readAt: "" }], points: [{ text: "12 loaves", basis: "checked", source: 0 }] });
+      return answer;
+    } };
+    w.start(a.folder, "one", [ai], 1, { connect: chosen(a.folder) });
+    await until("the list", () => w.home.core.teamPage(team)!.offers.length);
+    tick("Mia", "airtable__list_orders");
+    const run = w.home.core.ask(team, "Find orders", "once-connect-7").id;
+    await until("the answer", () => w.page(run).status !== "working");
+    const of = (title: string) => w.page(run).jobs.find((j) => j.title === title)!.done.map((d) => [d.sources.map((s) => s.title), d.points[0].basis])[0];
+    assert.deepEqual([w.page(run).status, of("Builds on it"), of("Doesn't")], ["done", [["airtable__list_orders"], "checked"], [[], "assumed"]]);
+  });
+
   test("a tool that was never asked is no source, so nothing counts as checked by it", async () => {
     const a = await w.pair("Laptop A", "one");
     const quick = quickAi("one");

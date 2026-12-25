@@ -223,6 +223,24 @@ describe("who gets the job", () => {
     const done = core.runPage(run)!.jobs.find((j) => j.kind === "member")!;
     assert.deepEqual([done.tools, done.done[0].sources[0].title, done.done[0].points[0].basis], [["airtable__list_orders"], "airtable__list_orders", "checked"]);
   });
+
+  test("a source of a result the job was given may be named again. The home refuses one of any other job", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]));
+    tick(["airtable__list_orders"]);
+    core.edit("save-agent", { team: bakery, name: "Ann", instructions: "I", mainAi: "any" });
+    core.ask(bakery, "Find", "request-passed-on");
+    const take = () => next(a)!;
+    const lead = take();
+    const job = (member: string, title: string, after: number[]) => ({ member, title, instructions: "I", items: 1, after });
+    core.finish(a, { job: lead.id, handover: lead.handover, ai: lead.ai!, move: { do: "give_work", jobs: [job("Mia", "Look", []), job("Ann", "Builds on it", [1]), job("Ann", "Doesn't", [])] } });
+    const save = (j: Job) => core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item: { title: "O", text: "12", sources: [{ url: "", title: "airtable__list_orders", readAt: "" }], points: [], decisions: [], questions: [] } } as never);
+    for (const [title, status] of [["Look", "saved"], ["Builds on it", "saved"], ["Doesn't", "rejected"]]) {
+      const j = take();
+      assert.deepEqual([j.title, save(j).status], [title, status]);
+      core.finish(a, { job: j.id, handover: j.handover, ai: j.ai! });
+    }
+  });
 });
 
 describe("the web", () => {
