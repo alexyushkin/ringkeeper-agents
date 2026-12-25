@@ -10,6 +10,12 @@ The section of a version is shown in your home when that version is ready, so it
 - **Stricter about your clients' tools.** An action counts as looking something up only if its name and its description both say so, and nothing speaks against it. Everything else waits for your approval. Actions that show keys, passwords or sign-in settings are never offered.
 - **A better filter for keys and passwords.** It checks what comes back from every action before the AI sees it, and knows many more kinds. It can't catch everything.
 - **See what was used.** The page of each work lists every action it used and how much the filter hid.
+- **What is new is easier to read.** The names of new things are in bold, without stray asterisks.
+- **Answers and results are easier to read.** Bold words, headings, lists and tables look like that, in older work too.
+- **From the bottom of your home to what is new.** Next to the button to update there is one that takes you up to the notes.
+- **The app says where to update.** While a new version is being fetched, the bottom of the window says that the button shows up right there.
+
+Update both your home and the app on your computers.
 
 ## 0.1.4
 

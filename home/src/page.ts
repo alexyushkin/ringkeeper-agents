@@ -98,7 +98,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
 .client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
@@ -146,6 +146,37 @@ function el(tag, props, ...kids) {
   }
   for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== "") node.append(kid);
   return node;
+}
+/** Pairs of ** around words, as AIs write them, are bold, and pairs of * are slanted. One alone stays as it is. */
+const slanted = (s) => s.split(/(?<![\w*])\*(?=[^\s*])([^*\n]{0,300}[^\s*])\*(?![\w*])/).map((part, i) => i % 2 ? el("i", {}, part) : part);
+const bold = (s) => s.split(/\*\*(?=\S)((?:(?!\*\*).)*\S)\*\*/).flatMap((part, i) => i % 2 ? el("b", {}, part) : slanted(part));
+/** Text the way AIs write it: headings, lists, tables and bold words. Only that is read. The rest stays plain text, line by line. */
+function formatted(text) {
+  const parts = [], lines = text.replace(/\r/g, "").split("\n"), last = () => parts.at(-1), cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  let open = "";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], head = /^#{1,6}\s+(.+?)\s*#*$/.exec(line), item = /^(\s*)(?:[-*•]|(\d{1,4})[.)])\s+(.*)$/.exec(line);
+    if (/^\s*\x60{3}/.test(line)) {
+      const end = lines.findIndex((l, k) => k > i && /^\s*\x60{3}\s*$/.test(l));
+      if (end > 0) { parts.push(el("pre", {}, lines.slice(i + 1, end).join("\n"))); open = ""; i = end; continue; }
+    }
+    if (!line.trim()) { if (open === "P") open = ""; }
+    else if (head) { parts.push(el("h4", {}, bold(head[1].replace(/\*\*/g, "")))); open = ""; }
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { parts.push(el("hr", {})); open = ""; }
+    else if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1] || "")) {
+      const rows = [cells(line)];
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+      i--; open = "";
+      parts.push(el("div", { class: "wide" }, el("table", {}, rows.map((r, k) => el("tr", {}, r.map((c) => el(k ? "td" : "th", {}, bold(c))))))));
+    } else if (item) {
+      const kind = item[2] && !(item[1] && open === "ul") ? "ol" : "ul";
+      if (open !== kind && !(item[1] && open === "ol")) { parts.push(el(kind, {})); open = kind; }
+      last().append(el("li", { class: item[1] ? "deep" : null, value: open === "ol" && item[2] ? item[2] : null }, bold(item[3])));
+    } else if (open === "P") last().append("\n", ...bold(line));
+    else if (/^\s/.test(line) && open) last().lastChild.append("\n", ...bold(line.trim()));
+    else { parts.push(el("p", {}, bold(line))); open = "P"; }
+  }
+  return el("div", { class: "written" }, parts);
 }
 const tag = (status, text) => el("span", { class: "tag " + status }, text || words[status]);
 const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -264,7 +295,7 @@ function needsBox(o) {
     n.holds ? el("p", {}, el("strong", {}, "Holds up other work. "), n.holds) : null];
   const one = (n) => {
     if (n.kind === "change") return changeBox(n.change, about(n));
-    if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), el("p", { class: "answer" }, n.question),
+    if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), formatted(n.question),
       el("div", { class: "buttons" }, button("#/work/" + n.run + "/reply", "Answer"), el("button", { class: "quiet", onclick: decide(() => api("runs/" + n.run + "/reply", { n: n.n, decide: true })) }, "Let the lead decide")));
     return el("div", { class: "item" }, about(n), el("ul", {}, result({ id: n.run }, { id: n.job, status: "asking", tools: n.item.sources.filter((s) => !s.url).map((s) => s.title).filter((t) => t.includes("__")) }, n.item)));
   };
@@ -392,12 +423,21 @@ const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "A
   { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
 ], (v) => api("own", v).then(() => "#/"));
 
+/** From the bottom of the page to the card at the top, opened. */
+function showNews() {
+  const card = document.getElementById("new-version");
+  if (!card) return;
+  const about = card.querySelector("details");
+  if (about) about.open = true;
+  card.scrollIntoView({ block: "center" });
+  card.focus({ preventScroll: true });
+}
 /** Only while there is a newer version. */
 function updateBox(u) {
   if (!u.newest) return null;
-  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), el("p", { class: "answer" }, u.newest.about)) : null;
+  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), formatted(u.newest.about)) : null;
   if (u.doing === "updating") return el("section", {}, el("h2", {}, "Updating your home"), el("p", {}, "Version " + u.newest.version + " is on its way. It takes a few minutes. Your teams go on, and nothing is lost. Reload this page then."));
-  return el("section", {}, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
+  return el("section", { id: "new-version", tabindex: "-1" }, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
     u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, and press Build next to the newest one to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
     el("div", { class: "buttons" }, updateButton(u)));
 }
@@ -418,7 +458,7 @@ async function lookNow(e) {
 }
 const homeBox = (u) => el("section", { id: "this-home" }, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
   el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + (u.doing === "updating" ? " is on its way." : " is ready.") : heard || "A newer one shows up here by itself.")),
-  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
+  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version"), u.newest && u.newest.about ? el("button", { onclick: showNews }, "See what is new") : null), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
   { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, press Save and copy the link." },
@@ -1100,12 +1140,12 @@ function result(r, j, d) {
   // The buttons come when the job has nothing else to wait for: the last decision is what sends it on.
   const mine = d.state === "user" && j.status === "asking";
   const more = el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } },
-    el("summary", {}, "Details and sources"), el("p", { class: "answer" }, d.text),
-    el("ul", {}, d.points.map((p) => el("li", {}, p.text, " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
+    el("summary", {}, "Details and sources"), formatted(d.text),
+    el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
-  return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". " + d.title), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
+  return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
     el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")),
-    d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, el("p", { class: "answer" }, "To change: " + d.why),
+    d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
     more, d.version > 1 || d.why || d.canEdit ? el("p", { class: "soft" }, d.version > 1 || d.why ? el("a", { href: at }, plural(d.version, "version") + " and what was said") : null, d.canEdit && (d.version > 1 || d.why) ? " · " : null,
@@ -1116,9 +1156,9 @@ function result(r, j, d) {
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
 function versionsPage(run, all) {
   main.className = "form";
-  main.replaceChildren(el("section", {}, el("h1", {}, all[0].title), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
+  main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
     ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)),
-      v.title === all[0].title ? null : el("h3", {}, v.title), el("p", { class: "answer" }, v.text),
+      v.title === all[0].title ? null : el("h3", {}, bold(v.title)), formatted(v.text),
       v.said.length ? el("ul", {}, v.said.map((s) => el("li", {}, el("p", { class: "answer" }, (s.by === "You" ? { ok: "You accepted it" }[s.verdict] || "You " + said[s.verdict] : s.by + " " + said[s.verdict]) + (s.notes ? ": " + s.notes : ".")), el("p", { class: "soft" }, time(s.at))))) : null)));
 }
 
@@ -1141,14 +1181,14 @@ const answerForm = (r) => form("Edit the final answer", "#/work/" + r.id, "Save 
 
 const replyForm = (r, q) => form("Answer the lead", backTo(r.id), "Send the answer", [
   { name: "text", label: "Your answer", max: 4000, long: true, hint: "The lead uses it for the rest of this work. It doesn't approve any change." },
-], (v) => api("runs/" + r.id + "/reply", { n: q.n, text: v.text }), [el("section", {}, el("h2", {}, "The question"), el("p", { class: "answer" }, q.question))]);
+], (v) => api("runs/" + r.id + "/reply", { n: q.n, text: v.text }), [el("section", {}, el("h2", {}, "The question"), formatted(q.question))]);
 
 function questionBox(r) {
   const q = r.status === "working" && r.questions.find((x) => x.answer === null);
   const before = r.questions.filter((x) => x.answer !== null);
-  return [q ? el("section", { class: "decide" }, el("h2", {}, "The lead asks you"), el("p", { class: "answer" }, q.question), el("p", { class: "soft" }, "The work waits for your answer."),
+  return [q ? el("section", { class: "decide" }, el("h2", {}, "The lead asks you"), formatted(q.question), el("p", { class: "soft" }, "The work waits for your answer."),
     el("div", { class: "buttons" }, button("#/work/" + r.id + "/reply", "Answer"), el("button", { class: "quiet", onclick: act(() => api("runs/" + r.id + "/reply", { n: q.n, decide: true })) }, "Let the lead decide"))) : null,
-  before.length ? el("section", {}, el("h2", {}, "What the lead asked you"), el("ul", {}, before.map((x) => el("li", {}, el("p", { class: "answer" }, x.question), el("p", { class: "answer" }, "You: " + x.answer))))) : null];
+  before.length ? el("section", {}, el("h2", {}, "What the lead asked you"), el("ul", {}, before.map((x) => el("li", {}, formatted(x.question), el("p", { class: "answer" }, "You: " + x.answer))))) : null];
 }
 
 function answerBox(r) {
@@ -1156,8 +1196,8 @@ function answerBox(r) {
   const [now, ...old] = r.answers;
   return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : "The lead's answer"),
     r.answerIsOlder ? el("p", {}, "You changed a result after this answer was written, so it may still hold the old text.") : null,
-    el("p", { class: "answer" }, now.text), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
-    old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), el("p", { class: "answer" }, v.text)))) : null);
+    formatted(now.text), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
+    old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), formatted(v.text)))) : null);
 }
 
 /** Every action the work looked something up with, and what the filter kept from the AI. */
