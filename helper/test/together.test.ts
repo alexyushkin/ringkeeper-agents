@@ -194,7 +194,7 @@ test("pairing with two AIs and a number of jobs; a wrong number or name is expla
   assert.notEqual(await number.ended, 0);
   assert.match(number.out(), /whole number from 1 to 10/);
   assert.notEqual(await name.ended, 0);
-  assert.match(name.out(), /one, two, claude or codex/);
+  assert.match(name.out(), /one, two, claude, codex, openrouter or ollama/);
   const good = pair("--ai", "one", "--ai", "two", "--at-once", "3");
   assert.equal(await good.ended, 0, good.out());
   const s = new Store(folder).settings()!;
