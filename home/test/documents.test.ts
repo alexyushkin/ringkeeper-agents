@@ -168,10 +168,22 @@ describe("what a job gets", () => {
     add(research, "Hidden");
     const j = jobWith(research, 1);
     const source = (title: string) => ({ sources: [{ url: "", title, readAt: "" }], points: [{ text: "Bread is 3", basis: "checked" as const, source: 0 }] });
-    assert.match(save(j, source("Hidden")).message, /was given no note or file with that name/);
     assert.equal(save(j, source("Prices.csv")).status, "saved");
     const saved = core.runPage(1)!.jobs[1].done[0];
     assert.deepEqual([saved.sources[0].url, saved.sources[0].title, saved.points[0].basis], ["", "prices.csv", "checked"]);
+  });
+
+  // Seen with real Claude and Codex: "Order notes 1 and 4", for what stood in the job's own text.
+  test("the name of something the job wasn't given is left out. The result is kept, as assumed", () => {
+    add(research, "prices.csv", "bread;3", "file");
+    add(research, "Hidden");
+    const j = jobWith(research, 1);
+    const none = (title: string) => ({ url: "", title, readAt: "2026-12-25" });
+    const point = (text: string, source: number) => ({ text, basis: "checked" as const, source });
+    assert.equal(save(j, { text: "Bread is 3", sources: [none("Order notes 1 and 4"), none("prices.csv"), none("Hidden")], points: [point("a", 0), point("b", 1), point("c", 2)] }).status, "saved");
+    const saved = core.runPage(1)!.jobs[1].done[0];
+    assert.deepEqual([saved.text, saved.sources.map((s) => s.title)], ["Bread is 3", ["prices.csv"]]);
+    assert.deepEqual(saved.points.map((p) => [p.text, p.basis, p.source]), [["a", "assumed", undefined], ["b", "checked", 0], ["c", "assumed", undefined]], "each point keeps its own source");
   });
 
   test("text in a note or file makes no rule, approves nothing and shares nothing", () => {

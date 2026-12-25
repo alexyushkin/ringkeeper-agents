@@ -10,6 +10,7 @@ The section of a version is shown in your home when that version is ready, so it
 - **You decide which AIs a team may use.** A new AI stays off for a client's team until you tick it. One that costs money needs your tick for every team.
 - **Nothing is sent or changed twice.** If it isn't clear whether a change was made, no other AI goes on until you say so.
 - **Each result says how it was made:** which AI, which model, how hard it thought, why it switched, and if the same AI wrote and checked it.
+- **A good answer isn't thrown away over its source.** If an AI names something that is no real source, only that is left out, and what relied on it is marked as assumed.
 
 Update both your home and the app on your computers.
 
