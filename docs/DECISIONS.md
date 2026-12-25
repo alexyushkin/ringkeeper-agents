@@ -457,6 +457,15 @@ Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the
 
 Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. Not tested: the deploy button and the build link on a real account, and publishing.
 
+## Set up with the user's own AI app
+
+- **A guide written for AI apps** ([SETUP-WITH-AI.md](SETUP-WITH-AI.md)), and a text that sends one there. The text is on GitHub, in the home and in the app's first window. The last two add how far the user is: never an address, a name, a code or work.
+- **It works with any AI app**, because it is only a text. One that can use the user's browser may press the buttons, any other says what to press. No key or access is given to it, and the home has no new way in.
+- **Passwords, keys, codes and private links never go through the chat.** The guide says where each one is copied and where it is pasted. The user signs in, allows access and accepts terms.
+- **Approving stays with the user.** The guide tells the AI app never to press Approve or Decline. The home can't tell who presses a button in the user's own browser, so this is a request and not a lock.
+
+Tested: the texts, the buttons the guide names, and copying in the app on Windows and Mac. Not tested: a real AI app leading a person through it.
+
 ## M5: all of it in one test
 
 `helper/test/scenario-everyone.test.ts` goes through the whole of M5 on Cloudflare's simulator. GitHub, Cloudflare's builds, OpenRouter and the AIs are made up:
