@@ -1,17 +1,19 @@
 // The home's logic over plain SQL. It knows nothing about Cloudflare, so tests run it on Node's built-in SQLite.
 // The pattern (an injected sql function, a clock and a transaction) follows alexyushkin/ringkeeper-board,
 // cloud/src/core.ts at 042d0f8c53c02d6650a9813e4e2033ec42a38d63. The logic here is new.
-import { Problem, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
-import { hideSecrets, hideSecretsIn } from "./shared/secrets.ts";
+import { APPROVAL_LASTS, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
+import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
+import { hideSecrets, hideSecretsIn, holdsSecret } from "./shared/secrets.ts";
 import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
-import type { JobStatus, RunStatus } from "./shared/status.ts";
+import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, TeamPage } from "./teams.ts";
-import type { DoneItem, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, SaveAnswer, SaveItem, ToCheck, ToolReport } from "./shared/types.ts";
+import { ENDINGS } from "./shared/types.ts";
+import type { DoneItem, Ending, FinishJob, Fix, GiveBack, Item, Job, Limits, NextAnswer, Proposal, SaveAnswer, SaveItem, StartAnswer, ToCheck, ToolReport } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -85,6 +87,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS events (run_id INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, task_id INTEGER,
     helper_id INTEGER, ai TEXT, text TEXT NOT NULL, PRIMARY KEY (run_id, n)) WITHOUT ROWID`,
   ...TEAM_TABLES,
+  ...CHANGE_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -141,15 +144,53 @@ const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};
 
+/** One thing that waits for the user, with all it takes to decide it right there. */
+export type Need = {
+  /** When the user was first needed. */
+  at: number;
+  run: number;
+  team: string;
+  client: string;
+  request: string;
+  /** What can't go on until this is decided, or nothing. */
+  holds: string;
+} & (
+  | { kind: "change"; job: number; title: string; change: ShownChange }
+  | { kind: "question"; n: number; question: string }
+  | { kind: "result"; job: number; title: string; item: ShownItem }
+);
+
+/** A change as the user sees it: exactly what will be sent, and why. */
+export interface ShownChange {
+  id: number;
+  what: string;
+  /** Who asks for it. */
+  member: string;
+  client: string;
+  details: Record<string, unknown>;
+  why: string;
+  state: ChangeState;
+  outcome: string;
+  /** Why the user is asked again. */
+  note: string;
+  said: string;
+  /** What is known about one that is exactly the same. */
+  same: string;
+  /** Something like it may have gone through, and has to be looked at first. */
+  locked: boolean;
+}
+
 export interface Overview {
   now: number;
+  /** Everything in all teams that waits for the user, the oldest first. */
+  needs: Need[];
   /** Which AIs an agent can be set to. */
   ais: string[];
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
   runs: { id: number; team: string; request: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
-    needsYou: number; asksYou: boolean }[];
+    needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
     /** Its clients in Ringkeeper Connect. */
     links: { client: string; as: string; tools: number; problem: string }[] }[];
@@ -162,6 +203,7 @@ export interface ShownItem extends DoneItem {
   why: string;
   /** Whether the user can change it now, without having been asked. */
   canEdit: boolean;
+  asks: ShownChange[];
 }
 
 /** One version of a result, with everything that was said about it. */
@@ -202,8 +244,8 @@ export interface RunPage {
     after: string[];
     /** The notes and files it was given, by name. */
     reads: string[];
-    /** What it may look up, by the names in Connect. */
-    tools: string[];
+    /** What it may look up, and what it may ask the user to change, by the names in Connect. */
+    tools: string[]; asks: string[];
     /** While it is worked on: where, and on which AI. */
     on: string }[];
   events: { at: number; text: string }[];
@@ -215,6 +257,7 @@ export class Core {
   private readonly tx: <T>(fn: () => T) => T;
   private readonly hold: number;
   private readonly teams: Teams;
+  private readonly changes: Changes;
   private signals = { look: false, news: false };
 
   constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD) {
@@ -223,6 +266,7 @@ export class Core {
     this.tx = tx;
     this.hold = hold;
     this.teams = new Teams(sql, now);
+    this.changes = new Changes(sql, now);
     this.tx(() => this.setUp());
   }
 
@@ -309,6 +353,7 @@ export class Core {
         this.jobTo(t, "waiting", { note: `${h.name} was removed. The job goes to the next computer.` });
         this.event(Number(t.run_id), `${h.name} was removed, so "${t.title}" goes to another computer.`, { task: Number(t.id), helper: id });
       }
+      for (const a of this.openChanges("started")) if (num(a.helper_id) === id) this.maybeMade(a, `${h.name} was removed in the middle of it`);
       this.signals = { look: true, news: true };
       return true;
     });
@@ -408,8 +453,9 @@ export class Core {
 
   /** Hands out the next job. All of it is one transaction, so two helpers can't get the same one.
    * `holding`: the jobs the helper is at now. One that does a job at a time doesn't say, and is at none when it asks.
-   * `online`: which computers have a live connection, where the home can tell. */
-  next(helperId: number, started = false, holding: number[] = [], online?: number[]): NextAnswer {
+   * `online`: which computers have a live connection, where the home can tell.
+   * `can`: changes: it can make a change now. full: it has no room for another job. */
+  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean } = {}): NextAnswer {
     return this.tx(() => {
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
@@ -417,6 +463,10 @@ export class Core {
       this.expire();
       this.seen(h);
       const now = this.now();
+      // A change needs no AI, so it never waits for one.
+      const change = can.changes ? this.nextChange(helperId) : undefined;
+      if (change) return { status: "change", id: Number(change.id) };
+      if (can.full) return { status: "nothing" };
       const able = usable(h);
       const ais = free(h, now);
       if (able.length && !ais.length) return { status: "resting", until: Math.min(...able.map((a) => restsOf(h)[a])) };
@@ -477,6 +527,7 @@ export class Core {
       if (before && Number(before.handover) === sent.handover) return { status: "already", message: "This was saved before." };
       if (!t || !this.holds(t, helperId, sent.handover)) return this.late(t, helperId, `result ${n}`);
       if (t.kind !== "member") return { status: "rejected", message: "This job has no results to save." };
+      const wanted = readChanges(sent.changes);
       if (before && before.state !== "back") return { status: "already", message: "This was saved before." };
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
@@ -484,11 +535,12 @@ export class Core {
       const ai = this.aiName(helperId, sent.ai);
       const version = Number(before?.version ?? 0) + 1;
       this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item);
+      this.planChanges(t, n, helperId, wanted);
       // Checked right here, one result at a time, so no single request has a lot to do.
       const texts = [item.title, item.text, ...item.points.map((p) => p.text)];
       const why = broken(texts, item.text, rules);
       if (this.teams.reviewer(Number(run.team_id))) {
-        const near = givesAway(texts, [...this.teams.ais(), "ChatGPT", this.memberName(t), this.helperName(helperId)]);
+        const near = givesAway([...texts, ...wanted.map((w) => w.why)], [...this.teams.ais(), "ChatGPT", this.memberName(t), this.helperName(helperId)]);
         if (near) why.push(`It says who or what made it, near: ${near} Leave that out, so the check is fair.`);
       }
       if (why.length) this.sendBack(t, run, n, version, "code", null, why.join("\n"));
@@ -504,7 +556,7 @@ export class Core {
     return this.guarded(() => {
       let t = this.task(sent.job);
       // The job may have gone on since: to the reviewer, to the user, or back to be made again.
-      if (t && num(t.helper_id) === helperId && Number(t.handover) === sent.handover && (["done", "checking", "asking"].includes(String(t.status)) || Number(t.given_back) === sent.handover)) {
+      if (t && num(t.helper_id) === helperId && Number(t.handover) === sent.handover && (["done", "checking", "asking", "changing"].includes(String(t.status)) || Number(t.given_back) === sent.handover)) {
         return { status: "already", message: "This job was finished before." };
       }
       if (!t || !this.holds(t, helperId, sent.handover)) return this.late(t, helperId, "answer");
@@ -533,6 +585,7 @@ export class Core {
     const about = { task: Number(t.id), ...by };
     const inState = (s: ItemState) => [...this.newest(t).values()].filter((p) => p.state === s);
     const back = inState("back").length;
+    this.askForChanges(t);
     if (back) {
       this.jobTo(t, "waiting", { givenBack: true, note: `${back === 1 ? "One result is" : `${back} results are`} made again.` });
       this.signals.look = true;
@@ -541,10 +594,14 @@ export class Core {
       this.addReview(t, run);
     } else {
       this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND state = 'new'", t.id);
+      this.askForChanges(t);
       const asks = inState("user").length;
-      if (asks) {
-        this.jobTo(t, "asking", {});
-        this.event(Number(run.id), `${asks === 1 ? "One result" : `${asks} results`} of "${t.title}" ${asks === 1 ? "needs" : "need"} your decision.`, about);
+      const open = this.changes.ofJob(t).map((a) => a.status as ChangeState);
+      const decide = asks || open.some((s) => s === "asked" || s === "unsure");
+      if (decide || open.some((s) => s === "approved" || s === "started")) {
+        const to = decide ? "asking" : "changing";
+        if (t.status !== to) this.jobTo(t, to, {});
+        if (asks && t.status !== "asking") this.event(Number(run.id), `${asks === 1 ? "One result" : `${asks} results`} of "${t.title}" ${asks === 1 ? "needs" : "need"} your decision.`, about);
       } else {
         this.addResult(t, num(t.helper_id), t.ai as string | null, this.whole(t));
         this.jobTo(t, "done", {});
@@ -553,10 +610,167 @@ export class Core {
       }
     }
     if (this.stopAtLimit(run.id)) return;
-    const open = this.sql("SELECT DISTINCT status FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking')", run.id);
+    const open = this.sql("SELECT DISTINCT status FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run.id);
     // A job that waited for this one, or for room, may start now.
     if (open.some((o) => o.status === "waiting")) this.signals.look = true;
     if (!open.length) this.addLeadJob(Number(run.id), Number(run.team_id), "Put the answer together");
+  }
+
+  // ---------- Changes to the client's tools ----------
+
+  /** What a result asks for is kept with it. Only what its agent may ask for, and never with a key in it. */
+  private planChanges(t: Row, n: number, helperId: number, wanted: Proposal[]): void {
+    // What the version before asked for is gone.
+    for (const a of this.changes.ofJob(t)) if (a.n === n && a.status === "planned") this.changes.to(a, "dropped", { note: "It wasn't made, because the result was made again." });
+    if (!wanted.length) return;
+    const client = this.clientOf(t.run_id);
+    const may = this.teams.jobTools(Number(t.agent_id), t.gets, "asks");
+    const has = this.teams.linkOf(helperId, client)?.tools.filter((x) => x.changes) ?? [];
+    const good = wanted.flatMap((w) => {
+      const tool = may.includes(w.tool) ? has.find((x) => x.name === w.tool) : undefined;
+      return tool && !holdsSecret(w.input) ? [{ tool: w.tool, input: w.input, why: hideSecrets(w.why), from: tool.from }] : [];
+    });
+    this.changes.plan(t, n, client, good);
+    const left = wanted.length - good.length;
+    if (left) this.event(Number(t.run_id), `${left === 1 ? "A change" : `${left} changes`} that result ${n} of "${t.title}" asked for ${left === 1 ? "was" : "were"} left out: ${this.memberName(t)} may not ask for ${left === 1 ? "it" : "them"}, or ${left === 1 ? "it" : "one"} held a key.`, { task: Number(t.id) });
+  }
+
+  /** Asks the user for what the passed results want. What a dropped result wanted is gone. */
+  private askForChanges(t: Row): void {
+    const planned = this.changes.ofJob(t).filter((a) => a.status === "planned");
+    if (!planned.length) return;
+    const now = this.newest(t);
+    for (const a of planned) {
+      const state = now.get(Number(a.n))?.state;
+      if (state === "dropped") this.changes.to(a, "dropped", { note: "It wasn't made, because the user dropped the result." });
+      if (state !== "ok") continue;
+      this.changes.to(a, "asked");
+      this.event(Number(t.run_id), `${this.memberName(t)} asks you for a change. ${changeName(a)}.`, { task: Number(t.id) });
+      this.signals.news = true;
+    }
+  }
+
+  /** The user's button: the only way to approve a change, and only this one. Only the signed-in page calls this.
+   * For one that may have gone through, the user looks in the tool itself and says. */
+  decideChange(id: number, sent: Record<string, unknown>): { id: number } {
+    return this.tx(() => {
+      this.expire();
+      const a = this.changes.get(id);
+      const looked = sent.do === "happened" || sent.do === "not";
+      if (!looked && sent.do !== "approve" && sent.do !== "decline") throw new Problem("Something went wrong on this page. Reload it and try again.");
+      if (!a || a.status !== (looked ? "unsure" : "asked")) throw new Problem("This was already decided, maybe on another device, or the work is over. Reload the page.");
+      if (sent.do === "approve" && this.changes.locked(a)) throw new Problem("A change that is exactly the same may already have been made. Look in the tool first, and say whether it happened.");
+      const what = changeName(a);
+      if (sent.do === "approve") this.changes.to(a, "approved");
+      else if (sent.do === "decline") this.changes.to(a, "declined");
+      else this.changes.to(a, sent.do === "happened" ? "done" : "failed", { byUser: true });
+      const said = { approve: "You approved a change.", decline: "You declined a change.", happened: "You looked, and this change happened.", not: "You looked, and this change didn't happen." }[String(sent.do)];
+      this.event(Number(a.run_id), `${said} ${what}.`, { task: Number(a.task_id) });
+      this.goOn(a);
+      return { id };
+    });
+  }
+
+  /** After something about a change was settled: its job may go on, and so may an approved one that is the same. */
+  private goOn(a: Row): void {
+    const t = this.task(a.task_id)!;
+    if (t.status === "asking" || t.status === "changing") this.settle(t);
+    this.signals = { look: true, news: true };
+  }
+
+  /** Whether a computer may make this change now. */
+  private mayMake(a: Row, helperId: number): boolean {
+    const t = this.task(a.task_id)!;
+    return a.status === "approved" && this.runGoesOn(a.run_id) && this.teams.jobTools(Number(t.agent_id), t.gets, "asks").includes(String(a.tool))
+      && !!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => x.changes && x.name === a.tool) && !this.changes.locked(a);
+  }
+
+  /** One by one, each as it is when its turn comes: settling one can end the run, and the others with it. */
+  private *openChanges(state: ChangeState): Generator<Row> {
+    for (const { id } of this.changes.in(state)) {
+      const a = this.changes.get(Number(id))!;
+      if (a.status === state) yield a;
+    }
+  }
+
+  private runGoesOn = (run: Value) => this.sql("SELECT 1 FROM runs WHERE id = ? AND status = 'working'", run).length > 0;
+
+  private nextChange(helperId: number): Row | undefined {
+    return this.changes.in("approved").toSorted((a, b) => Number(a.approved_at) - Number(b.approved_at)).find((a) => this.mayMake(a, helperId));
+  }
+
+  /** Writes down that this computer makes the change now, before it is sent. From here on nobody else gets it, and
+   * neither does this one again, unless it says for sure that it never sent it. */
+  startChange(helperId: number, id: number): StartAnswer {
+    return this.tx(() => {
+      this.expire();
+      const a = this.changes.get(id);
+      if (!a || !this.mayMake(a, helperId)) return { status: "moved", message: "This change isn't to be made any more, or another computer makes it." };
+      this.changes.to(a, "started", { helper: helperId });
+      this.event(Number(a.run_id), `${this.helperName(helperId)} makes the change. ${changeName(a)}.`, { task: Number(a.task_id), helper: helperId });
+      this.signals.news = true;
+      return { status: "go", clientId: Number(a.client_id), tool: String(a.tool), input: JSON.parse(String(a.details)) as Record<string, unknown>, what: changeName(a) };
+    });
+  }
+
+  /** What became of a change this computer started. Its answer still counts when it arrives late. */
+  endChange(helperId: number, sent: Ending): SaveAnswer {
+    return this.tx(() => {
+      const a = this.changes.get(sent.change);
+      const how = ENDINGS.find((e) => e === sent.how);
+      if (!a || !how || num(a.helper_id) !== helperId) return { status: "moved", message: MOVED };
+      const from = a.status as ChangeState;
+      const what = changeName(a);
+      const name = this.helperName(helperId);
+      const said = hideSecrets(typeof sent.said === "string" ? sent.said : "").slice(0, MAX_SAID).toWellFormed();
+      const about = { task: Number(a.task_id), helper: helperId };
+      const tell = (text: string) => this.event(Number(a.run_id), text, about);
+      if (a.by_user && (from === "done" || from === "failed")) {
+        // The user has decided meanwhile. The computer knows better, but only if it knows for sure.
+        const real = how === "unsure" ? from : how === "done" ? "done" : "failed";
+        if (real === from) return { status: "already", message: "This was settled before." };
+        this.changes.to(a, real, { said });
+        tell(`${name} answered after all: this change ${real === "done" ? "was made" : "wasn't made"}. You had said otherwise. ${what}.`);
+        this.signals.news = true;
+        return { status: "saved", message: "It is written down." };
+      }
+      if (from !== "started" && from !== "unsure") return { status: "already", message: "This was settled before." };
+      if (how === "unsure") {
+        if (from === "started") this.maybeMade(a, `${name} got no clear answer`, said);
+        return { status: "saved", message: "It is written down." };
+      }
+      const goesOn = this.runGoesOn(a.run_id);
+      if (how === "done") {
+        this.changes.to(a, "done", { said });
+        tell(`The change was made. ${what}.`);
+      } else if (how === "failed") {
+        this.changes.to(a, "failed", { said, note: "The tool answered that it didn't work." });
+        tell(`The change didn't work. ${what}.`);
+      } else if (how === "refused") {
+        this.changes.to(a, "failed", { note: `Ringkeeper Connect on ${name} didn't allow it, so nothing was changed. The helper's window there says why.` });
+        tell(`Ringkeeper Connect on ${name} didn't allow the change, so nothing was changed. ${what}.`);
+      } else if (!goesOn) {
+        this.changes.to(a, "dropped", { note: "It wasn't made, because the work was over." });
+      } else if (how === "board") {
+        this.changes.to(a, "asked", { note: "It wasn't made yet. For this client, Ringkeeper Connect also needs your yes on your Ringkeeper Board. Approve it there first, then here again." });
+        tell(`The change waits for your yes on your Ringkeeper Board. ${what}.`);
+      } else {
+        const tries = Number(a.tries) + (how === "closed" ? 1 : 0);
+        if (how === "closed") this.teams.linksFrom(helperId, sent.report);
+        if (tries >= CHANGE_TRIES) this.changes.to(a, "failed", { tries, note: `It wasn't made: Ringkeeper Connect couldn't be reached ${tries} times.` });
+        else this.changes.to(a, "approved", { tries });
+        tell(`${name} couldn't send the change, so nothing was changed. ${what}.`);
+      }
+      this.goOn(a);
+      return { status: "saved", message: "It is written down." };
+    });
+  }
+
+  /** It was sent, or may have been, and nobody knows how it ended. Nobody makes it again until that is known. */
+  private maybeMade(a: Row, why: string, said = ""): void {
+    this.changes.to(a, "unsure", { said });
+    this.event(Number(a.run_id), `${why}, so this change may or may not have been made. Nobody repeats it. Look in the tool, then say what you found. ${changeName(a)}.`, { task: Number(a.task_id), helper: num(a.helper_id) });
+    this.goOn(a);
   }
 
   /** What an agent noted becomes the team's only now: its results passed, so nothing sent back or dropped leaves a note. */
@@ -895,9 +1109,10 @@ export class Core {
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
          UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS})
+         UNION ALL SELECT ?
          UNION ALL SELECT MIN(others_until) FROM tasks WHERE status = 'waiting' AND others_until > ?
          UNION ALL SELECT MIN(resting_until) FROM helpers WHERE status = 'paired' AND resting_until > ?)`,
-      this.now(), this.now(),
+      this.changes.nextWake(), this.now(), this.now(),
     )[0];
     return num(r.at);
   }
@@ -909,6 +1124,13 @@ export class Core {
       this.jobTo(t, "waiting", { note: `${name} went quiet. Any computer can carry on.` });
       this.event(Number(t.run_id), `${name} went quiet, so "${t.title}" can go to another computer.`, { task: Number(t.id), helper: num(t.helper_id) });
       this.signals = { look: true, news: true };
+    }
+    for (const a of this.openChanges("started")) if (Number(a.hold_until) <= now) this.maybeMade(a, `${this.helperName(num(a.helper_id))} went quiet while making a change`);
+    for (const a of this.openChanges("approved")) {
+      if (Number(a.approved_at) + APPROVAL_LASTS > now) continue;
+      this.changes.to(a, "asked", { note: "You approved this before, but no computer could make it within 24 hours. So you are asked again." });
+      this.event(Number(a.run_id), `Your approval wasn't used within 24 hours, so it no longer counts. ${changeName(a)}.`, { task: Number(a.task_id) });
+      this.goOn(a);
     }
     for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ${WAITS_UNTIL} <= ?`, now)) {
       const { waitingDays } = limitsOf(run);
@@ -991,10 +1213,10 @@ export class Core {
 
   /** Whether a computer has everything the job may look up, for the job's own client. */
   private reaches(helper: number, t: Row): boolean {
-    const need = this.teams.jobTools(Number(t.agent_id), t.gets);
-    if (!need.length) return true;
-    const has = this.teams.linkOf(helper, this.clientOf(t.run_id))?.tools.map((x) => x.name) ?? [];
-    return need.every((n) => has.includes(n));
+    const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind));
+    if (!look.length && !ask.length) return true;
+    const has = this.teams.linkOf(helper, this.clientOf(t.run_id))?.tools ?? [];
+    return look.every((n) => has.some((x) => x.name === n && !x.changes)) && ask.every((n) => has.some((x) => x.name === n && x.changes));
   }
 
   private clientOf(run: Value): number {
@@ -1022,8 +1244,9 @@ export class Core {
   overview(online: number[] = []): Overview {
     const now = this.now();
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id");
+    const needs = this.needs();
     return {
-      now, ais: this.teams.ais(),
+      now, needs, ais: this.teams.ais(),
       clients: this.sql("SELECT * FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
       teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.removed = 0 ORDER BY t.id").map((t) => ({
         id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),
@@ -1034,12 +1257,13 @@ export class Core {
         const mine = jobs.filter((j) => j.kind === "member");
         const states = mine.length ? this.sql("SELECT state, COUNT(*) AS n FROM progress WHERE state <> 'back' AND task_id IN (SELECT id FROM tasks WHERE run_id = ?) GROUP BY state", r.id) : [];
         const count = (...of: ItemState[]) => states.filter((x) => of.includes(x.state as ItemState)).reduce((n, x) => n + Number(x.n), 0);
-        const waiting = jobs.find((j) => j.status === "waiting");
+        const waiting = jobs.find((j) => j.status === "waiting" || j.status === "changing");
         return {
           id: Number(r.id), team: String(r.team), request: String(r.request), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
           itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"),
           asksYou: r.status === "working" && jobs.some((j) => j.kind === "lead" && j.status === "asking"),
           needsYou: r.status === "working" ? jobs.filter((j) => j.status === "asking").reduce((n, j) => n + [...this.newest(j).values()].filter((p) => p.state === "user").length, 0) : 0,
+          changes: needs.filter((x) => x.kind === "change" && x.run === r.id).length,
           waitingFor: waiting && !jobs.some((j) => j.status === "working") ? this.waitingFor({ ...waiting, limits: r.limits }, online) : "",
         };
       }),
@@ -1050,11 +1274,61 @@ export class Core {
           id: Number(h.id), name: String(h.name), ais: JSON.parse(String(h.ais)) as string[], online: online.includes(Number(h.id)), seenAt: num(h.seen_at),
           links: this.sql("SELECT l.client_id, c.name AS client FROM links l JOIN clients c ON c.id = l.client_id WHERE l.helper_id = ? ORDER BY c.own DESC, c.name", h.id).map((l) => {
             const { as, tools, problem } = this.teams.linkOf(Number(h.id), Number(l.client_id))!;
-            return { client: String(l.client), as, tools: tools.length, problem: problem ? `${linkText(problem, String(l.client), String(h.name))}.` : "" };
+            return { client: String(l.client), as, tools: tools.filter((x) => !x.changes).length, problem: problem ? `${linkText(problem, String(l.client), String(h.name))}.` : "" };
           }),
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
+    };
+  }
+
+  /** Everything that waits for the user, in all teams, the oldest first. */
+  private needs(): Need[] {
+    const all: Need[] = [];
+    const runs = new Map<number, Row>();
+    const about = (run: Value) => {
+      const id = Number(run);
+      if (!runs.has(id)) runs.set(id, this.sql("SELECT r.id, r.status, r.request, t.name AS team, c.name AS client FROM runs r JOIN teams t ON t.id = r.team_id JOIN clients c ON c.id = t.client_id WHERE r.id = ?", id)[0]);
+      const r = runs.get(id)!;
+      return { run: id, team: String(r.team), client: String(r.client), request: String(r.request).slice(0, 200) };
+    };
+    for (const a of this.changes.in("asked", "unsure")) {
+      const t = this.task(a.task_id)!;
+      all.push({ kind: "change", at: Number(a.asked_at), ...about(a.run_id), job: Number(t.id), title: String(t.title), holds: this.holdsUp(t), change: this.shownChange(a, t) });
+    }
+    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'asking' ORDER BY id")) {
+      if (t.kind === "lead") {
+        const q = this.sql("SELECT * FROM questions WHERE task_id = ? AND answer IS NULL", t.id)[0];
+        if (q) all.push({ kind: "question", at: Number(q.asked_at), ...about(t.run_id), holds: "All of this work waits for your answer.", n: Number(q.n), question: String(q.question) });
+        continue;
+      }
+      const shown = this.shown(t).filter((d) => d.state === "user");
+      for (const item of shown) {
+        const [{ at }] = this.sql("SELECT MAX(made_at) AS at FROM checks WHERE task_id = ? AND n = ?", t.id, item.n);
+        all.push({ kind: "result", at: Number(at ?? item.savedAt), ...about(t.run_id), holds: this.holdsUp(t), job: Number(t.id), title: String(t.title), item });
+      }
+    }
+    return all.toSorted((a, b) => a.at - b.at);
+  }
+
+  /** What else can't go on until this job is through. */
+  private holdsUp(t: Row): string {
+    if (t.status !== "asking") return "";
+    const after = this.sql("SELECT title FROM tasks WHERE run_id = ? AND status = 'waiting' AND ? IN (SELECT value FROM json_each(waits_for)) ORDER BY id", t.run_id, t.id).map((w) => `"${w.title}"`);
+    if (after.length) return `${and(after)} ${after.length > 1 ? "wait" : "waits"} for this.`;
+    const more = this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND id <> ? AND status IN ('waiting', 'working', 'checking') LIMIT 1", t.run_id, t.id);
+    return more.length ? "" : "The final answer waits for this.";
+  }
+
+  private shownChange(a: Row, t: Row): ShownChange {
+    const [told] = this.changes.told([a]);
+    const open = a.status === "asked" || a.status === "unsure";
+    const like = open ? this.changes.alike(a, "asked", "approved", "started", "unsure", "done") : undefined;
+    const same = !like ? "" : like.status === "done" ? "A change that is exactly the same was already made before." : like.status === "started" || like.status === "unsure"
+      ? "A change that is exactly the same may already have been made. Say first whether it happened." : `${like.status === "approved" ? "You already approved" : "You are also asked for"} another one that is exactly the same.`;
+    return {
+      id: Number(a.id), ...told, outcome: told.outcome.replace("the user has", "you have").replace("The user", "You").replace("the user", "you"), member: this.memberName(t), client: String(this.sql("SELECT name FROM clients WHERE id = ?", a.client_id)[0].name),
+      state: a.status as ChangeState, note: String(a.note), same, locked: a.status === "asked" && this.changes.locked(a),
     };
   }
 
@@ -1079,7 +1353,7 @@ export class Core {
 
   private jobsShown(r: Row, online: number[]): RunPage["jobs"] {
     const jobs = this.sql("SELECT t.*, a.name AS member, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? ORDER BY t.id", r.id);
-    const waitingFor = (t: Row) => (t.status === "waiting" ? this.waitingFor({ ...t, limits: r.limits }, online) : "");
+    const waitingFor = (t: Row) => (t.status === "waiting" || t.status === "changing" ? this.waitingFor({ ...t, limits: r.limits }, online) : "");
     const on = (t: Row) => (t.status === "working" ? [this.helperName(num(t.helper_id)), t.ai].filter(Boolean).join(", ") : "");
     return jobs.map((t) => {
       // While a job is checked, its own part of the page says where and by whom.
@@ -1087,7 +1361,7 @@ export class Core {
       return {
         id: Number(t.id), kind: t.kind as Job["kind"], member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
         note: String(t.note), items: Number(t.items), done: this.shown(t), waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
-        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets),
+        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets), asks: this.teams.toolsListed(t.gets, "asks"),
         on: check ? (on(check) ? `${on(check)}, checked by ${check.member}` : "") : on(t),
       };
     });
@@ -1096,7 +1370,11 @@ export class Core {
   private shown(t: Row): ShownItem[] {
     if (t.kind !== "member") return [];
     const said = new Map(this.sql("SELECT n, version, notes FROM checks WHERE task_id = ? ORDER BY n, version, k", t.id).map((c) => [`${c.n}/${c.version}`, String(c.notes)]));
-    return [...this.newest(t).values()].map((p) => ({ ...this.doneItem(t, p), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), why: said.get(`${p.n}/${p.version}`) ?? "" }));
+    const wanted = this.changes.ofJob(t);
+    return [...this.newest(t).values()].map((p) => {
+      const { changes: _, ...item } = this.doneItem(t, p);
+      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), why: said.get(`${p.n}/${p.version}`) ?? "" };
+    });
   }
 
   /** What to fix on a computer, in words. */
@@ -1107,6 +1385,7 @@ export class Core {
 
   /** What a waiting job is waiting for, in words: other jobs, or which computer. */
   private waitingFor(t: Row, online: number[]): string {
+    if (t.status === "changing") return this.waitingForChange(t, online);
     const first = this.waitsFor(t).map((w) => `"${w.title}"`);
     if (first.length) return `Starts when ${and(first)} ${first.length > 1 ? "are" : "is"} finished.`;
     const { atOnce } = limitsOf(t);
@@ -1133,15 +1412,32 @@ export class Core {
     return `Waiting for ${last.name}, which is offline. Turn it on, or add another computer.${fix && ` ${fix}`}`;
   }
 
+  /** Why an approved change isn't made yet. */
+  private waitingForChange(t: Row, online: number[]): string {
+    const open = this.changes.ofJob(t).filter((a) => a.status === "approved" || a.status === "started");
+    const a = open.find((x) => x.status === "approved");
+    if (!a) return `${this.helperName(num(open[0]?.helper_id))} makes the change now.`;
+    const what = changeName(a);
+    if (this.changes.locked(a)) return `The change waits, because one that is exactly the same may already have been made. ${what}.`;
+    const asks = this.teams.jobTools(Number(t.agent_id), t.gets, "asks");
+    if (!asks.includes(String(a.tool))) return `You took this away from ${this.memberName(t)}, so the change isn't made. Give it back, or stop the work. ${what}.`;
+    const links = this.teams.links(Number(a.client_id));
+    const able = links.filter((l) => l.link.tools.some((x) => x.changes && x.name === a.tool));
+    const wrong = links.find((l) => l.problem);
+    if (!able.length) return `${wrong ? `${wrong.problem}` : "No computer can reach this tool now. Open Ringkeeper Connect on one that has it"}. Then the change is made. ${what}.`;
+    const up = able.find((l) => online.includes(l.helper));
+    return up ? `Waiting for ${up.computer} to make the change. ${what}.` : `Waiting for ${able[0].computer}, which is offline, to make the change. Turn it on. ${what}.`;
+  }
+
   private waitingForTools(t: Row): string {
     const client = this.clientOf(t.run_id);
     const name = String(this.sql("SELECT name FROM clients WHERE id = ?", client)[0].name);
     const links = this.teams.links(client);
-    const who = `${this.memberName(t)} needs to look things up for ${name}`;
+    const who = `${this.memberName(t)} needs tools of ${name}`;
     const wrong = links.find((l) => l.problem);
     if (!links.length) return `${who}, and no computer is connected for that. The team's page says how.`;
     if (wrong) return `${who}. ${wrong.problem}.`;
-    const missing = this.teams.jobTools(Number(t.agent_id), t.gets).filter((n) => !links.some((l) => l.link.tools.some((x) => x.name === n)));
+    const missing = [...this.teams.jobTools(Number(t.agent_id), t.gets), ...this.teams.jobTools(Number(t.agent_id), t.gets, "asks")].filter((n) => !links.some((l) => l.link.tools.some((x) => x.name === n)));
     return `${who}. ${missing.length ? `Ringkeeper Connect doesn't have this any more: ${and(missing)}.` : "No single computer has all of it."} Put it back there, or take it away from ${this.memberName(t)}.${links.map((l) => (l.link.note ? ` ${l.computer} says: ${l.link.note}` : "")).join("")}`;
   }
 
@@ -1219,7 +1515,13 @@ export class Core {
     if (!RUN_CHANGES[run.status as RunStatus].includes(to)) throw new Error(`A run can't go from ${run.status} to ${to}.`);
     if (to !== "done") note += this.soFar(run);
     if (to === "limit") note += " To go further, raise the limit on the team's page and ask again.";
-    for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking')", run.id)) this.jobTo(t, "stopped", {});
+    for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run.id)) {
+      this.jobTo(t, "stopped", {});
+      // One that was started goes on to its end: whether it happened still matters.
+    }
+    for (const a of this.sql("SELECT * FROM actions WHERE task_id IN (SELECT id FROM tasks WHERE run_id = ?) AND status IN ('planned', 'asked', 'approved')", run.id)) {
+      this.changes.to(a, "dropped", { note: "It wasn't made, because the work was over." });
+    }
     this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, note, this.now(), run.id);
     if (note) this.event(Number(run.id), note);
     this.signals = { look: true, news: true };
@@ -1266,7 +1568,8 @@ export class Core {
     const user = p.helper_id === null;
     // Notes go to others only through the team's own, once the job is finished.
     const { notes: _, ...item } = JSON.parse(String(p.item)) as Item;
-    return { ...item, n: Number(p.n), member: user ? "You" : this.memberName(t), helper: user ? "" : this.helperName(num(p.helper_id)), ai: String(p.ai ?? ""), savedAt: Number(p.saved_at) };
+    const wanted = this.changes.ofJob(t).filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null));
+    return { ...item, ...(wanted.length ? { changes: this.changes.told(wanted) } : {}), n: Number(p.n), member: user ? "You" : this.memberName(t), helper: user ? "" : this.helperName(num(p.helper_id)), ai: String(p.ai ?? ""), savedAt: Number(p.saved_at) };
   }
 
   /** done: what counts, without what was sent back or dropped. left: what still has to be made. */
@@ -1290,7 +1593,8 @@ export class Core {
     }
     return [...this.newest(t).values()].filter((p) => p.state === "back").map((p) => {
       const { title, text, sources } = JSON.parse(String(p.item)) as Item;
-      return { n: Number(p.n), title, text, sources, why: why(p.n, p.version) };
+      const wanted = this.changes.ofJob(t).filter((a) => a.n === p.n && a.status === "planned").map((a): Proposal => ({ tool: String(a.tool), input: JSON.parse(String(a.details)) as Proposal["input"], why: String(a.why) }));
+      return { n: Number(p.n), title, text, sources, why: why(p.n, p.version), ...(wanted.length ? { changes: wanted } : {}) };
     });
   }
 
@@ -1299,7 +1603,9 @@ export class Core {
     const job = this.task(t.checks)!;
     const maker = this.memberName(job);
     const unnamed = (s: string) => without(s, maker);
+    const unnamedIn = <T>(v: T): T => (typeof v === "string" ? unnamed(v) : Array.isArray(v) ? v.map(unnamedIn) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unnamedIn(x)])) : v) as T;
     const items = this.toCheck(job);
+    const planned = this.changes.ofJob(job).filter((a) => a.status === "planned");
     const given = this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets);
     const said = (n: Value, by: string) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND by_whom = ? AND verdict = 'back' AND (agent_id IS NULL OR agent_id = ?) ORDER BY version DESC, k DESC LIMIT 1", job.id, n, by, t.agent_id)[0]?.notes;
     return {
@@ -1310,7 +1616,8 @@ export class Core {
       decisions: [], questions: [], members: [], jobsLeft: 0, results: [],
       check: items.map((p): ToCheck => {
         const { title, text, points, sources } = JSON.parse(String(p.item)) as Item;
-        return { n: Number(p.n), title, text, points: points.map((x) => x.text), sources: sources.map((s) => (s.url ? s : { ...s, title: unnamed(s.title) })), before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
+        return { n: Number(p.n), title, text, points: points.map((x) => x.text), sources: sources.map((s) => (s.url ? s : { ...s, title: unnamed(s.title) })), ...(planned.some((a) => a.n === p.n) ? { changes: this.changes.told(planned.filter((a) => a.n === p.n)).map((c) => ({ what: c.what, details: unnamedIn(c.details), why: unnamed(c.why) })) } : {}),
+          before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
       }),
       // Only what the user wrote or added. The list was made without the notes of agents.
       reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "note" ? unnamed(r.text) : r.text })),
@@ -1330,12 +1637,12 @@ export class Core {
       ...(lead ? { asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
-      clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets),
+      clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
       goal: String(run.request), title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
-      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.tools(Number(m.id)) })) : [],
+      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.tools(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks") })) : [],
       jobsLeft: lead ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(
         `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
@@ -1380,7 +1687,9 @@ export class Core {
 }
 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
-const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
+const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
 const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
 
+/** How much of a tool's answer to a change is kept. */
+const MAX_SAID = 4_000;
 const MOVED = "This job moved on, so nothing was changed.";

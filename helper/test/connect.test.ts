@@ -52,10 +52,11 @@ const one = async (name = "airtable__list_orders") => (await connect.toolsFor(jo
 const says = (what: RegExp) => (e: unknown) => e instanceof ToolSays && what.test(e.message);
 
 describe("what is offered", () => {
-  test("only what clearly just reads, nothing of Google's, and nothing that opens an address", async () => {
+  test("what clearly just reads, apart from what can change something. Nothing of Google's, and nothing that opens an address", async () => {
     const [l] = (await connect.report()).links;
-    assert.deepEqual(l.tools.map((t) => [t.name, t.from, t.shared]), [["airtable__list_orders", "Airtable", undefined], ["airtable__get_order", "Airtable", undefined], ["news__search_news", "News", true]]);
-    assert.deepEqual([l.as, l.left, l.problem], ["Harbor Bakery", { changes: 3, google: 2, web: 1 }, ""]);
+    assert.deepEqual(l.tools.filter((t) => !t.changes).map((t) => [t.name, t.from, t.shared]), [["airtable__list_orders", "Airtable", undefined], ["airtable__get_order", "Airtable", undefined], ["news__search_news", "News", true]]);
+    assert.deepEqual([l.as, l.left, l.problem], ["Harbor Bakery", { google: 2, web: 1 }, ""]);
+    assert.deepEqual(l.tools.filter((t) => t.changes).map((t) => t.name), ["airtable__update_order", "airtable__delete_order", "db__query"]);
     assert.equal(l.tools[0].about, "Lists the orders.", "without Connect's label");
   });
 
@@ -207,7 +208,7 @@ describe("through the home", () => {
   let w: World;
   let team: number;
   const agentId = (name: string) => w.home.core.teamPage(team)!.agents.find((a) => a.name === name)!.id;
-  const tick = (name: string, ...tools: string[]) => w.home.core.edit("save-tools", { team, agent: agentId(name), before: w.home.core.teamPage(team)!.agents.find((a) => a.name === name)!.tools, tools });
+  const tick = (name: string, ...tools: string[]) => w.home.core.edit("save-tools", { team, agent: agentId(name), before: { tools: w.home.core.teamPage(team)!.agents.find((a) => a.name === name)!.tools }, tools });
   beforeEach(async () => {
     w = await new World().open();
     team = w.home.core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery" }).id;
@@ -300,7 +301,7 @@ describe("through the home", () => {
     const run = w.home.core.ask(team, "Find 2 orders", "once-connect-2").id;
     // The home still believes it is there, so the job is handed out and comes back.
     const fresh = new Connect(() => [harbor], fake.folder);
-    w.start(a.folder, "one", [quickAi("one")], 1, { connect: { toolsFor: fresh.toolsFor.bind(fresh), hide: () => [], report: () => fresh.report() } });
+    w.start(a.folder, "one", [quickAi("one")], 1, { connect: { toolsFor: fresh.toolsFor.bind(fresh), hide: () => [], report: () => fresh.report(), change: fresh.change.bind(fresh) } });
     await until("the wait", () => /isn't open on Laptop A/.test(w.home.core.runPage(run, [a.settings.id])!.jobs.find((j) => j.kind === "member")?.waitingFor ?? ""));
     assert.equal(w.home.sql("SELECT MAX(failures) AS n FROM tasks")[0].n, 0);
     fake.open();
@@ -334,8 +335,8 @@ describe("through the home", () => {
     assert.deepEqual([unknown.code, notThere.code, new Store(a.folder).settings()!.links], [1, 1, undefined]);
     const done = await helper("link", "harbor bakery", "Harbor Bakery");
     assert.equal(done.code, 0, done.out);
-    assert.match(done.out, /There are 3 ways to look things up/);
-    assert.equal(w.home.core.teamPage(team)!.offers.length, 3);
+    assert.match(done.out, /There are 3 ways to look things up, and 3 to change something once you approve it/);
+    assert.equal(w.home.core.teamPage(team)!.offers.length, 6);
     assert.match((await helper("link", "My own work", "Harbor Bakery")).out, /already Harbor Bakery here/);
     assert.equal((await helper("unlink", "Harbor Bakery")).code, 0);
     assert.equal(w.home.core.teamPage(team)!.links.length, 0);

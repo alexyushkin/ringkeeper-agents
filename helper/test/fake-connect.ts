@@ -37,6 +37,9 @@ export async function fakeConnect(folder: string, clients: FakeClient[]) {
   let sessions = new Set<string>();
   /** Set by a test: what the answer says instead of the right client's id. */
   const wrong = { client: "", name: "ringkeeper-connect" };
+  /** Set by a test: Connect says this instead of asking the tool. */
+  const now = { instead: null as null | { text: string; labelled?: boolean; isError?: true }, /** The tool ran, and then the line went dead. */ cut: false,
+    /** The answer to a tool names this client. */ wrongCall: "", /** Answers of tools wait for this. */ hold: null as null | Promise<void> };
   const text = (t: string, more: object = {}) => ({ content: [{ type: "text", text: t }], ...more });
   const no = (t: string) => text(t, { isError: true });
   const active = () => clients[0];
@@ -61,9 +64,11 @@ export async function fakeConnect(folder: string, clients: FakeClient[]) {
     if (tool !== "ringkeeper_call_tool") return no("No such tool.");
     const t = c.tools.find((x) => x.name === a.tool);
     if (!t) return no(`${c.name} has no tool called ${a.tool}; it belongs to ${clients.find((x) => x !== c)?.name}. Nothing was run.`);
+    if (now.instead) return { ...(now.instead.labelled ? { _meta } : {}), content: [...(now.instead.labelled ? [{ type: "text", text: `[Client: ${c.name} · ${t.from}]` }] : []), { type: "text", text: now.instead.text }], ...(now.instead.isError ? { isError: true } : {}) };
     ran.push({ client: c.id, tool: t.name, input: a.arguments });
     const said = t.answer?.(a.arguments) ?? `${c.name} says hello.`;
     const label = `[Client: ${c.name} · ${t.from}]${c === active() ? "" : `\nRan for ${c.name}; the active client is ${active().name}.`}`;
+    if (now.wrongCall) _meta["ringkeeper/client"] = now.wrongCall;
     return { _meta, content: [{ type: "text", text: label }, { type: "text", text: typeof said === "string" ? said : said.text }], ...(typeof said === "string" ? {} : { isError: true }) };
   };
 
@@ -83,13 +88,18 @@ export async function fakeConnect(folder: string, clients: FakeClient[]) {
     }
     if (!sessions.has(session)) return json(session ? 404 : 400, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "This session has ended." } });
     if (m.id === undefined) return void res.writeHead(202).end();
-    stream(answer(m.params!.name, m.params!.arguments));
+    const said = answer(m.params!.name, m.params!.arguments);
+    if (m.params!.name === "ringkeeper_call_tool") {
+      await now.hold;
+      if (now.cut) return void req.socket.destroy();
+    }
+    stream(said);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const file = join(folder, "runtime.json");
   const open = () => writeFileSync(file, JSON.stringify({ version: 1, port: (server.address() as AddressInfo).port, token: KEY, pid: 1, startedAt: "" }));
   open();
-  return {
+  return Object.assign(now, {
     folder, clients, ran, names, wrong,
     /** Forgets every conversation, as after a restart. */
     restart: () => (sessions = new Set()),
@@ -100,6 +110,6 @@ export async function fakeConnect(folder: string, clients: FakeClient[]) {
       server.closeAllConnections();
       await new Promise((done) => server.close(done));
     },
-  };
+  });
 }
 export type FakeConnect = Awaited<ReturnType<typeof fakeConnect>>;

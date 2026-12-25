@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { hideSecrets } from "../../home/src/shared/secrets.ts";
 import { MAX_TOOLS_SHOWN } from "../../home/src/shared/types.ts";
-import type { Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
+import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
 import { googles, opensAddresses, reads, runsCode } from "./reads.ts";
 import { TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
@@ -20,8 +20,14 @@ export interface Link {
   name: string;
 }
 
-/** Why Connect can't be used now, for the user on this computer. */
-export class ConnectSays extends Error {}
+/** Why Connect can't be used now, for the user on this computer. unsent: Connect surely never took the question. */
+export class ConnectSays extends Error {
+  readonly unsent: boolean;
+  constructor(message: string, unsent = false) {
+    super(message);
+    this.unsent = unsent;
+  }
+}
 /** The tools a job needs aren't here. The home gets the report, so it can choose another computer. */
 export class NoTools extends Error {}
 
@@ -30,6 +36,8 @@ interface Found {
   from: string;
   about: string;
   shared: boolean;
+  /** It can change something, so an AI only gets to ask for it. */
+  changes: boolean;
   input: Tool["input"];
 }
 interface Look {
@@ -55,6 +63,8 @@ const LIST = "ringkeeper_list_clients";
 /** A tool of another client can take Connect 50 seconds to start. */
 const LOOK_MS = 70_000;
 const MAX_ANSWER = 8_000_000;
+/** Connect may first ask on this computer's screen, for 2 minutes, and then waits 3 minutes for the tool. */
+const CHANGE_MS = 6 * 60_000;
 /** How long a list of tools is used before Connect is asked again. */
 const FRESH_MS = 5 * 60_000;
 
@@ -105,38 +115,42 @@ export class Connect {
     return { id, name: as };
   }
 
-  /** What each client's teams could look up here. */
+  /** What each client's teams could look up here, or ask to change. */
   async report(): Promise<ToolReport> {
     const links: ToolLink[] = [];
     for (const link of this.links()) {
       const l = await this.look(link, 0);
       links.push({
         client: link.client, as: l.as, problem: l.problem, note: l.note, left: l.left,
-        tools: l.tools.slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}) })),
+        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const } : {}) })),
       });
     }
     return { links };
   }
 
-  /** These tools for this job, locked to its client. All of them, or NoTools: half of what it needs would be guesswork. */
-  async toolsFor(job: Pick<Job, "clientId">, names: string[], signal: AbortSignal): Promise<Tool[]> {
+  /** These tools for this job, locked to its client. All of them, or NoTools: half of what it needs would be guesswork.
+   * `asks`: those it may only ask the user for. They come without a way to use them. */
+  async toolsFor(job: Pick<Job, "clientId">, names: string[], signal: AbortSignal, asks: string[] = []): Promise<Tool[]> {
     const link = this.links().find((l) => l.client === job.clientId);
     if (!link) throw new NoTools("No client in Ringkeeper Connect is chosen for this team's client on this computer.");
     let l = await this.look(link);
-    let missing = names.filter((n) => !l.tools.some((t) => t.name === n));
+    // What the user ticked for looking things up is never something that changes, whatever Connect calls it now.
+    const lacks = () => [...names.filter((n) => !l.tools.some((t) => t.name === n && !t.changes)), ...asks.filter((n) => !l.tools.some((t) => t.name === n && t.changes))];
+    let missing = lacks();
     if (missing.length && !signal.aborted) {
       l = await this.look(link, 0);
       // The first start of a tool can take a while.
-      for (let i = 0; i < 2 && l.starting && names.some((n) => !l.tools.some((t) => t.name === n)) && !signal.aborted; i++) l = await this.look(link, 0);
-      missing = names.filter((n) => !l.tools.some((t) => t.name === n));
+      for (let i = 0; i < 2 && l.starting && lacks().length && !signal.aborted; i++) l = await this.look(link, 0);
+      missing = lacks();
     }
     if (missing.length) {
       throw new NoTools(l.problem === "closed" ? "Ringkeeper Connect isn't open on this computer. Open it here."
         : l.problem ? `${link.clientName} can't be reached in Ringkeeper Connect on this computer.` : `Ringkeeper Connect doesn't have this for ${link.clientName} now: ${missing.join(", ")}.${l.note ? ` ${l.note}` : ""}`);
     }
     const taken = new Set<string>();
-    return names.map((n) => {
+    return [...names, ...asks].map((n) => {
       const t = l.tools.find((x) => x.name === n)!;
+      if (t.changes) return { name: shortName(t.name, taken), id: t.name, asks: true, about: `${t.from}: ${t.about}`, input: t.input, run: () => Promise.reject(new ToolSays("Only the user can allow this.")) };
       return { name: shortName(t.name, taken), id: t.name, about: `${t.from}: ${t.about}`, input: t.input, run: (input, stop) => this.run(link, t.name, input, stop) };
     });
   }
@@ -162,10 +176,37 @@ export class Connect {
     return found;
   }
 
+  /** Makes one change the user approved in the home, with exactly these details. It is sent once. Only what is surely not
+   * sent, or surely refused, counts as not made: anything unclear may have gone through. */
+  async change(client: number, tool: string, input: Record<string, unknown>): Promise<Omit<Ending, "change" | "report">> {
+    const link = this.links().find((l) => l.client === client);
+    if (!link) return { how: "closed", said: "" };
+    const has = (l: Look) => l.tools.some((t) => t.name === tool && t.changes);
+    if (!has(await this.look(link)) && !has(await this.look(link, 0))) return { how: "closed", said: "" };
+    let r: Result;
+    try {
+      r = await this.ask(CALL, { client: link.id, tool, arguments: input }, AbortSignal.timeout(CHANGE_MS));
+    } catch (e) {
+      this.say(e instanceof ConnectSays ? e.message : "Ringkeeper Connect's answer couldn't be read.");
+      return { how: e instanceof ConnectSays && e.unsent ? "closed" : "unsure", said: "" };
+    }
+    const all = texts(r);
+    if (r._meta?.["ringkeeper/client"] !== link.id || !labelOf(r)) {
+      // Connect's own words, which can name other clients, so they stay on this computer.
+      this.say(`Ringkeeper Connect about ${tool} for ${link.clientName}: ${plain(all.join(" "), 500)}`);
+      return { how: r.isError && notRun(all[0] ?? "") ? "refused" : "unsure", said: "" };
+    }
+    const said = all.slice(1).join("\n");
+    if (r.isError) return { how: UNCLEAR.test(said) ? "unsure" : "failed", said };
+    const blocked = all.length === 2 ? blockedBy(all[1]) : null;
+    if (blocked) this.say(`Ringkeeper Connect about ${tool} for ${link.clientName}: ${plain(all[1], 500)}`);
+    return blocked ? { how: blocked, said: "" } : { how: "done", said };
+  }
+
   private async look(link: Link, fresh = FRESH_MS): Promise<Look> {
     const before = this.looks.get(link.id);
     if (before && Date.now() - before.at < fresh) return before;
-    const l: Look = { at: Date.now(), problem: "", as: link.name, note: "", starting: false, tools: [], left: { changes: 0, google: 0, web: 0 } };
+    const l: Look = { at: Date.now(), problem: "", as: link.name, note: "", starting: false, tools: [], left: { google: 0, web: 0 } };
     try {
       const r = await this.ask(SEARCH, { client: link.id }, AbortSignal.timeout(LOOK_MS));
       const as = labelOf(r)?.client;
@@ -194,12 +235,13 @@ export class Connect {
         if (this.open === o) this.open = null;
         const cause = (e as { cause?: { code?: string } }).cause?.code;
         if (cause === "ECONNREFUSED" && !again) continue;
-        throw new ConnectSays(signal.aborted ? "Ringkeeper Connect took too long to answer." : CLOSED);
+        throw new ConnectSays(signal.aborted ? "Ringkeeper Connect took too long to answer." : CLOSED, cause === "ECONNREFUSED");
       }
-      // It was started again since, so it doesn't know this conversation.
-      if ([400, 401, 404].includes(r.status) && !again) {
+      // It was started again since, so it doesn't know this conversation, and didn't look at the question.
+      if ([400, 401, 404].includes(r.status)) {
         if (this.open === o) this.open = null;
-        continue;
+        if (!again) continue;
+        throw new ConnectSays("Ringkeeper Connect didn't let this helper in.", true);
       }
       const result = r.message?.result as Result | undefined;
       if (r.status !== 200 || !result || typeof result !== "object") throw new ConnectSays("Ringkeeper Connect didn't answer properly.");
@@ -212,10 +254,10 @@ export class Connect {
     try {
       at = JSON.parse(readFileSync(join(this.folder, "runtime.json"), "utf8")) as typeof at;
     } catch {
-      throw new ConnectSays(CLOSED);
+      throw new ConnectSays(CLOSED, true);
     }
     const { port, token } = at;
-    if (at.version !== 1 || typeof token !== "string" || typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65_535) throw new ConnectSays("This helper doesn't know this version of Ringkeeper Connect. Update both.");
+    if (at.version !== 1 || typeof token !== "string" || typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65_535) throw new ConnectSays("This helper doesn't know this version of Ringkeeper Connect. Update both.", true);
     const here = `http://127.0.0.1:${port}`;
     const signal = AbortSignal.timeout(10_000);
     try {
@@ -230,12 +272,29 @@ export class Connect {
       await post(o, { jsonrpc: "2.0", method: "notifications/initialized" }, signal);
       return (this.open = o);
     } catch {
-      throw new ConnectSays(CLOSED);
+      throw new ConnectSays(CLOSED, true);
     }
   }
 }
 
 const CLOSED = "Ringkeeper Connect isn't open on this computer. Open it, and the helper goes on by itself.";
+
+/** Whether an error of Connect's own says that nothing was run. The words are from ringkeeper-connect,
+ * packages/gateway/src/gateway.ts and which-client.ts at 724613e0140c88de7da78da87a7fd12f5a85601e. One it gives while the
+ * tool was already asked begins with "Something went wrong", and says nothing about how it ended. */
+const notRun = (said: string) => !said.startsWith("Something went wrong") && /\b(?:wasn't run|nothing was (?:run|changed|deleted)|has no tool called|no clients are set up yet)\b/i.test(said);
+
+/** Connect says these two in an ordinary answer: an action the user never allows (never.ts), and one that needs a yes on
+ * the user's Ringkeeper Board (board.ts, and grants.ts of the Board). */
+function blockedBy(said: string): "refused" | "board" | null {
+  if (/^Blocked: \S+ is on the never list for [^\n]*\. Nothing ran\. Only you can change that list\b/.test(said)) return "refused";
+  if (/^Blocked: [\s\S]* Nothing ran\. Only the Approve button on the board page approves a write\b/.test(said)) return "board";
+  if (/^Ringkeeper Connect (?:couldn't check this with your Ringkeeper Board \(|has no board id for )/.test(said) || /^[^\n]* is set to "Only what I approve on my Ringkeeper Board" in Ringkeeper Connect, but no board is set up there\b/.test(said)) return "refused";
+  return null;
+}
+
+/** A tool's error that leaves open whether it did it. */
+const UNCLEAR = /time[ds]?[ -]?out|took too long|\b50\d\b|gateway|unavailable|network|socket|connection|\bECONN|\breset\b|aborted|interrupted|internal (?:server )?error|try again|unknown/i;
 
 /** Whose answer it is, from the line Connect puts first: "[Client: Harbor · Airtable]". */
 function labelOf(r: Result): { client: string } | null {
@@ -273,9 +332,8 @@ function readList(l: Look, as: string, said: string): void {
     const google = googles(mine[0].from, id, mine.map((t) => t.about));
     for (const t of mine) {
       if (google(`${t.action.replace(/_/g, " ")} ${t.about}`)) l.left.google++;
-      else if (!reads(t.action) || runsCode(t.input)) l.left.changes++;
       else if (opensAddresses(t.input)) l.left.web++;
-      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, input: shapeOf(t.input) });
+      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes: !reads(t.action) || runsCode(t.input), input: shapeOf(t.input) });
     }
   }
 }

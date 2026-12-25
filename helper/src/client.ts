@@ -1,5 +1,5 @@
 // Talks to the home. Every call either has the home's clear answer, or counts as not answered and is sent again later.
-import type { FinishJob, GiveBack, NextAnswer, SaveAnswer, SaveItem, ToolReport } from "../../home/src/shared/types.ts";
+import type { Ending, FinishJob, GiveBack, NextAnswer, SaveAnswer, SaveItem, StartAnswer, ToolReport } from "../../home/src/shared/types.ts";
 import { AT_ONCE } from "./store.ts";
 import type { Settings } from "./store.ts";
 
@@ -47,7 +47,7 @@ async function post(home: string, path: string, body: unknown, key?: string, can
   throw new NoAnswer("Your home isn't answering properly.");
 }
 
-const STATUSES = { next: ["job", "nothing", "resting"], save: ["saved", "already", "moved", "rejected"] };
+const STATUSES = { next: ["job", "change", "nothing", "resting"], save: ["saved", "already", "moved", "rejected"] };
 
 export class HomeClient {
   private readonly settings: Settings;
@@ -69,8 +69,12 @@ export class HomeClient {
   }
 
   /** `started`: the first time since this helper started, so the home forgets what was wrong with its AIs.
-   * `holding`: the jobs it is at. Any other the home thinks it has, it gets again. */
-  next = (started = false, holding: number[] = []) => this.ask<NextAnswer>("next", { started, holding }, STATUSES.next);
+   * `holding`: the jobs it is at. Any other the home thinks it has, it gets again.
+   * `can`: changes: it can make an approved change now. full: it has no room for another job. */
+  next = (started = false, holding: number[] = [], can: { changes?: boolean; full?: boolean } = {}) => this.ask<NextAnswer>("next", { started, holding, ...can }, STATUSES.next);
+  /** Writes down in the home that this computer makes a change now, and gets its details. */
+  start = (change: number) => this.ask<StartAnswer>("start", { change }, ["go", "moved"]);
+  changed = (b: Ending) => this.ask<SaveAnswer>("changed", b, STATUSES.save);
   save = (b: SaveItem) => this.ask<SaveAnswer>("save", b, STATUSES.save);
   finish = (b: FinishJob) => this.ask<SaveAnswer>("finish", b, STATUSES.save);
   giveBack = (b: GiveBack) => this.ask<SaveAnswer>("give-back", b, STATUSES.save);

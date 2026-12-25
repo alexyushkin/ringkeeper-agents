@@ -3,6 +3,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AtChange } from "./changes.ts";
 import type { Link } from "./connect.ts";
 import type { FinishJob, GiveBack, Job, SaveItem } from "../../home/src/shared/types.ts";
 
@@ -28,6 +29,8 @@ export interface State {
   /** The jobs it is at, oldest first. */
   jobs: Job[];
   unsent: Unsent[];
+  /** The approved change it is making, or whose end the home hasn't heard. */
+  change?: AtChange | null;
 }
 
 export class InUse extends Error {}
@@ -60,7 +63,7 @@ export class Store {
 
   state(): State {
     const s = this.read<Partial<State> & { job?: Job | null }>("state.json");
-    return { jobs: s?.jobs ?? (s?.job ? [s.job] : []), unsent: s?.unsent ?? [] };
+    return { jobs: s?.jobs ?? (s?.job ? [s.job] : []), unsent: s?.unsent ?? [], change: s?.change ?? null };
   }
 
   saveState(s: State): void {

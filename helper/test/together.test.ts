@@ -207,7 +207,7 @@ test("what an older helper kept on this computer is still read", async () => {
   writeFileSync(join(folder, "state.json"), JSON.stringify({ job: { id: 7 }, unsent: [{ to: "finish", body: { job: 7 } }] }));
   const store = new Store(folder);
   assert.deepEqual(store.settings(), { home: "http://127.0.0.1:1", key: "k", id: 1, name: "Laptop A", ais: ["Claude"], atOnce: 2 });
-  assert.deepEqual(store.state(), { jobs: [{ id: 7 }], unsent: [{ to: "finish", body: { job: 7 } }] });
+  assert.deepEqual(store.state(), { jobs: [{ id: 7 }], unsent: [{ to: "finish", body: { job: 7 } }], change: null });
   writeFileSync(join(folder, "state.json"), JSON.stringify({ job: null, unsent: [] }));
-  assert.deepEqual(store.state(), { jobs: [], unsent: [] });
+  assert.deepEqual(store.state(), { jobs: [], unsent: [], change: null });
 });

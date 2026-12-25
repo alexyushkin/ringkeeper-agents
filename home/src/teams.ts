@@ -45,6 +45,8 @@ export const TEAM_TABLES = [
     PRIMARY KEY (helper_id, client_id)) WITHOUT ROWID`,
   // The names of the tools the user ticked for an agent. They hang on the agent's number, so a copied agent has none.
   `CREATE TABLE IF NOT EXISTS agent_tools (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
+  // The same for what an agent may ask the user to change. Kept apart, so nothing ticked here is ever used without asking.
+  `CREATE TABLE IF NOT EXISTS agent_asks (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
   ...DOCUMENT_TABLES,
 ];
 
@@ -55,16 +57,21 @@ interface Gets {
   /** For the lead: all there are to give, of which it sees only the beginning. */
   reads?: Listed[];
   tools?: string[];
+  asks?: string[];
 }
+
+/** tools: what it looks up. asks: what it can only ask the user to change. */
+type Kind = "tools" | "asks";
+const TICKED = { tools: "agent_tools", asks: "agent_asks" } as const;
 
 export interface TeamPage extends TeamDocuments {
   id: number;
   name: string;
   client: { id: number; name: string };
   limits: Limits;
-  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[]; tools: string[] }[];
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; skills: string[]; tools: string[]; asks: string[] }[];
   /** What the client's connections are on each computer that has any, and all that can be ticked. */
-  links: { computer: string; as: string; tools: number; left: ToolLink["left"]; problem: string; note: string }[];
+  links: { computer: string; as: string; tools: number; changes: number; left: ToolLink["left"]; problem: string; note: string }[];
   offers: (ToolOffer & { on: string[] })[];
   /** code: the home checks it itself. */
   rules: { id: number; text: string; madeAt: number; code: boolean }[];
@@ -119,7 +126,7 @@ export class Teams {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
-      reads, tools: this.tools(agentId),
+      reads, tools: this.tools(agentId), asks: this.tools(agentId, "asks"),
     };
     return JSON.stringify(gets);
   }
@@ -143,22 +150,22 @@ export class Teams {
 
   // ---------- Ringkeeper Connect ----------
 
-  /** What an agent may look up. */
-  tools(agentId: number): string[] {
-    const r = this.sql("SELECT tools FROM agent_tools WHERE agent_id = ?", agentId)[0];
+  /** What an agent may look up, or ask the user to change. */
+  tools(agentId: number, kind: Kind = "tools"): string[] {
+    const r = this.sql(`SELECT tools FROM ${TICKED[kind]} WHERE agent_id = ?`, agentId)[0];
     return r ? (JSON.parse(String(r.tools)) as string[]) : [];
   }
 
   /** What was on a job's list. */
-  toolsListed(list: Value): string[] {
-    return (JSON.parse(String(list)) as Gets).tools ?? [];
+  toolsListed(list: Value, kind: Kind = "tools"): string[] {
+    return (JSON.parse(String(list)) as Gets)[kind] ?? [];
   }
 
-  /** What a job may look up: what was on its list from the start, less what the user has taken away since. */
-  jobTools(agentId: number, list: Value): string[] {
-    const listed = this.toolsListed(list);
+  /** What a job may look up, or ask for: what was on its list from the start, less what the user has taken away since. */
+  jobTools(agentId: number, list: Value, kind: Kind = "tools"): string[] {
+    const listed = this.toolsListed(list, kind);
     if (!listed.length) return [];
-    const now = this.tools(agentId);
+    const now = this.tools(agentId, kind);
     return listed.filter((n) => now.includes(n));
   }
 
@@ -187,9 +194,9 @@ export class Teams {
     for (const l of all) {
       if (!l || typeof l !== "object" || !clients.has(l.client)) continue;
       const tools = (Array.isArray(l.tools) ? l.tools : []).filter((t) => t && typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name)).slice(0, MAX_TOOLS_SHOWN)
-        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}) }));
+        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const } : {}) }));
       const link: ToolLink = {
-        client: l.client, as: told(l.as, 100), tools, left: { changes: count(l.left?.changes), google: count(l.left?.google), web: count(l.left?.web) },
+        client: l.client, as: told(l.as, 100), tools, left: { google: count(l.left?.google), web: count(l.left?.web) },
         problem: l.problem === "closed" || l.problem === "client" ? l.problem : "", note: told(l.note, 300),
       };
       now.set(l.client, JSON.stringify(link));
@@ -247,11 +254,11 @@ export class Teams {
     if (!t) return null;
     const links = this.links(Number(t.client_id));
     return {
-      links: links.map((l) => ({ computer: l.computer, as: l.link.as, tools: l.link.tools.length, left: l.link.left, problem: l.problem, note: l.link.note })), offers: offers(links),
+      links: links.map((l) => ({ computer: l.computer, as: l.link.as, tools: l.link.tools.filter((x) => !x.changes).length, changes: l.link.tools.filter((x) => x.changes).length, left: l.link.left, problem: l.problem, note: l.link.note })), offers: offers(links),
       id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null,
-        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)),
+        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks"),
       })),
       rules: this.rules(id).map((r) => ({ id: Number(r.id), text: String(r.text), madeAt: Number(r.made_at), code: r.code !== null })),
       writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id),
@@ -435,22 +442,28 @@ export class Teams {
     return { id: Number(sent.id) };
   }
 
-  /** What an agent may look up, all of it. `before` is what the page showed, so an old page can't give back what was taken away. */
+  /** What an agent may look up, and what it may ask the user to change, all of it. `before` is what the page showed, so an old page can't give back what was taken away. */
   private saveTools(sent: Sent): { id: number } {
     const team = this.team(sent.team);
     const a = this.agent(Number(team.id), sent.agent);
     const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n): n is string => typeof n === "string"))].toSorted() : []);
-    const now = this.tools(Number(a.id));
-    const want = names(sent.tools);
+    const both = (v: unknown): Record<Kind, string[]> => ({ tools: names((v as Sent | undefined)?.tools), asks: names((v as Sent | undefined)?.asks) });
+    const now = { tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks") };
+    const want = both(sent);
     if (JSON.stringify(want) === JSON.stringify(now)) return { id: Number(a.id) };
-    if (JSON.stringify(names(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
-    if (a.role === "reviewer" && want.length) throw new Problem("A reviewer judges what is written, so it can't look things up.");
-    if (want.length > MAX_AGENT_TOOLS) throw new Problem(`An agent can have at most ${MAX_AGENT_TOOLS} of these. What each one does goes along with every question to the AI.`);
+    if (JSON.stringify(both(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
+    if (a.role === "reviewer" && want.tools.length + want.asks.length) throw new Problem("A reviewer judges what is written, so it can't look things up or ask for changes.");
+    // A change belongs to a result, and the lead makes none.
+    if (a.role === "lead" && want.asks.length) throw new Problem("The lead only gives out work, so it can't ask for changes. Tick these for a member.");
+    if (want.tools.length + want.asks.length > MAX_AGENT_TOOLS) throw new Problem(`An agent can have at most ${MAX_AGENT_TOOLS} of these. What each one does goes along with every question to the AI.`);
     // Only what this team's own client has. One that is ticked already may stay while its computer is away.
-    const known = new Set([...offers(this.links(Number(team.client_id))).map((o) => o.name), ...now]);
-    if (want.some((n) => !known.has(n))) throw new Problem("One of these isn't there any more. Reload the page.");
-    if (want.length) this.sql("INSERT OR REPLACE INTO agent_tools (agent_id, tools) VALUES (?, ?)", a.id, JSON.stringify(want));
-    else this.sql("DELETE FROM agent_tools WHERE agent_id = ?", a.id);
+    const there = offers(this.links(Number(team.client_id)));
+    for (const kind of ["tools", "asks"] as const) {
+      const known = new Set([...there.filter((o) => !!o.changes === (kind === "asks")).map((o) => o.name), ...now[kind]]);
+      if (want[kind].some((n) => !known.has(n))) throw new Problem("One of these isn't there any more. Reload the page.");
+      if (want[kind].length) this.sql(`INSERT OR REPLACE INTO ${TICKED[kind]} (agent_id, tools) VALUES (?, ?)`, a.id, JSON.stringify(want[kind]));
+      else this.sql(`DELETE FROM ${TICKED[kind]} WHERE agent_id = ?`, a.id);
+    }
     return { id: Number(a.id) };
   }
 

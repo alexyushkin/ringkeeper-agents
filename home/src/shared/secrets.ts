@@ -26,6 +26,14 @@ export function hideSecrets(text: string, known: readonly string[] = []): string
   return out.replace(BEARER, `$1${HIDDEN}`).replace(NAMED, `$1${HIDDEN}`);
 }
 
+/** Whether a key, token or password is anywhere in a value, also in a field that is called so. */
+export function holdsSecret(value: unknown, known: readonly string[] = []): boolean {
+  if (typeof value === "string") return hideSecrets(value, known) !== value;
+  if (!value || typeof value !== "object") return false;
+  return Object.entries(value).some(([k, v]) => hideSecrets(k, known) !== k || (typeof v === "string" && v.length >= 6 && SECRET_FIELD.test(k)) || holdsSecret(v, known));
+}
+const SECRET_FIELD = /(?:^|[_-])(?:password|passwd|passphrase|secret|token|private[_-]?key|api[_-]?key|access[_-]?key)$|[a-z](?:Password|Secret|Token|ApiKey|AccessKey|PrivateKey)$/i;
+
 /** The same for every piece of text inside a value. */
 export function hideSecretsIn<T>(value: T, known: readonly string[] = []): T {
   if (typeof value === "string") return hideSecrets(value, known) as T;
