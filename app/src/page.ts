@@ -1,5 +1,6 @@
 // The app's window. It shows what the helper says and asks for what the user wants. Everything is put in as plain text.
 import type { ClientHere, Plan } from "../../helper/src/desk.ts";
+import { ON_PHONE } from "../../home/src/shared/on-phone.ts";
 import type { Agents, Shown } from "./preload.ts";
 
 declare const agents: Agents;
@@ -95,7 +96,7 @@ function withAi(): HTMLElement {
   return el("section", { id: "with-ai" }, el("h2", {}, "Set up with your AI app"),
     el("p", { className: "soft" }, "Claude, ChatGPT, Grok or another AI app can lead you. Copy a text and paste it there. Never give it a password, a key or a code. ", go("Read the guide it gets", "ai-guide")),
     el("div", { className: "buttons" }, press("Copy the text", async () => {
-      await agents.copyForAi();
+      await agents.copy("for-ai");
       told.textContent = "Copied. Paste it into your AI app.";
     })), told);
 }
@@ -211,6 +212,25 @@ function clientSection(): HTMLElement {
     el("div", { className: "buttons" }, close("Done")));
 }
 
+/** Drawn again and again, like the status, so it stays open too. */
+let phoneOpen = false;
+function phoneSection(): HTMLElement {
+  const copy = (label: string, what: "address" | "phone-for-ai") => {
+    const b = press(label, async () => {
+      await agents.copy(what);
+      b.textContent = "Copied";
+      setTimeout(() => (b.textContent = label), 3000);
+    });
+    return b;
+  };
+  const steps = (title: string, all: string[]) => el("div", {}, el("h3", {}, title), el("ol", {}, ...all.map((t) => el("li", {}, t))));
+  const how = el("details", { open: phoneOpen, ontoggle: () => (phoneOpen = how.open) }, el("summary", {}, "How to, step by step"),
+    steps("On an iPhone", ON_PHONE.iphone), steps("On an Android phone", ON_PHONE.android), steps("Then turn on alerts", ON_PHONE.alerts));
+  return el("section", { id: "phone" }, el("h2", {}, "Your home on your phone"),
+    el("p", { className: "soft" }, "Give out work, answer your teams and get alerts on your phone. This computer still does the work. Your AI app can lead you through it."),
+    el("div", { className: "buttons" }, copy("Copy your home's address", "address"), copy("Copy a text for your AI app", "phone-for-ai")), how);
+}
+
 function homeSection(): HTMLElement {
   const start = el("input", { type: "checkbox", id: "start", checked: s.startWithComputer, onchange: () => void agents.startWithComputer(start.checked).catch(() => {}) });
   return el("section", {}, el("h2", {}, "This computer"),
@@ -273,7 +293,7 @@ function draw(): void {
     return;
   }
   if (open === "add") open = "";
-  main.replaceChildren(statusBox(), aiSection(), clientSection(), homeSection());
+  main.replaceChildren(statusBox(), aiSection(), clientSection(), phoneSection(), homeSection());
 }
 /** While a form is open only the status changes, so nothing typed is lost. */
 function news(next: Shown): void {
