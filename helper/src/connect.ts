@@ -8,6 +8,7 @@ import { hideSecrets } from "../../home/src/shared/secrets.ts";
 import { MAX_TOOLS_SHOWN, MAX_TOOLS_TOLD } from "../../home/src/shared/types.ts";
 import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
 import { googles, kindOf, opensAddresses, reads } from "./reads.ts";
+import { whoseIn, whoseNames } from "./match.ts";
 import { NotReached, TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -66,6 +67,7 @@ const CALL = "ringkeeper_call_tool";
 const LIST = "ringkeeper_list_clients";
 /** A tool of another client can take Connect 50 seconds to start. */
 const LOOK_MS = 70_000;
+const WHOSE_MS = 30_000;
 const MAX_ANSWER = 8_000_000;
 /** Connect may first ask on this computer's screen, for 2 minutes, and then waits 3 minutes for the tool. */
 const CHANGE_MS = 6 * 60_000;
@@ -117,6 +119,29 @@ export class Connect {
     const as = labelOf(r)?.client;
     if (r.isError || typeof id !== "string" || !as) throw new ConnectSays(plain(texts(r).join(" "), 500) || "Ringkeeper Connect didn't say which client that is.");
     return { id, name: as };
+  }
+
+  /** Whose accounts a client in Connect has, by their own names, so that a wrong match is easy to spot. It asks each service
+   * one thing that only looks. The answer is for the user on this computer and never goes to the home or an AI. */
+  async whose(name: string): Promise<{ account: string; names: string[] }[]> {
+    const r = await this.ask(SEARCH, { client: name }, AbortSignal.timeout(LOOK_MS));
+    const id = r._meta?.["ringkeeper/client"], as = labelOf(r)?.client;
+    if (r.isError || typeof id !== "string" || !as) throw new ConnectSays(plain(texts(r).join(" "), 500) || "Ringkeeper Connect didn't say which client that is.");
+    const l: Look = { at: 0, problem: "", as, note: "", starting: false, tools: [], left: { google: 0, web: 0 } };
+    readList(l, as, texts(r)[1] ?? "");
+    const accounts = [...new Set(l.tools.filter((t) => !t.shared).map((t) => t.name.split("__")[0]))];
+    return Promise.all(accounts.map(async (account) => {
+      const mine = l.tools.filter((t) => t.name.split("__")[0] === account), tool = whoseIn(mine);
+      const none = { account: mine[0].from, names: [] };
+      if (!tool) return none;
+      try {
+        const said = await this.ask(CALL, { client: id, tool: tool.name, arguments: {} }, AbortSignal.timeout(WHOSE_MS));
+        if (said.isError || said._meta?.["ringkeeper/client"] !== id || !labelOf(said)) return none;
+        return { account: mine[0].from, names: whoseNames(texts(said).slice(1).join("\n")) };
+      } catch {
+        return none;
+      }
+    }));
   }
 
   /** What each client's teams could look up here, or ask to change. */

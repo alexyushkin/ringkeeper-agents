@@ -5,6 +5,7 @@ import { DIRECT, named, readKey } from "./ais.ts";
 import { HomeClient, NoAnswer, Refused, Removed } from "./client.ts";
 import { ConnectSays } from "./connect.ts";
 import { widerPath } from "./find.ts";
+import { namesIn, suggest } from "./match.ts";
 import { addComputer, connectOf, dropAi, helperOf, inTheWayOf, linkClient, unlinkClient, useAi } from "./setup.ts";
 import { InApp, InUse, Store } from "./store.ts";
 import type { Settings } from "./store.ts";
@@ -49,7 +50,11 @@ async function link(store: Store, saved: Settings, off: boolean, name?: string, 
       const l = links.find((x) => x.client === c.id);
       return `  ${c.name}: ${l ? `"${l.name}" in Connect` : "not chosen"}`;
     }).join("\n")}\n`);
-    console.log(await connect.clients());
+    const list = await connect.clients();
+    console.log(list);
+    const fits = suggest(clients.map((c) => ({ ...c, as: links.find((l) => l.client === c.id)?.name ?? "" })), namesIn(list));
+    const some = clients.filter((c) => fits.get(c.id)?.suggest);
+    if (some.length) console.log(`\nThese look like the same client. Check each one, and choose it yourself:\n${some.map((c) => `  npm run helper -- link "${c.name}" "${fits.get(c.id)!.suggest}"`).join("\n")}`);
     return console.log('\nTo choose: npm run helper -- link "<client in your home>" "<its name in Connect>"');
   }
   // Taking back works also for a client that is gone from the home.

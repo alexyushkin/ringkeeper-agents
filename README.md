@@ -98,7 +98,7 @@ On a team's page you can add notes, text files, PDFs and pictures. The lead give
 
 With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:
 
-1. `npm run helper -- link` shows your clients in the home and in Connect.
+1. `npm run helper -- link` shows your clients in the home and in Connect, and which names clearly fit.
 2. `npm run helper -- link "Harbor Bakery" "Harbor"` says that they are the same client. The team can never reach another one.
 3. In the home, open the team, press **What it can use** on an agent, choose **The client's tools** and tick the accounts it needs, such as Airtable.
 
