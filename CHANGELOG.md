@@ -2,6 +2,17 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.2
+
+- **Your teams from your own Claude.** Press **Connect Claude** in your home and follow the steps. You choose which clients Claude may see. It can give your teams work and read results, but can't approve or change anything.
+- **Teams that start by themselves on an event.** A private link starts a team when your website's form, Zapier, n8n or another service calls it. A team can also start when another team of the same client is done.
+- **A model for each agent.** Choose which AI and which model each agent uses, and the same for its backup.
+- **Clients and their teams.** Your home lists the teams under their client or project. Both can be renamed.
+- **Your home on your phone.** The steps for iPhone and Android, and for alerts, are in your home and in the app.
+- **Look for a newer version.** A button in your home looks at once.
+
+Update both your home and the app on your computers. Choosing a model needs both.
+
 ## 0.1.1
 
 - **Copy buttons.** When you add a computer, one button copies your home's address and one copies the code.
