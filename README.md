@@ -49,6 +49,8 @@ To see the lead ask you something first, add "ask me first" to a request.
 
 A member can have a main AI and a backup, under Change on the team's page. The backup goes on with a job only while the main AI is out of capacity. If the main AI is signed out or its key is refused, you are told what to fix instead.
 
+Next to each AI you can choose its model, for example Opus or Haiku for Claude, or one of those your ChatGPT plan has in Codex. Each result says which model made it, where the AI tells. If a model can't be used, the work stops and says so. It never goes on with another one by itself.
+
 ## Claude and Codex
 
 Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.

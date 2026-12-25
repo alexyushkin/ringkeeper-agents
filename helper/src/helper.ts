@@ -5,6 +5,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
+import type { Model } from "../../home/src/shared/models.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal } from "../../home/src/shared/types.ts";
@@ -39,6 +40,9 @@ export interface Timing {
 }
 
 export const TIMING: Timing = { ask: 60_000, askWhenLive: 10 * 60_000, alive: 2 * 60_000, retry: [2_000, 60_000], connect: [60 * 60_000, 60_000] };
+
+/** A new model, or one the user got for Ollama, shows up in the home within this time. */
+const MODELS_AGAIN = 6 * 60 * 60_000;
 
 export interface HelperParts {
   store: Store;
@@ -75,9 +79,9 @@ export class Helper {
   private poked = false;
   /** The jobs an AI is working on right now, and how to stop each. */
   private readonly working = new Map<Job, { stop: AbortController; done: Promise<void> }>();
-  /** When to ask the home for work next. */
   /** The pictures of the jobs under way. Kept in memory only, never in the helper's own notes. */
   private readonly seen = new Map<string, Buffer>();
+  /** When to ask the home for work next. */
   private askAt = 0;
   /** Until the home has answered once. */
   private fresh = true;
@@ -91,6 +95,9 @@ export class Helper {
   /** What the home knows about Ringkeeper Connect here. */
   private told = "";
   private looking: ReturnType<typeof setTimeout> | undefined;
+  /** The models its AIs have, until the home was told. */
+  private models: Record<string, Model[]> | null = null;
+  private lookingModels: ReturnType<typeof setTimeout> | undefined;
   /** Makes approved changes, where Connect is linked. */
   private readonly maker: Maker | null = null;
   private making: Promise<void> | null = null;
@@ -126,6 +133,7 @@ export class Helper {
   async run(): Promise<void> {
     this.live = this.parts.live?.(() => this.look()) ?? null;
     if (this.parts.connect) void this.lookAtConnect(this.parts.connect);
+    if (this.parts.ais.some((a) => a.models)) void this.lookAtModels();
     this.makeChange();
     try {
       this.dropOld();
@@ -142,6 +150,7 @@ export class Helper {
     } finally {
       this.live?.close();
       clearTimeout(this.looking);
+      clearTimeout(this.lookingModels);
       this.stopWork();
       await Promise.all([...this.working.values()].map((w) => w.done));
       await this.making;
@@ -187,6 +196,28 @@ export class Helper {
     this.looking.unref();
   }
 
+  /** Finds out which models the AIs have here, for the user to choose from in the home. The work goes on meanwhile. */
+  private async lookAtModels(): Promise<void> {
+    const all = await Promise.all(this.parts.ais.map(async (a): Promise<[string, Model[]][]> => {
+      try {
+        const m = await a.models?.();
+        return m?.length ? [[a.name, m]] : [];
+      } catch {
+        // Not there now. The home goes on with what it heard before.
+        return [];
+      }
+    }));
+    if (this.stopping.signal.aborted) return;
+    // Said again each time, also when nothing is new: a home that was updated since doesn't have it yet.
+    if (all.flat().length) {
+      this.models = Object.fromEntries(all.flat());
+      this.askAt = 0;
+      this.poke();
+    }
+    this.lookingModels = setTimeout(() => void this.lookAtModels(), MODELS_AGAIN);
+    this.lookingModels.unref();
+  }
+
   /** The tools on the job's list. A reviewer judges what is written, so it gets none. */
   private async toolsOf(job: Job, stopped: AbortSignal): Promise<Tool[]> {
     const own = toolsFor(job, this.parts.tools ?? []);
@@ -217,9 +248,11 @@ export class Helper {
     const wait = Math.max(this.askAt, this.retryAt) - Date.now();
     if (wait > 0) return this.sleep(wait);
     let a;
+    const { models } = this;
     try {
-      a = await this.parts.client.next(this.fresh, this.state.jobs.map((j) => j.id), { changes, full });
+      a = await this.parts.client.next(this.fresh, this.state.jobs.map((j) => j.id), { changes, full, ...(models ? { models } : {}) });
       this.fresh = false;
+      if (this.models === models) this.models = null;
     } catch (e) {
       return this.noAnswer(e);
     }
@@ -300,7 +333,7 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
-      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, tools, hide()));
+      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, tools, hide(), job.model));
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
       if (stopped.aborted || !this.state.jobs.includes(job)) return;
@@ -314,17 +347,18 @@ export class Helper {
     // Stopped, or the job moved on: whatever the AI said no longer counts.
     if (stopped.aborted || !this.state.jobs.includes(job)) return;
     if (a.status === "ok") {
+      const stamp = { ...this.stamp(job), ...(a.model ? { model: a.model } : {}) };
       try {
         const value = hideSecretsIn(a.value, hide());
         if (job.kind === "lead") {
           const move = readMove(job.design ? proposed(value) : value);
           job.left = [];
-          return this.queue(job, { to: "finish", body: { ...this.stamp(job), move } });
+          return this.queue(job, { to: "finish", body: { ...stamp, move } });
         }
         if (job.kind === "review") {
           const verdicts = readVerdicts((value as { verdicts?: unknown } | null)?.verdicts, (job.check ?? []).map((c) => c.n));
           job.left = [];
-          return this.queue(job, { to: "finish", body: { ...this.stamp(job), verdicts } });
+          return this.queue(job, { to: "finish", body: { ...stamp, verdicts } });
         }
         const n = job.left[0];
         const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
@@ -342,7 +376,7 @@ export class Helper {
           ...(wanted.length ? { changes: wanted.map((w) => ({ what: w.tool, details: w.input, why: w.why, outcome: "The user hasn't been asked yet. It hasn't happened.", said: "" })) } : {}) });
         job.decisions.push(...item.decisions);
         job.questions.push(...item.questions);
-        const list: Unsent[] = [{ to: "save", body: { ...this.stamp(job), n, item, ...(wanted.length ? { changes: wanted } : {}) } }];
+        const list: Unsent[] = [{ to: "save", body: { ...stamp, n, item, ...(wanted.length ? { changes: wanted } : {}) } }];
         if (!job.left.length) list.push({ to: "finish", body: this.stamp(job) });
         this.parts.say(`Finished ${n} of ${job.items} in ${titled(job)}.`);
         return this.queue(job, ...list);

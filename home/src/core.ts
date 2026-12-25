@@ -20,6 +20,8 @@ import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
 import type { Used } from "./shared/chat.ts";
+import { isModel, readModels, withModel } from "./shared/models.ts";
+import type { Model } from "./shared/models.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
@@ -73,7 +75,8 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS helpers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
     code_hash TEXT, code_until INTEGER, key_hash TEXT, ais TEXT NOT NULL DEFAULT '[]',
-    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}', knows TEXT NOT NULL DEFAULT '[]')`,
+    paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}', knows TEXT NOT NULL DEFAULT '[]',
+    models TEXT NOT NULL DEFAULT '{}')`,
   // A client or project. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
@@ -81,7 +84,7 @@ const TABLES = [
   // An agent keeps its id for good and belongs to one team. Each change of its instructions is a new version.
   `CREATE TABLE IF NOT EXISTS agents (id INTEGER NOT NULL, version INTEGER NOT NULL, team_id INTEGER NOT NULL, name TEXT NOT NULL,
     role TEXT NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT,
-    PRIMARY KEY (id, version)) WITHOUT ROWID`,
+    main_model TEXT NOT NULL DEFAULT '', backup_model TEXT NOT NULL DEFAULT '', PRIMARY KEY (id, version)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
     ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0)`,
@@ -150,13 +153,20 @@ const TO_VERSION_5 = [
 ];
 
 /** From version 7: a computer didn't say what else it knows how to do. */
-const TO_VERSION_8 = "ALTER TABLE helpers ADD COLUMN knows TEXT NOT NULL DEFAULT '[]'";
+const TO_VERSION_8 = [
+  "ALTER TABLE helpers ADD COLUMN knows TEXT NOT NULL DEFAULT '[]'",
+  "ALTER TABLE helpers ADD COLUMN models TEXT NOT NULL DEFAULT '{}'",
+  "ALTER TABLE agents ADD COLUMN main_model TEXT NOT NULL DEFAULT ''",
+  "ALTER TABLE agents ADD COLUMN backup_model TEXT NOT NULL DEFAULT ''",
+];
 
 const oneLine = (s: string, max: number) => hideSecrets(s).replace(/\s+/g, " ").trim().slice(0, max);
 const list = (v: Value | undefined) => JSON.parse(String(v)) as number[];
 const troubles = (h: Row) => JSON.parse(String(h.trouble)) as Record<string, Trouble>;
 /** The AIs of a computer that can be used now. */
 const usable = (h: Row) => (JSON.parse(String(h.ais)) as string[]).filter((a) => !Object.hasOwn(troubles(h), a));
+/** The models each AI of a computer has, as far as that computer said. */
+const modelsOf = (h: Row) => JSON.parse(String(h.models)) as Record<string, Model[]>;
 /** Until when each AI that ran out of capacity rests. The helper's resting_until is the first of these. */
 const restsOf = (h: Row) => JSON.parse(String(h.rests)) as Record<string, number>;
 /** The AIs of a computer that can work right now. */
@@ -362,7 +372,7 @@ export class Core {
     for (const t of TABLES) this.sql(t);
     const version = this.setting("version");
     if (version === String(DATA)) return;
-    if (version && !/\bknows\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'helpers'")[0].sql))) this.sql(TO_VERSION_8);
+    if (version && !/\bknows\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'helpers'")[0].sql))) for (const change of TO_VERSION_8) this.sql(change);
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
     if (version === "1" || version === "2") for (const change of TO_VERSION_3) this.sql(change);
     if (version === "1" || version === "2" || version === "3") for (const change of TO_VERSION_4) this.sql(change);
@@ -612,13 +622,22 @@ export class Core {
     return name;
   }
 
-  /** The user added an AI on that computer, or took one away. */
   /** An older version of the helper says nothing, and gets no work that it couldn't do right. */
   private knowsNow(id: number, knows: string[]): void {
-    const now = JSON.stringify(knows.filter((k) => k === "events"));
+    const now = JSON.stringify(knows.filter((k) => k === "events" || k === "models"));
     if (this.sql("SELECT knows FROM helpers WHERE id = ?", id)[0].knows !== now) this.sql("UPDATE helpers SET knows = ? WHERE id = ?", now, id);
   }
 
+  /** Which models its AIs have, to choose from. */
+  private hasModels(id: number, models: Record<string, Model[]>): void {
+    const now = JSON.stringify(models);
+    if (this.sql("SELECT models FROM helpers WHERE id = ?", id)[0].models === now) return;
+    this.sql("UPDATE helpers SET models = ? WHERE id = ?", now, id);
+    // A job may have waited for one of them.
+    this.signals = { look: true, news: true };
+  }
+
+  /** The user added an AI on that computer, or took one away. */
   private hasNow(id: number, ais: string[]): void {
     const h = this.sql("SELECT * FROM helpers WHERE id = ?", id)[0];
     if (!ais.length || h.ais === JSON.stringify(ais)) return;
@@ -1114,11 +1133,13 @@ export class Core {
    * `online`: which computers have a live connection, where the home can tell.
    * `can`: changes: it can make a change now. full: it has no room for another job.
    * ais: the AIs it has now, said when it starts.
-   * knows: what else its version can do. One that says nothing when it starts is an older one. */
-  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean; ais?: string[]; knows?: string[] } = {}): NextAnswer {
+   * knows: what else its version can do. One that says nothing when it starts is an older one.
+   * models: which models its AIs have, said once it has looked. */
+  next(helperId: number, started = false, holding: number[] = [], online?: number[], can: { changes?: boolean; full?: boolean; ais?: string[]; knows?: string[]; models?: unknown } = {}): NextAnswer {
     return this.tx(() => {
       if (started && can.ais) this.hasNow(helperId, cleanAis(can.ais));
       if (started || can.knows) this.knowsNow(helperId, can.knows ?? []);
+      if (can.models) this.hasModels(helperId, readModels(can.models));
       const h = this.sql("SELECT * FROM helpers WHERE id = ?", helperId)[0];
       // Just started: whatever was wrong with its AI may be fixed. If not, the first try says so again.
       if (started) this.clearTrouble(h);
@@ -1147,7 +1168,7 @@ export class Core {
         if (!this.reaches(helperId, t)) return undefined;
         if (own && t.status === "waiting" && this.othersOn(t, online)) return undefined;
         const need = this.aisFor(t, online);
-        if (need) return need.find((a) => ais.includes(a));
+        if (need) return need.find((a) => ais.includes(a) && this.hasModel(h, t, a));
         // The first kind that has room, and of that whichever has the least to do here.
         const busy = (a: string) => mine.filter((m) => m.ai === a && m.id !== t.id).length;
         return ais.toSorted((a, b) => order(a) - order(b) || busy(a) - busy(b))[0];
@@ -1169,9 +1190,9 @@ export class Core {
       const moved = from !== null && from !== helperId;
       const again = job.fix?.length ? `, with ${job.fix.length} to do again` : "";
       const carriesOn = job.done.length ? `, carrying on after ${job.done.length} finished` : "";
-      const main = this.agentOf(t).main_ai;
-      const backup = main !== "any" && ai !== main ? ` It uses the backup, ${ai}, because ${main} is out of capacity.` : "";
-      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}" with ${ai}${carriesOn}${again}.${backup}`, { task: Number(t.id), helper: helperId, ai });
+      const main = this.agentOf(t).main_ai, used = withModel(ai, this.modelFor(t, ai));
+      const backup = main !== "any" && ai !== main ? ` It uses the backup, ${used}, because ${main} is out of capacity.` : "";
+      this.event(Number(t.run_id), `${h.name} ${moved ? "took over" : "started"} "${t.title}" with ${used}${carriesOn}${again}.${backup}`, { task: Number(t.id), helper: helperId, ai });
       return { status: "job", job };
     });
   }
@@ -1205,7 +1226,7 @@ export class Core {
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) item = { ...item, title: straighten(item.title), text: straighten(item.text), points: item.points.map((p) => ({ ...p, text: straighten(p.text) })) };
-      const ai = this.aiName(helperId, sent.ai, t);
+      const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model);
       const version = Number(before?.version ?? 0) + 1;
       this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item);
       this.planChanges(t, n, helperId, wanted);
@@ -1213,7 +1234,7 @@ export class Core {
       const texts = [item.title, item.text, ...item.points.map((p) => p.text)];
       const why = broken(texts, item.text, rules);
       if (this.teams.reviewer(Number(run.team_id))) {
-        const near = givesAway([...texts, ...wanted.map((w) => w.why)], [...this.teams.ais(), "ChatGPT", this.memberName(t), this.helperName(helperId)]);
+        const near = givesAway([...texts, ...wanted.map((w) => w.why)], [...this.teams.ais(), "ChatGPT", ...(isModel(sent.model) ? [sent.model] : []), this.memberName(t), this.helperName(helperId)]);
         if (near) why.push(`It says who or what made it, near: ${near} Leave that out, so the check is fair.`);
       }
       if (why.length) this.sendBack(t, run, n, version, "code", null, why.join("\n"));
@@ -1246,7 +1267,7 @@ export class Core {
         this.jobTo(t, "working", {});
         t = this.task(sent.job)!;
       }
-      const ai = this.aiName(helperId, sent.ai, t);
+      const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model);
       if (t.kind === "lead") return this.leadTurn(t, helperId, ai, sent.move);
       if (t.kind === "review") return this.reviewed(t, helperId, ai, sent.verdicts);
       const now = this.newest(t);
@@ -1960,8 +1981,22 @@ export class Core {
     });
   }
 
+  /** Which AI and model a job's agent uses. That is the user's choice of now, also for a job given out before: a wrong one
+   * could otherwise never be put right. Its instructions stay those the job started with. */
   private agentOf(t: Row): Row {
-    return this.sql("SELECT main_ai, backup_ai FROM agents WHERE id = ? AND version = ?", t.agent_id, t.agent_version)[0];
+    return this.sql("SELECT main_ai, backup_ai, main_model, backup_model FROM agents WHERE id = ? ORDER BY current DESC, version = ? DESC LIMIT 1", t.agent_id, t.agent_version)[0];
+  }
+
+  /** The model the user chose for this job's agent on this AI. Empty: the AI's standard one. */
+  private modelFor(t: Row, ai: unknown): string {
+    const a = this.agentOf(t);
+    return String(ai === a.main_ai ? a.main_model : ai === a.backup_ai ? a.backup_model : "");
+  }
+
+  /** Whether this computer's AI has the model chosen for the job. One that said nothing may have it: then trying shows it. */
+  private hasModel(h: Row, t: Row, ai: string): boolean {
+    const model = this.modelFor(t, ai), has = modelsOf(h)[ai];
+    return !model || !has?.length || has.some((m) => m.id === model);
   }
 
   /** The AIs this job may use now, the main one first. Null: any. The backup is among them only while the main one is
@@ -1975,7 +2010,7 @@ export class Core {
   /** Out of capacity for this job: it rests on at least one computer, and no computer that is on could use it right now.
    * Only computers that can look up what the job needs count. */
   private outOfCapacity(ai: string, t: Row, online?: number[]): boolean {
-    const has = this.sql("SELECT * FROM helpers WHERE status = 'paired'").filter((h) => usable(h).includes(ai) && this.reaches(Number(h.id), t));
+    const has = this.sql("SELECT * FROM helpers WHERE status = 'paired'").filter((h) => usable(h).includes(ai) && this.reaches(Number(h.id), t) && this.hasModel(h, t, ai));
     const ready = has.filter((h) => free(h, this.now()).includes(ai));
     return ready.length < has.length && !ready.some((h) => this.isOn(h, online));
   }
@@ -2002,10 +2037,19 @@ export class Core {
     return look.every((n) => has.some((x) => x.name === n && !x.changes)) && ask.every((n) => has.some((x) => x.name === n && x.changes));
   }
 
-  /** An older helper would leave out what came with the event, so the work would go wrong without anyone seeing why. */
+  /** An older helper would leave out what came with the event, or use another model than the chosen one, so the work would
+   * go wrong without anyone seeing why. */
   private tooOld(helper: number, t: Row): boolean {
-    return helper !== this.own()?.id && !/"events"/.test(String(this.sql("SELECT knows FROM helpers WHERE id = ?", helper)[0]?.knows)) &&
-      /^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once));
+    if (helper === this.own()?.id) return false;
+    const needs = this.needsNew(t);
+    if (!needs.length) return false;
+    const knows = String(this.sql("SELECT knows FROM helpers WHERE id = ?", helper)[0]?.knows);
+    return needs.some((n) => !knows.includes(`"${n}"`));
+  }
+
+  private needsNew(t: Row): ("events" | "models")[] {
+    const a = this.agentOf(t);
+    return [...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(a.main_model || a.backup_model ? ["models" as const] : [])];
   }
 
   private clientOf(run: Value): number {
@@ -2025,7 +2069,7 @@ export class Core {
   private can(h: Row, t: Row, online?: number[]): boolean {
     if (!this.reaches(Number(h.id), t)) return false;
     const need = this.aisFor(t, online);
-    return free(h, this.now()).some((a) => !need || need.includes(a));
+    return free(h, this.now()).some((a) => !need || (need.includes(a) && this.hasModel(h, t, a)));
   }
 
   // ---------- What the pages show ----------
@@ -2229,14 +2273,19 @@ export class Core {
     // Another computer would be no help.
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
     const old = helpers.length ? [] : all.filter((h) => this.reaches(Number(h.id), t, true));
-    if (old.length) return [`This work was started by an event, and that needs a newer version on ${or(old.map((h) => String(h.name)))}. Update Ringkeeper Agents there.${only}`, { key: `old:${old[0].id}`, what: `${old[0].name}, which needs an update` }];
+    if (old.length) return [`${this.needsNew(t).includes("events") ? "This work was started by an event" : `A model is chosen for ${this.memberName(t)}`}, and that needs a newer version on ${or(old.map((h) => String(h.name)))}. Update Ringkeeper Agents there.${only}`, { key: `old:${old[0].id}`, what: `${old[0].name}, which needs an update` }];
     if (!helpers.length) return [`${this.waitingForTools(t)}${only}`, { key: `tools:${this.clientOf(t.run_id)}`, what: "a computer that reaches its tools" }];
     // The key is made only once a computer could start, so before that it isn't what the job waits for.
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { main_ai: main, backup_ai: backup } = this.agentOf(t);
     const ai = String(main);
     if (backup && this.outOfCapacity(ai, t, online)) return `${this.waitingForBackup(ai, String(backup), helpers, online, !!only)}${only}`;
-    const able = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
+    const any = helpers.filter((h) => usable(h).some((a) => ai === "any" || a === ai));
+    const able = any.filter((h) => this.hasModel(h, t, ai));
+    if (any.length && !able.length) {
+      const model = this.modelFor(t, ai);
+      return [`${or(any.map((h) => String(h.name)))} ${any.length > 1 ? "don't" : "doesn't"} have the model ${model} for ${ai}. Choose another one for ${this.memberName(t)} on the team's page, under Change.${only}`, { key: `model:${ai} ${model}`, what: `the model ${model}, which no computer has` }];
+    }
     const fix = helpers.filter((h) => !able.includes(h)).map((h) => this.problemOf(h, ai)).filter(Boolean).join(" ");
     if (!able.length && fix) {
       const h = helpers.find((x) => this.problemOf(x, ai))!;
@@ -2499,7 +2548,7 @@ export class Core {
     const given = this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets);
     const said = (n: Value, by: string) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND by_whom = ? AND verdict = 'back' AND (agent_id IS NULL OR agent_id = ?) ORDER BY version DESC, k DESC LIMIT 1", job.id, n, by, t.agent_id)[0]?.notes;
     return {
-      id: Number(t.id), handover: Number(t.handover), kind: "review", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
+      id: Number(t.id), handover: Number(t.handover), kind: "review", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai), ...this.chosen(t),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       skills: given.skills, rules: given.rules.map(unnamed),
       goal: unnamed(String(run.request)), title: unnamed(String(job.title)), instructions: unnamed(String(job.instructions)), items: 1, done: [], left: [1],
@@ -2518,6 +2567,11 @@ export class Core {
   }
 
   /** Everything a helper needs to do the job, or to carry on where another one stopped. */
+  private chosen(t: Row): { model?: string } {
+    const model = this.modelFor(t, t.ai);
+    return model ? { model } : {};
+  }
+
   private jobFor(taskId: number): Job {
     const t = this.sql("SELECT t.*, a.name AS member, a.instructions AS how, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.id = ?", taskId)[0];
     const run = this.sql("SELECT r.*, m.name AS team FROM runs r JOIN teams m ON m.id = r.team_id WHERE r.id = ?", t.run_id)[0];
@@ -2532,7 +2586,7 @@ export class Core {
     return {
       ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }), ...google,
-      id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai),
+      id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai), ...this.chosen(t),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),

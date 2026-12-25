@@ -324,6 +324,24 @@ describe("computers come first", () => {
     assert.equal(router.questions.length, 0);
   });
 
+  test("an agent's own model is asked, and one that can't be used stops that work only", async () => {
+    await add();
+    const set = (mainModel: string) => {
+      for (const x of core.teamPage(1)!.agents) core.edit("save-agent", { team: 1, id: x.id, version: x.version, name: x.name, instructions: x.instructions, mainAi: "OpenRouter", mainModel });
+    };
+    set("made-up/other");
+    const run = ask();
+    await works();
+    assert.equal(page(run).status, "done");
+    assert.deepEqual([...new Set(router.questions.map((q) => q.model))], ["made-up/other"]);
+    assert.ok(page(run).jobs[1].done.every((d) => d.ai === "OpenRouter (made-up/other)"));
+    router.does = () => ({ code: 404 });
+    const second = ask();
+    await works();
+    assert.deepEqual([page(second).status, core.overview().own!.problem], ["stuck", ""]);
+    assert.match(page(second).note, /nobody for the model made-up\/other/);
+  });
+
   test("of two jobs it takes only the one that the computer can't do", async () => {
     await add();
     const a = pair("Office PC", "Claude");

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { Trouble } from "../../home/src/shared/trouble.ts";
 import { stepName } from "../../home/src/shared/brief.ts";
 import type { Brief } from "../../home/src/shared/brief.ts";
+import type { Model } from "../../home/src/shared/models.ts";
 import { NotStarted, runProgram } from "./program.ts";
 import { offerTools } from "./tools.ts";
 import type { Offer, Tool } from "./tools.ts";
@@ -13,7 +14,7 @@ export { briefFor, pictureFile, stepName } from "../../home/src/shared/brief.ts"
 export type { Brief };
 
 export type Answer =
-  | { status: "ok"; value: unknown }
+  | { status: "ok"; value: unknown; /** The model that answered, where that is known. */ model?: string }
   /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does. */
   | { status: "limit"; until?: number; message: string }
   /** It can't be used on this computer until the user fixes something. The job itself is fine. */
@@ -27,7 +28,10 @@ export interface Ai {
   /** Looks whether it can be used here, without asking the AI anything. null: all good. */
   ready?(): Promise<Extract<Answer, { status: "trouble" }> | null>;
   /** `folder` is the job's own folder, the only place the AI works in. `offer`: how its program reaches the step's tools. */
-  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer): Promise<Answer>;
+  /** `model`: the one the user chose for this agent. It is that one or none, never quietly another. Empty: the standard one. */
+  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer, model?: string): Promise<Answer>;
+  /** The models it has here, to choose from. This asks the AI nothing. */
+  models?(): Promise<Model[]>;
 }
 
 /** How a practice AI should behave: how long it takes, and what goes wrong at which result. */
@@ -64,12 +68,12 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
 }
 
 /** Asks an AI. A program that can't be started is trouble with this computer. The tools are there only while it works. */
-export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = []): Promise<Answer> {
+export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = [], model = ""): Promise<Answer> {
   let offer: Awaited<ReturnType<typeof offerTools>> | undefined;
   try {
     if (tools.length) offer = await offerTools(tools, signal, hide);
     const open = tools.find((t) => t.web)?.web ?? "";
-    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer);
+    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
   } finally {

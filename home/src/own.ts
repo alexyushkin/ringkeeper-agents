@@ -5,7 +5,7 @@ import type { Core } from "./core.ts";
 import type { KeyRing, KeyStore } from "./google.ts";
 import { NOWHERE, seal, unseal, unsealable } from "./sealed.ts";
 import { briefFor } from "./shared/brief.ts";
-import { OPENROUTER, OPENROUTER_URL, chat, fits, look } from "./shared/chat.ts";
+import { OPENROUTER, OPENROUTER_URL, chat, chosenOnly, fits, look } from "./shared/chat.ts";
 import type { ChatEnd, Send, Service, Used } from "./shared/chat.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
@@ -44,7 +44,7 @@ export class OwnWork {
   private readonly parts: OwnParts;
   private readonly send: Send;
   /** What it is at. A job has many steps, and each one is started by itself. */
-  private at: { id: number; job: Job; left: number[] } | null = null;
+  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string } | null = null;
   private opened: { sealed: string; key: string } | null = null;
   /** Stops the question that is open now. */
   private stop: AbortController | null = null;
@@ -180,7 +180,8 @@ export class OwnWork {
     }
   }
 
-  private async ask(model: string, job: Job, signal: AbortSignal): Promise<ChatEnd> {
+  private async ask(standard: string, job: Job, signal: AbortSignal): Promise<ChatEnd> {
+    const model = (this.at!.model = job.model || standard);
     const { core, ring } = this.parts;
     const key = await this.key();
     if (!key) return { status: "trouble", what: "key_refused", detail: "Your home can't open the key it keeps. Add the key again." };
@@ -196,10 +197,11 @@ export class OwnWork {
       if (got.status === "ok" && file) pictures.push({ name: file, data: got.data });
     }
     const { name, shape } = shapeFor(brief);
-    return chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools: [], use: async () => "" }, this.send, signal, (u: Used) => core.ownUsed(0, u));
+    const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools: [], use: async () => "" }, this.send, signal, (u: Used) => core.ownUsed(0, u));
+    return job.model ? chosenOnly(end) : end;
   }
 
-  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: OPENROUTER });
+  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: OPENROUTER, ...(this.at?.model ? { model: this.at.model } : {}) });
 
   /** Tells the home. Whatever it can't use counts as a failure, so the same mistake doesn't go on forever. */
   private async tell(name: string, fn: () => { status: string; message: string }, last: boolean): Promise<boolean> {

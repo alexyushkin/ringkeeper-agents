@@ -28,10 +28,11 @@ export class FakeServices {
   silent = false;
   models: Json[] = [
     { id: "made-up/writer", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000 },
+    { id: "made-up/other", supported_parameters: ["tools", "structured_outputs"], context_length: 200_000 },
     { id: "made-up/plain", supported_parameters: ["max_tokens"], context_length: 200_000 },
     { id: "made-up/short", supported_parameters: ["tools", "structured_outputs"], context_length: 8_000 },
   ];
-  local: Json[] = [{ name: "made-up:latest", model: "made-up:latest", size: 1 }, { name: "far:cloud", model: "far:cloud" }, { name: "hidden:1", model: "hidden:1", remote_host: "https://ollama.com" }, { name: "simple:latest", model: "simple:latest" }];
+  local: Json[] = [{ name: "made-up:latest", model: "made-up:latest", size: 1 }, { name: "far:cloud", model: "far:cloud" }, { name: "hidden:1", model: "hidden:1", remote_host: "https://ollama.com" }, { name: "simple:latest", model: "simple:latest" }, { name: "other:latest", model: "other:latest" }];
   does: (body: Json, nth: number) => Does = (body) => ({ text: JSON.stringify(answerFor(body)) });
   private readonly server = createServer(async (req, res) => {
     let text = "";

@@ -4,6 +4,7 @@ import { stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
+import { CLAUDE_MODELS, CLAUDE_STANDARD, isModel } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
@@ -43,7 +44,7 @@ const withTools = (offer: Offer): string[] => [
   "--setting-sources", "", "--mcp-config", JSON.stringify({ mcpServers: { [SERVICE]: { type: "http", url: offer.url, headers: { Authorization: `Bearer \${${KEY_SETTING}}` } } } }),
 ];
 
-export const claudeArgs = (shape: object, offer?: Offer, search = false): string[] => [
+export const claudeArgs = (shape: object, offer?: Offer, search = false, model = CLAUDE_STANDARD): string[] => [
   "-p",
   // File tools can't leave the working folder, and the settings files of the user and of the folder are ignored.
   "--restricted",
@@ -52,7 +53,7 @@ export const claudeArgs = (shape: object, offer?: Offer, search = false): string
   // No command line: only these tools exist. Whatever would need a question is refused.
   "--tools", [...FILE_TOOLS, ...(search ? [SEARCH] : [])].join(","), "--allowedTools", ...FILE_TOOLS, ...(search ? [SEARCH] : []), ...(offer ? toolNames(offer) : ["--disallowedTools", "mcp__*"]),
   "--permission-mode", "dontAsk", "--permission-prompts", "none",
-  "--no-session-persistence", "--model", "sonnet",
+  "--no-session-persistence", "--model", model,
   "--output-format", "stream-json", "--verbose", "--json-schema", JSON.stringify(shape),
 ];
 
@@ -72,17 +73,20 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
   };
   return {
     name: CLAUDE, searches: true, ready,
-    async ask(brief, folder, signal, offer) {
+    async ask(brief, folder, signal, offer, chosen) {
+      const model = chosen || CLAUDE_STANDARD;
+      // Another one could be paid for on top of the plan.
+      if (!CLAUDE_MODELS.some((m) => m.id === model)) return { status: "failed", message: `Claude isn't used with the model ${model} here. Choose another one, or update Ringkeeper Agents on this computer.` };
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search)], question(brief), folder, signal, { more: claudeSettings(offer) });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model)], question(brief), folder, signal, { more: claudeSettings(offer) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
-      return readClaude(ran.out, settings, brief, offer);
+      return readClaude(ran.out, settings, brief, model, offer);
     },
   };
 }
 
-function readClaude(out: string, settings: string, brief: Brief, offer?: Offer): Answer {
+function readClaude(out: string, settings: string, brief: Brief, model: string, offer?: Offer): Answer {
   const events = readLines(out);
   const start = events.find((e) => e.type === "system" && e.subtype === "init");
   const end = events.findLast((e) => e.type === "result");
@@ -94,13 +98,15 @@ function readClaude(out: string, settings: string, brief: Brief, offer?: Offer):
   if (extra.length || !Array.isArray(start.tools)) return unsafe("This version of Claude Code gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Claude here until the helper is updated.");
   // Without them it would have to guess.
   if ([...tools, ...(brief.web.search ? [SEARCH] : [])].some((t) => !start.tools.includes(t))) return { status: "failed", message: "Claude didn't get the tools for this job." };
+  // The short name of a model is part of its full one. Anything else would be quietly another model.
+  if (typeof start.model === "string" && !start.model.includes(model)) return { status: "failed", message: `Claude started ${isModel(start.model) ? start.model : "another model"} instead of the chosen ${model}, so its answer wasn't used.` };
   noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
     input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,
     cached: end.usage?.cache_read_input_tokens, output: end.usage?.output_tokens,
   });
   if (!end.is_error) {
-    return end.structured_output === undefined ? { status: "failed", message: "Claude's answer wasn't readable." } : { status: "ok", value: end.structured_output };
+    return end.structured_output === undefined ? { status: "failed", message: "Claude's answer wasn't readable." } : { status: "ok", value: end.structured_output, ...(isModel(start.model) ? { model: start.model } : { model }) };
   }
   // Only the program's own report counts, never words in what the AI wrote.
   const said = typeof end.result === "string" ? end.result : "";
@@ -109,6 +115,7 @@ function readClaude(out: string, settings: string, brief: Brief, offer?: Offer):
     return atLimit(CLAUDE, typeof refused?.resetsAt === "number" ? refused.resetsAt * 1000 : resetTime(said));
   }
   if (end.api_error_status === 401 || /^(Not logged in|Invalid API key|Authentication required|OAuth token|Your Claude session has expired)/.test(said)) return SIGNED_OUT;
+  if (/^There['’]s an issue with the selected model/.test(said)) return { status: "failed", message: `Claude says your plan or this version of it can't use the model ${model}. Choose another one for this agent.` };
   if ([429, 503, 529].includes(end.api_error_status)) return busy(CLAUDE);
   return { status: "failed", message: "Claude stopped with an error." };
 }

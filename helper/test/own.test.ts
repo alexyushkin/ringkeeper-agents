@@ -38,7 +38,7 @@ test("the home does a whole piece of work by itself, is updated in the middle, a
   await until("the answer", async () => (await home.page(id)).status === "done", 60);
   t.diagnostic(`From the update to the answer: ${Date.now() - again} ms`);
   const p = await home.page(id);
-  assert.deepEqual(p.jobs[1].done.map((d) => `${d.n} ${d.helper} ${d.ai}`), [1, 2, 3].map((n) => `${n} Your home OpenRouter`));
+  assert.deepEqual(p.jobs[1].done.map((d) => `${d.n} ${d.helper} ${d.ai}`), [1, 2, 3].map((n) => `${n} Your home OpenRouter (made-up/writer)`));
   assert.equal(router.questions.length, 7, "the plan, the three results, the check, the answer, and the one that hung");
   const { own } = await home.api<Overview>("overview");
   assert.equal(own!.problem, "");

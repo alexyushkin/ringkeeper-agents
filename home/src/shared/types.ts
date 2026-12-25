@@ -214,6 +214,8 @@ export interface Job {
   clientId?: number;
   /** Which of the computer's AIs does this job. A home from before a computer could have several doesn't say. */
   ai?: string;
+  /** The model the user chose for that AI. Without it, the AI's standard one. */
+  model?: string;
   member: { name: string; instructions: string; version: number };
   /** Its agent's own skills, and the rules for everyone in the team. A helper from before M2 ignores them. */
   skills: { title: string; text: string }[];
@@ -291,6 +293,8 @@ export interface SaveItem {
   job: number;
   handover: number;
   ai: string;
+  /** The model that did it, where the helper knows. */
+  model?: string;
   n: number;
   item: Item;
   changes?: Proposal[];
@@ -300,6 +304,7 @@ export interface FinishJob {
   job: number;
   handover: number;
   ai: string;
+  model?: string;
   /** Only for the lead's own job. */
   move?: LeadMove;
   /** Only for the reviewer's job: one for each result. */
