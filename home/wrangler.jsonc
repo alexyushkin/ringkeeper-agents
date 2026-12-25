@@ -11,6 +11,8 @@
   "exports": { "HomeObject": { "type": "durable-object", "storage": "sqlite" } },
   // Keeps only the keys for what was read from Google. It has no history, so a destroyed key is gone. Made by the first deploy.
   "kv_namespaces": [{ "binding": "KEYS" }],
-  "observability": { "enabled": true },
+  // Logs only. Traces would keep the full address of everything the home calls, and the user's private build link and the
+  // addresses of phones are as good as keys. Off by name, because a later compatibility date turns them on with the logs.
+  "observability": { "enabled": true, "traces": { "enabled": false } },
   "send_metrics": false
 }

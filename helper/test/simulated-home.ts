@@ -29,11 +29,17 @@ export class SimulatedHome {
   private readonly data = this.folder();
   private readonly alertsTo: string;
   private readonly router: string;
+  private readonly updates: string;
+  /** Where the home's code is. An update moves it to a newer one. */
+  private code: { folder: string; settings: string };
 
-  /** alertsTo: a made-up place that takes alerts for phones. router: a made-up OpenRouter for the home itself. */
-  constructor(alertsTo = "", router = "") {
+  /** alertsTo: a made-up place that takes alerts for phones. router: a made-up OpenRouter for the home itself.
+   * updates: a made-up GitHub and Cloudflare. code: a built copy of a released home, in place of this repo's. */
+  constructor(alertsTo = "", router = "", updates = "", code = { folder: HOME, settings: "wrangler.jsonc" }) {
     this.alertsTo = alertsTo;
     this.router = router;
+    this.updates = updates;
+    this.code = code;
   }
 
   async open(): Promise<this> {
@@ -48,6 +54,13 @@ export class SimulatedHome {
   /** Stops the home and starts it on the same data, as an update does. */
   async restart(): Promise<void> {
     await this.stopHome();
+    await this.startHome();
+  }
+
+  /** Another version starts on the same data, as when Cloudflare has built one. */
+  async moveTo(code: { folder: string; settings: string }): Promise<void> {
+    await this.stopHome();
+    this.code = code;
     await this.startHome();
   }
 
@@ -108,10 +121,11 @@ export class SimulatedHome {
 
   private async startHome(): Promise<void> {
     const { port } = new URL(this.url);
-    const simulator = spawn(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "dev", "--local", "--ip", "127.0.0.1", "--port", port, "--inspector-port", "0", "--persist-to", this.data,
-      "--var", `HOME_PASSWORD:${PASSWORD}`, "--var", `TEST_HOLD_SECONDS:${HOLD_SECONDS}`, "--var", "TEST_MEASURE:1", ...(this.router ? ["--var", `TEST_OPENROUTER:${this.router}`] : []), ...(this.alertsTo ? ["--var", `TEST_ALERTS_TO:${this.alertsTo}`, "--var", "TEST_TOLD_SECONDS:3"] : [])], {
-      cwd: HOME, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", NO_COLOR: "1" },
+    const simulator = spawn(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "dev", "--config", this.code.settings, "--local", "--ip", "127.0.0.1", "--port", port, "--inspector-port", "0", "--persist-to", this.data,
+      "--var", `HOME_PASSWORD:${PASSWORD}`, "--var", `TEST_HOLD_SECONDS:${HOLD_SECONDS}`, "--var", "TEST_MEASURE:1", ...(this.router ? ["--var", `TEST_OPENROUTER:${this.router}`] : []), ...(this.updates ? ["--var", `TEST_UPDATES:${this.updates}`] : []), ...(this.alertsTo ? ["--var", `TEST_ALERTS_TO:${this.alertsTo}`, "--var", "TEST_TOLD_SECONDS:3"] : [])], {
+      cwd: this.code.folder, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"],
+      // The simulator keeps traces of its own next to the home's data, whatever the home's settings say. Real homes have none.
+      env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", NO_COLOR: "1", X_LOCAL_OBSERVABILITY: "false" },
     });
     this.simulator = simulator;
     let out = "";

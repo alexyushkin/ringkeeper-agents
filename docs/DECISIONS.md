@@ -453,7 +453,21 @@ Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the
 - **An older home never touches newer data.** Cloudflare can go back to an earlier version. That one now says so and does nothing, until it is updated.
 - **The home, the helper and the app always have the same version**, and are published together by one tag, after all tests. A draft first, public only when every file is there.
 
+- **Traces stay off in Cloudflare, by name.** They keep the full address of everything the home calls, and the build link and the addresses of phones are as good as keys. They are off today, but Cloudflare says that a later date setting will turn them on together with the logs. The test of the whole of M5 found this in the simulator's own traces.
+
 Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. Not tested: the deploy button and the build link on a real account, and publishing.
+
+## M5: all of it in one test
+
+`helper/test/scenario-everyone.test.ts` goes through the whole of M5 on Cloudflare's simulator. GitHub, Cloudflare's builds, OpenRouter and the AIs are made up:
+
+- A home is built from the nearly empty copy, at an older version. With the user's own key and no computer it does a whole piece of work by itself.
+- A computer is added the way the app does it. While it works, a new version is published. Pressing Update twice starts one build, and the new version goes on with the same data. No step is asked for twice, and the computer isn't added again.
+- The computer goes off in the middle of the next work, and the home is saved in one file. In a new home the teams, the work and the finished results are there. Keys and computers aren't, and the open work arrives stopped.
+- The old home makes the missing results itself, with the key it got under the old version. It says why it can't check the others, and a computer does that.
+- No key and no build link stands in either home's data, in the file, or in the computers' folders.
+
+Both versions are today's code under two numbers, so changes of the stored data aren't in it: the home's own tests cover those. The app itself, with its window and installer, is tested in `app/`.
 
 ## M5: the helper as an app
 

@@ -1,22 +1,19 @@
 // The part of the helper that the app talks to, as the program the app starts. The app itself is made up here: it keeps the
 // keys and hears what to show.
 import assert from "node:assert/strict";
-import { fork, spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { FakeServices } from "../../home/test/fake-services.ts";
-import type { Ask, ClientHere, FromDesk, Now } from "../src/desk.ts";
+import type { ClientHere } from "../src/desk.ts";
 import { usualPlaces, widerPath } from "../src/find.ts";
 import { InApp, InUse, Store } from "../src/store.ts";
+import { DeskApp } from "./desk-app.ts";
 import { fakeConnect } from "./fake-connect.ts";
 import { World, asked, everything, runHelper, setPractice, until } from "./kit.ts";
 
-const DESK = fileURLToPath(new URL("../src/desk.ts", import.meta.url));
 const KEY = `sk-or-v1-${"ab12".repeat(16)}`;
 
 let w: World;
@@ -24,45 +21,11 @@ let services: FakeServices;
 let folder: string;
 const apps: App[] = [];
 
-class App {
-  keys: Record<string, string>;
-  /** What the system's key store says when it can't keep something. */
-  refuses = "";
-  now: Now | null = null;
-  lines: string[] = [];
-  readonly child: ChildProcess;
-  readonly ended: Promise<number | null>;
-  private count = 0;
-  private readonly waiting = new Map<number, (m: { value?: unknown; problem?: string }) => void>();
-
-  constructor(keys: Record<string, string> = {}, comeBack: string[] = [], connect = join(tmpdir(), "no-connect-here")) {
-    this.keys = keys;
-    this.child = fork(DESK, [folder, ...comeBack], { silent: true, env: { ...process.env, RINGKEEPER_DATA_DIR: connect, RINGKEEPER_AGENTS_TEST_OPENROUTER: services.url, OLLAMA_HOST: services.url } });
-    this.ended = new Promise((r) => this.child.on("exit", (c) => r(c)));
-    this.child.on("message", (m: FromDesk) => {
-      if ("now" in m) this.now = m.now;
-      else if ("line" in m) this.lines.push(m.line);
-      else if ("keep" in m) {
-        if (!this.refuses) this.keys = m.keys;
-        this.child.send({ kept: m.keep, ...(this.refuses ? { problem: this.refuses } : {}) });
-      } else this.waiting.get(m.answer)?.(m);
-    });
+class App extends DeskApp {
+  constructor(keys: Record<string, string> = {}, comeBack: string[] = [], connect?: string) {
+    super(folder, services.url, keys, comeBack, connect);
     apps.push(this);
-    void this.ask({ do: "open", keys }).catch(() => {});
   }
-
-  async ask<T>(what: Ask): Promise<T> {
-    const n = ++this.count;
-    const m = await new Promise<{ value?: unknown; problem?: string }>((r) => {
-      this.waiting.set(n, r);
-      void this.ended.then(() => r({ problem: "The program ended." }));
-      this.child.send({ ask: n, what });
-    });
-    if (m.problem) throw new Error(m.problem);
-    return m.value as T;
-  }
-
-  show = (what: string, look: (n: Now) => unknown) => until(what, () => this.now && look(this.now));
 }
 
 const code = () => {
