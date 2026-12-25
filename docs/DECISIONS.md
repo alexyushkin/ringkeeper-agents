@@ -556,6 +556,15 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 - **Not in the saved home.** A restored home has another address, so Claude is connected again there.
 - **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. The same day a real home on Cloudflare was connected from Claude in the browser. **Not tested yet:** using it from there and from the phone, and a real AI choosing what to do.
 
+## Deleting work, and the list a page at a time
+
+- **Delete is for work that is over.** Work that goes on is stopped first. Work with a change that may have gone through can't be deleted until the user has said whether it happened.
+- **What goes:** the request, jobs, results, answer, questions, history, what came with the event that started it, and suggestions from it that nobody answered. What it read from Google goes with its key.
+- **What stays:** rules and notes the team kept, without saying where they're from. Files the user saved earlier still hold the work.
+- **The numbers of the work and its jobs stay taken**, with nothing readable left in them. Otherwise the next work could get the same number, and a result that a computer sends late would end up in it.
+- **That a change was made stays known**, without its details, so the user is still told if the same one is asked for again. The change itself isn't undone.
+- **The list shows 10 at a time, the newest first.** It only looks whether there is an older page. Counting all the work there ever was would use up the day's free limit in a home with a lot of it.
+
 ## The real run of M2
 
 On December 24, 2026, with real Claude and real Codex on their own plans, after the owner's OK for at most 30 questions. A gate counted each question before it went out. The home ran on Cloudflare's simulator and both helpers on the same Windows computer. The bakery and everything about it was made up.

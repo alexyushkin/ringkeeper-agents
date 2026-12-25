@@ -82,7 +82,7 @@ export class Schedules {
   shown(team: number): ShownSchedule[] {
     return this.sql("SELECT s.*, r.started_at, r.status FROM schedules s LEFT JOIN runs r ON r.id = s.last_run WHERE s.team_id = ? ORDER BY s.id", team).map((s) => ({
       id: Number(s.id), request: String(s.request), picked: picked(s), paused: s.next_at === null, nextAt: s.next_at === null ? null : Number(s.next_at), skipped: Number(s.skipped),
-      last: s.last_run === null ? null : { run: Number(s.last_run), at: Number(s.started_at), status: String(s.status) },
+      last: s.last_run === null || s.status === "deleted" ? null : { run: Number(s.last_run), at: Number(s.started_at), status: String(s.status) },
     }));
   }
 

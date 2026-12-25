@@ -833,10 +833,16 @@ export class Teams {
     });
   }
 
+  /** That work is deleted. What the team kept from it stays, without saying where it's from. What nobody answered goes too. */
+  runDeleted(run: number): void {
+    this.sql("DELETE FROM rules WHERE run_id = ? AND status = 'asked'", run);
+    for (const t of ["rules", "documents"]) this.sql(`UPDATE ${t} SET run_id = NULL WHERE run_id = ?`, run);
+  }
+
   /** The user writes down what should be the same next time, good or bad. */
   private teach(sent: Sent): { id: number } {
     const team = Number(this.team(sent.team).id), run = Number(sent.run);
-    if (!this.sql("SELECT 1 FROM runs WHERE id = ? AND team_id = ?", run, team).length) throw new Problem(CHANGED);
+    if (!this.sql("SELECT 1 FROM runs WHERE id = ? AND team_id = ? AND status <> 'deleted'", run, team).length) throw new Problem(CHANGED);
     const agent = this.keeper(team, sent.agent ?? null);
     const said = rule(sent.text);
     return { id: this.learn(team, said, run, "work", agent)?.id ?? Number(this.kept(team, agent).find((r) => sameRule(String(r.text), said))?.id ?? 0) };

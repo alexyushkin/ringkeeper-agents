@@ -225,7 +225,7 @@ export class FromClaude {
 
   /** A piece of work of a team that Claude may see. */
   private visible(clients: number[], id: unknown): Row {
-    const r = Number.isInteger(id) ? this.sql(`SELECT ${SEEN} FROM runs WHERE id = ?`, id as number)[0] : undefined;
+    const r = Number.isInteger(id) ? this.sql(`SELECT ${SEEN} FROM runs WHERE id = ? AND status <> 'deleted'`, id as number)[0] : undefined;
     if (!r || !this.teamsOf(clients).some((t) => t.id === r.team_id)) throw new Problem("There is no such work, or the user hasn't let Claude see its client. Use list_work to see which there is.");
     return r;
   }
@@ -251,7 +251,7 @@ export class FromClaude {
     if (!request) throw new Problem("Write in request what the team should do.");
     if (request.length > MAX_REQUEST) throw new Problem(`The request is too long (${request.length} characters, at most ${MAX_REQUEST}).`);
     const mark = sha(`${team.id}\n${request.replace(/\s+/g, " ")}`);
-    const before = this.sql("SELECT run_id FROM given WHERE app_id = ? AND mark = ? AND at > ?", a.id, mark, now - SAME)[0];
+    const before = this.sql("SELECT run_id FROM given WHERE app_id = ? AND mark = ? AND at > ? AND run_id NOT IN (SELECT id FROM runs WHERE id = given.run_id AND status = 'deleted')", a.id, mark, now - SAME)[0];
     if (before) return { text: `This is the same request as work ${before.run_id}, given a moment ago, so nothing new was started. ${linkTo(at, before.run_id)}` };
     if (this.today(a) >= Number(a.per_day)) throw new Problem(`Claude has given ${a.per_day} pieces of work in 24 hours, and the user allows no more. The user can raise that in the home: ${at}`);
     const n = Number(this.sql("SELECT MAX(n) AS n FROM given WHERE app_id = ?", a.id)[0].n ?? 0) + 1;
@@ -264,7 +264,7 @@ export class FromClaude {
 
   private works(clients: number[], args: Record<string, unknown>, at: string): string {
     const teams = args.team === undefined ? this.teamsOf(clients) : [this.team(clients, args.team)];
-    const runs = teams.length ? this.sql(`SELECT ${SEEN} FROM runs WHERE team_id IN (${teams.map(() => "?").join(", ")}) ORDER BY id DESC LIMIT ?`, ...teams.map((t) => t.id), LISTED) : [];
+    const runs = teams.length ? this.sql(`SELECT ${SEEN} FROM runs WHERE team_id IN (${teams.map(() => "?").join(", ")}) AND status <> 'deleted' ORDER BY id DESC LIMIT ?`, ...teams.map((t) => t.id), LISTED) : [];
     if (!runs.length) return "There is no work yet.";
     return [...runs.map((r) => {
       const request = String(r.request).replace(/\s+/g, " ");
