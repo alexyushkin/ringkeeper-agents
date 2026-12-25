@@ -78,6 +78,22 @@ With these choices:
 - **Work that read from Google suggests no lessons.** They would outlast the 30 days.
 - **Alerts can't be tried on a real phone** until the home is in the owner's Cloudflare account, which needs the owner's OK.
 
+**The order after 0.1.6, decided on December 25, 2026.** Each real test still needs the owner's OK, with the number of questions stated first.
+
+1. A real account with one tick, only looking: Notion, in the owner's own account.
+2. One real switch to a backup, on a harmless job. It is the newest and riskiest part, and it has only run with made-up AIs.
+3. Connect says whether an action looks or changes, in Connect's own repo. Every client account depends on it, and guessing means extra approvals.
+4. One other person sets everything up from zero, without the owner's help. Every place they get stuck is written down and fixed.
+5. OpenRouter for real. It is built, so it is proven before more is built.
+6. More AIs, as separate versions:
+   - First the allowed AIs for each client and the spending limit. A new AI is off for every client.
+   - Then one connector for services in the OpenAI format, with MiniMax and Gemini. The owner's MiniMax key is only for own projects and practice. Gemini is tested for real with a free key and made-up data, not only with stand-ins.
+   - Gemini's paid key stays off until the owner allows it for a client. It is never used for work that read from Google Workspace: we delete that after 30 days, and Gemini would keep it for 55. Google's rules are checked before that is ever changed.
+   - Then pictures. One is tried with Codex first. If it doesn't work without a window on Windows, the work stops there and the owner hears it.
+   - Grok's program stays out. It can't be locked to one folder on Windows, and that breaks our own rule.
+
+**Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
+
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
@@ -296,6 +312,11 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 
 ## Open
 
+- **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. There is none yet.
+- No backup has taken over in a real run by the rules of 0.1.6. All reasons for switching were tested with made-up AIs only.
+- Connect 0.2.29 doesn't hand on whether an action looks or changes, so the helper works it out and treats anything unclear as a change.
+- Two separate computers, with one turned off in the middle of a job, and a save restored into a new home on Cloudflare, haven't been tried for real.
+
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.
 - Google's pages don't say whether sending an email to Claude or Codex counts as passing it on to somebody else, nor whether what an AI writes about it counts as Google's. The first needs an answer before others use this. The second is treated as yes.
 - What Google asks of an app that many people sign in with wasn't looked at. That sign-in is Connect's, and it has to be settled before a public launch.
@@ -427,7 +448,7 @@ As read on December 25, 2026: OpenRouter's pages on [chat](https://openrouter.ai
 - **One piece of code asks both** (`home/src/shared/chat.ts`). It needs no program and no command line. The home can use it too, for work without a computer.
 - **A key without a spending limit is never used.** Teams work while nobody watches, and schedules start by themselves. Only the key's own limit surely stops the spending. OpenRouter lets you set one for each key.
 - **A used-up limit or empty credit counts as out of capacity**, so a backup takes over at once. After a refused key it takes over too, for normal work once 10 minutes have passed.
-- **An agent that may use any AI** gets a plan first, then the paid key, then the local model. If a plan is signed out, the paid key can be used too. To rule that out, choose one AI for the agent.
+- **An agent that may use any AI** gets a plan first, then the paid key, then the local model. The paid key is used only if you allowed that AI for the team, also when a plan is signed out or at its limit. It is the same rule as for a backup, see [Levels, backups and switching](#levels-backups-and-switching).
 - **You choose the model.** A name that picks another model each time is refused, because nobody could tell what it costs. So is one that can't use tools.
 - **Only providers that don't keep or train on what is sent.** For work that read from Google, only those that keep nothing at all.
 - **What each question took is noted on the computer**, with its cost in dollars. What isn't said is noted as unknown.
@@ -535,7 +556,7 @@ The owner asked for teams that start on a schedule or on an event. Schedules wer
 - **The same line and the same limit in 24 hours** as for a link. While it is paused nothing is kept, since nobody waits for an answer.
 - **If the user takes the tick away**, what waits in line is deleted. Removing either team removes it.
 
-Not there yet: events from a client's tools, such as a new email, and checking a sender's signature.
+Not there: events from a client's tools, such as a new email. The owner dropped that for now, because nobody has asked for it. Checking a sender's signature isn't there either.
 
 ## Choosing a model
 

@@ -23,12 +23,12 @@ Your home is a web page of your own that is always online. It runs in your free 
   <img alt="The app's first window: the home's address, a code, a name for this computer, and the AIs that may work here" src="pictures/app-light.png" width="300" align="right">
 </picture>
 
-1. On the computer, get the app from the [newest version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest): **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
-2. Open it. Until it is signed, Windows and a Mac warn first. On Windows press **More info**, then **Run anyway**. On a Mac open **System Settings**, **Privacy & Security**, and press **Open Anyway**.
+1. On a computer with Windows, get the app from the [newest version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest): the file **Setup .exe**.
+2. Open it. Until it is signed, Windows warns first. Press **More info**, then **Run anyway**.
 3. In your home, press **Add a computer**. It shows an address and a code.
 4. Copy both into the app, tick the AIs that may work there, and press **Add this computer**.
 
-The app stays in the tray, or in the menu bar on a Mac, and starts when you sign in to the computer. A dot on its icon says that something needs you. You can add more computers the same way: when one is off, another one goes on with the work.
+The app is for Windows only for now. It stays in the tray and starts when you sign in to the computer. A dot on its icon says that something needs you. You can add more computers the same way: when one is off, another one goes on with the work.
 
 **Which AI?**
 
@@ -100,7 +100,7 @@ Give out work, answer your teams and get alerts on your phone. A computer still 
 
 Without a link: on GitHub open your own copy of the home, open **README.md**, press the pencil, add a word and press **Commit changes**. Cloudflare then builds your home again, with the newest version. Leave the other files as they are: the name of your home and its store are in them. Cloudflare's own **Retry build** doesn't work on the first build of a home.
 
-**The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**. An app on a Mac that isn't signed can't do that: it says so and links to the new one.
+**The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**.
 
 Your teams, work, settings and keys stay as they are.
 

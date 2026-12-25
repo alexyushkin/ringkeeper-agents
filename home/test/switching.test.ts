@@ -386,6 +386,28 @@ describe("which AIs a team may use", () => {
     assert.deepEqual(team().ais.find((x) => x.ai === "OpenRouter"), { ai: "OpenRouter", connected: true, paid: true, on: true, by: [] });
   });
 
+  for (const [what, how] of [["at its limit", { why: "limit", until: 0 }], ["signed out", { why: "trouble", what: "signed_out" }]] as const) for (const mine of [true, false]) {
+    test(`with "Any AI", a plan that is ${what} is no reason to use the paid one, ${mine ? "for own work" : "for a client"}, until the user allows it`, () => {
+      const a = pair("Laptop A", "Claude", "OpenRouter");
+      const n = mine ? 1 : core.edit("add-team", { name: "Orders", newClient: "Harbor Bakery" }).id;
+      run = core.ask(n, "Look", `request-any-${count++}`, true).id;
+      const j = take(a);
+      assert.equal(j.ai, "Claude");
+      back(a, j, how.why === "limit" ? { ...how, until: home.clock.now + 60 * MINUTE } : how);
+      nothing(a);
+      assert.match(waits(a), /OpenRouter isn't allowed for this team/);
+      home.clock.now += 20 * MINUTE;
+      const later = next(a);
+      if (later.status === "job") {
+        assert.equal(later.job.ai, "Claude", "only the plan is tried again");
+        back(a, later.job, how);
+      }
+      nothing(a);
+      allow(["Claude", "OpenRouter"], n);
+      assert.equal(take(a).ai, "OpenRouter");
+    });
+  }
+
   test("choosing an AI for a member allows it for the team, and it can't be ticked off under them", () => {
     const a = pair("Laptop A", "Claude", "OpenRouter");
     start(a, { mainAi: "Claude", backups: [{ ai: "OpenRouter" }] });
