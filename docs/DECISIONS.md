@@ -78,7 +78,7 @@ With these choices:
 - **Work that read from Google suggests no lessons.** They would outlast the 30 days.
 - **Alerts can't be tried on a real phone** until the home is in the owner's Cloudflare account, which needs the owner's OK.
 
-**The order after 0.1.6, decided on December 25, 2026.** Each real test still needs the owner's OK, with the number of questions stated first.
+**The order after 0.1.6, decided on December 25, 2026, and replaced below.** The switch, the change in Connect and the other AIs are done. Each real test still needs the owner's OK, with the number of questions stated first.
 
 1. A real account with one tick, only looking: Notion, in the owner's own account.
 2. One real switch to a backup, on a harmless job. It is the newest and riskiest part, and it has only run with made-up AIs.
@@ -92,6 +92,39 @@ With these choices:
    - Then pictures. One is tried with Codex first. If it doesn't work without a window on Windows, the work stops there and the owner hears it.
    - Then keys for ChatGPT's models, Gemini, Grok and MiniMax in the home itself, which the owner asked for on December 25, 2026: with every computer off, the agents should still work.
    - Grok's program stays out. It can't be locked to one folder on Windows, and that breaks our own rule.
+
+**The order after 0.1.16, decided on December 26, 2026.** It takes the place of what was left of the order above. Before each real test the owner hears the number of questions and says yes.
+
+1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in.
+2. **A real pilot with what 0.1.16 has.** Ten companies of one trade in one state, for the owner's own work: a lead, a researcher with the web on Claude, and a reviewer. Public sources only, nobody is contacted and nothing goes into another tool. The owner checks all ten by hand, and what was wrong, missing or repeated is written down. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
+3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same companies again, and leaves a text instead of rows.
+4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
+5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
+
+**Not now:** running code, permanent work folders, browser control, direct access to databases, a dashboard, or a wizard that designs whole teams. The box that proposes a team from a description has been there since M4. It stays as it is.
+
+**No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
+
+**What a list has to do:**
+
+- A team has a list with columns the owner chooses, one row for each thing. The columns are suggested from a description. Code finds duplicates by one chosen column, not an AI.
+- Each row keeps its sources, when it was checked, and whether it is confirmed, assumed or unknown.
+- Code checks every row before it is saved. A finished row isn't made again after a stop or a switch to a backup.
+- Agents get only the rows they need. Text in a row is information, never an instruction.
+- Each list is marked public or client. A member with the web never sees a client list.
+- Work that read from Google saves nothing to a list.
+- The owner can see, edit, delete and export rows as CSV. A team's file has the columns, never the rows.
+
+**Where that meets what is there.** Found by reading the code before building. These are suggestions until the owner says yes:
+
+- **The mark alone doesn't keep client data from the web.** Today a member with the web can be given the results of a member who used the client's tools, and notes that one wrote. The same would happen with a client list. Suggested: the home never gives those to a member with the web. What the lead writes into a job in its own words stays a gap that code can't close.
+- **It can also go the other way.** A member who saw client data could write it into a public list, which a member with the web reads later. Suggested: a job that had the client's tools or a client list saves to client lists only.
+- **Rows are saved without a yes for each one**, like notes today, because a list is inside the home and reaches nobody. Suggested: a row is saved once the reviewer passed it, and the owner can change or delete it. With a yes for each row, a schedule would stop every day.
+- **The reviewer never hears whether a point is checked or assumed.** So it won't see that mark of a row either, only the values and sources.
+- **"Confirmed" can only mean** that a page was really opened and named as the source. Code can't tell whether the page says what the row says. The reviewer looks at that, and the owner's check shows how often it is right.
+- **A company can have a confirmed phone number and an unknown license.** Suggested: the mark stands on each value, and a row shows the weakest one.
+- **To avoid repeats, an agent has to know what is there.** Suggested: a job that adds rows gets only the column for duplicates of all rows, and whole rows only where it has to update them.
+- **A duplicate never overwrites.** Suggested: it fills in only what was empty, and never touches what the owner wrote.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
