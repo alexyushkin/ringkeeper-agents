@@ -4,6 +4,8 @@ import { HomeClient, Refused, homeAddress } from "./client.ts";
 import { Connect } from "./connect.ts";
 import type { Link } from "./connect.ts";
 import { Helper, TIMING } from "./helper.ts";
+import { forgetSpent, setLimit, spentBy } from "./purse.ts";
+import { isCounted, vendorOf } from "../../home/src/shared/vendors.ts";
 import { openLive } from "./live.ts";
 import { AT_ONCE, InUse } from "./store.ts";
 import type { Settings, Store } from "./store.ts";
@@ -26,6 +28,8 @@ export async function addComputer(store: Store, a: Adding, askKey: () => Promise
   const atOnce = a.atOnce ?? AT_ONCE;
   if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > 10) throw new Refused("How many jobs at the same time should be a whole number from 1 to 10.");
   if (!a.ais.length) throw new Refused("Choose at least one AI.");
+  const later = a.ais.find((n) => vendorOf(n));
+  if (later) throw new Refused(`Add this computer with another AI first, and ${later} afterwards.`);
   const home = homeAddress(a.home);
   const chosen: NonNullable<Settings["chosen"]> = {};
   for (const name of a.ais.filter((n) => DIRECT.includes(n))) chosen[name] = await choose(name, a.models?.[name], askKey);
@@ -39,16 +43,24 @@ export async function addComputer(store: Store, a: Adding, askKey: () => Promise
   return settings;
 }
 
-/** Adds an AI, or changes its model or key. */
-export async function useAi(store: Store, saved: Settings, name: string, model: string | undefined, askKey: () => Promise<string>, newKey = false): Promise<Settings> {
+/** The most the user can choose. A typing mistake shouldn't cost more. */
+const MOST_LIMIT = 1_000;
+
+/** Adds an AI, or changes its model or key. limit: in US dollars, for one whose spending is counted here. */
+export async function useAi(store: Store, saved: Settings, name: string, model: string | undefined, askKey: () => Promise<string>, newKey = false, limit?: number): Promise<Settings> {
   const before = saved.chosen?.[name];
+  if (limit !== undefined && !isCounted(name)) throw new Refused(`A spending limit for ${name} can't be set here.`);
+  if (limit !== undefined && !(limit >= 0.1 && limit <= MOST_LIMIT)) throw new Refused(`The spending limit should be from $0.10 to $${MOST_LIMIT.toLocaleString("en-US")}.`);
+  if (limit === undefined && isCounted(name) && !spentBy(store.folder, name)) throw new Refused(`Choose how much ${name} may spend, in US dollars. This app counts it and stops before that.`);
   let chosen = { ...saved.chosen };
   if (DIRECT.includes(name)) chosen = { ...chosen, [name]: await choose(name, model, askKey, newKey && before ? { model: before.model } : before) };
   else if (model) throw new Refused(`The model of ${name} can't be chosen here.`);
-  const wrong = await inTheWay(aiNamed(name, store.folder, chosen));
+  // Choosing it looked at the key already, and only the limit is missing.
+  const wrong = isCounted(name) ? "" : await inTheWay(aiNamed(name, store.folder, chosen));
   if (wrong) throw new Refused(wrong);
   const now = { ...(store.settings() ?? saved), ais: [...new Set([...saved.ais, name])], chosen };
   await store.saveSettings(now);
+  if (limit !== undefined) setLimit(store.folder, name, limit);
   return now;
 }
 
@@ -60,6 +72,7 @@ export async function dropAi(store: Store, saved: Settings, name: string): Promi
   delete chosen[name];
   const now = { ...(store.settings() ?? saved), ais: saved.ais.filter((a) => a !== name), chosen };
   await store.saveSettings(now);
+  if (isCounted(name)) forgetSpent(store.folder, name);
   return now;
 }
 

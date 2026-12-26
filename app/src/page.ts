@@ -1,5 +1,7 @@
 // The app's window. It shows what the helper says and asks for what the user wants. Everything is put in as plain text.
 import type { ClientsHere, Plan } from "../../helper/src/desk.ts";
+import { dataUse } from "../../home/src/shared/data-use.ts";
+import { GEMINI, GEMINI_FREE, MINIMAX } from "../../home/src/shared/models.ts";
 import { ON_PHONE } from "../../home/src/shared/on-phone.ts";
 import type { Agents, Shown } from "./preload.ts";
 import { versionWords } from "./words.ts";
@@ -50,11 +52,26 @@ let clients: ClientsHere | null = null;
 let open: "" | "add" | "ai" | "clients" | "leave" = "";
 
 const PRACTICE = "Practice AI one";
-const AIS = [
+interface AiHere {
+  name: string;
+  say: string;
+  place?: string;
+  /** What to write above the field for its model. */
+  model?: string;
+  key?: boolean;
+  /** This app counts what it spends, up to a limit the user chooses. */
+  limit?: boolean;
+  /** Only once the computer is added, so adding it stays short. */
+  later?: boolean;
+}
+const AIS: AiHere[] = [
   { name: "Claude", say: "On your own Claude plan, through Claude Code.", place: "claude" },
   { name: "Codex", say: "On your own ChatGPT plan, through Codex.", place: "codex" },
   { name: "OpenRouter", say: "With a key of yours. Each question costs money, so the key needs a spending limit.", place: "openrouter", model: "Model, such as maker/model", key: true },
   { name: "Ollama", say: "A model on this computer. Free, and nothing leaves this computer.", place: "ollama", model: "Model" },
+  { name: MINIMAX, say: `With a key of yours, only for your own work. Each question costs money. ${dataUse(MINIMAX)}`, place: "minimax", key: true, limit: true, later: true },
+  { name: GEMINI, say: `With a paid key of yours. Each question costs money. ${dataUse(GEMINI)}`, place: "gemini", key: true, limit: true, later: true },
+  { name: GEMINI_FREE, say: `Free, only for your own work and for trying things out. ${dataUse(GEMINI_FREE)} In the EU, Switzerland and the UK, Google allows only paid keys.`, place: "gemini", key: true, later: true },
   { name: PRACTICE, say: "Made up and free. It only shows how things work." },
 ];
 
@@ -79,15 +96,18 @@ function planNote(name: string, place: string, again: () => void): HTMLElement |
 }
 
 /** The fields for one AI, and what was put in them. */
-function aiFields(a: (typeof AIS)[number]): { box: HTMLElement; read: () => { model: string; key: string } } {
-  const key = el("input", { type: "password", id: `key-${a.name}`, autocomplete: "off", placeholder: "sk-or-…" });
+function aiFields(a: AiHere): { box: HTMLElement; read: () => { model: string; key: string; limit: number | null } } {
+  const key = el("input", { type: "password", id: `key-${a.name}`, autocomplete: "off", placeholder: a.name === "OpenRouter" ? "sk-or-…" : "" });
+  const limit = el("input", { type: "number", id: `limit-${a.name}`, min: "0.1", max: "1000", step: "0.1", autocomplete: "off" });
   const model = el("input", { type: "text", id: `model-${a.name}`, autocomplete: "off", spellcheck: false });
   return {
     box: el("div", { className: "inside" },
-      el("p", { className: "soft" }, a.say, " ", !!a.model && go(a.key ? "Make a key" : "Get Ollama", a.place!)),
+      el("p", { className: "soft" }, a.say, " ", (!!a.model || a.key) && go(a.key ? "Make a key" : "Get Ollama", a.place!)),
+      a.key && el("p", { className: "soft" }, "Once it is saved here, allow it in your home, on the page of each team that may use it."),
       a.key && el("div", {}, el("label", { htmlFor: key.id }, "Key"), key),
+      a.limit && el("div", {}, el("label", { htmlFor: limit.id }, "It may spend at most, in US dollars"), limit, el("p", { className: "soft" }, "This app counts what each question costs and stops before that. A new limit starts the count again.")),
       !!a.model && el("div", {}, el("label", { htmlFor: model.id }, a.model), model, a.key && el("p", { className: "soft" }, go("Look for a model", "models")))),
-    read: () => ({ model: model.value.trim(), key: key.value.trim() }),
+    read: () => ({ model: model.value.trim(), key: key.value.trim(), limit: a.limit && limit.value ? Number(limit.value) : null }),
   };
 }
 
@@ -107,7 +127,7 @@ function addForm(): HTMLElement {
   const code = el("input", { type: "text", id: "code", autocomplete: "off", spellcheck: false });
   const name = el("input", { type: "text", id: "name", autocomplete: "off", value: s.system === "darwin" ? "My Mac" : "My computer" });
   const atOnce = el("select", { id: "at-once" }, ...[1, 2, 3, 4, 5].map((n) => el("option", { value: String(n), selected: n === 2 }, String(n))));
-  const chosen = AIS.map((a) => {
+  const chosen = AIS.filter((a) => !a.later).map((a) => {
     const fields = aiFields(a);
     const note = el("div", {});
     const draw = () => note.replaceChildren(planNote(a.name, a.place ?? "", drawAll) ?? "");
@@ -146,7 +166,7 @@ const close = (label = "Cancel") => press(label, async () => {
 
 function aiSection(): HTMLElement {
   const { ais } = s.now!;
-  const free = AIS.filter((a) => a.model || !ais.some((x) => x.name === a.name));
+  const free = AIS.filter((a) => a.model || a.key || !ais.some((x) => x.name === a.name));
   if (open === "ai") {
     const which = el("select", { id: "which" }, ...free.map((a) => el("option", { value: a.name }, a.name === PRACTICE ? "Practice AI" : a.name)));
     const place = el("div", {});
@@ -165,15 +185,15 @@ function aiSection(): HTMLElement {
     change();
     return el("section", {}, el("h2", {}, "Add or change an AI"), el("label", { htmlFor: "which" }, "AI"), which, place,
       el("div", { className: "buttons" }, press("Save", async () => {
-        const { model, key } = fields.read();
-        await agents.ask({ do: "use", ai: which.value, ...(model ? { model } : {}), ...(key ? { key } : {}) });
+        const { model, key, limit } = fields.read();
+        await agents.ask({ do: "use", ai: which.value, ...(model ? { model } : {}), ...(key ? { key } : {}), ...(limit === null ? {} : { limit }) });
         open = "";
         await reload();
       }, "main"), close()));
   }
   return el("section", {}, el("h2", {}, "AIs on this computer"),
     el("ul", {}, ...ais.map((a) => el("li", {},
-      el("div", { className: "row" }, el("div", {}, el("h3", {}, a.name === PRACTICE ? "Practice AI" : a.name), !!a.model && el("p", { className: "soft" }, a.model)),
+      el("div", { className: "row" }, el("div", {}, el("h3", {}, a.name === PRACTICE ? "Practice AI" : a.name), !!a.model && el("p", { className: "soft" }, a.model), !!a.spent && el("p", { className: "soft" }, a.spent)),
         ais.length > 1 && press("Remove", () => agents.ask({ do: "drop", ai: a.name }), "quiet")),
       !!a.wrong && el("p", { className: "look" }, a.wrong, " ", /signed out/.test(a.wrong) && press("Sign in", () => agents.ask({ do: "sign-in", ai: a.name }), "link"))))),
     el("div", { className: "buttons" }, press("Add or change an AI", async () => {

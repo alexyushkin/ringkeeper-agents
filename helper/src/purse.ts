@@ -44,6 +44,12 @@ export function setLimit(folder: string, ai: string, limit: number): void {
   writeSafely(fileIn(folder), { ...all(folder), [ai]: nothingSpent(limit) });
 }
 
+/** The AI isn't used here any more. The next time, the user chooses a limit again. */
+export function forgetSpent(folder: string, ai: string): void {
+  const { [ai]: _, ...others } = all(folder) ?? {};
+  writeSafely(fileIn(folder), others);
+}
+
 export function purse(folder: string, ai: string): Purse {
   const save = (s: Spent) => writeSafely(fileIn(folder), { ...all(folder), [ai]: s });
   return {

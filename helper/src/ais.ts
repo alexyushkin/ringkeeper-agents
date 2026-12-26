@@ -2,6 +2,8 @@
 import { OLLAMA, OPENROUTER, fits, look } from "../../home/src/shared/chat.ts";
 import { practiceAi } from "./ai.ts";
 import type { Ai } from "./ai.ts";
+import { GEMINI, GEMINI_FREE, MINIMAX } from "../../home/src/shared/models.ts";
+import { VENDOR_NAMES, vendorOf } from "../../home/src/shared/vendors.ts";
 import { chatAi, send, serviceOf } from "./chat-ai.ts";
 import type { Chosen } from "./chat-ai.ts";
 import { CLAUDE, claudeAi, findClaude } from "./claude.ts";
@@ -12,13 +14,13 @@ import type { Settings } from "./store.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 
 /** What the user types, and what it is called. */
-export const NAMES: Record<string, string> = { one: "Practice AI one", two: "Practice AI two", claude: CLAUDE, codex: CODEX, openrouter: OPENROUTER, ollama: OLLAMA };
+export const NAMES: Record<string, string> = { one: "Practice AI one", two: "Practice AI two", claude: CLAUDE, codex: CODEX, openrouter: OPENROUTER, minimax: MINIMAX, gemini: GEMINI, "gemini-free": GEMINI_FREE, ollama: OLLAMA };
 /** These are asked directly, so the user chooses a model. */
-export const DIRECT = [OPENROUTER, OLLAMA];
+export const DIRECT = [OPENROUTER, ...VENDOR_NAMES, OLLAMA];
 
 export function named(which: string): string {
   const name = Object.hasOwn(NAMES, which) ? NAMES[which] : undefined;
-  if (!name) throw new Refused("The AI should be one, two, claude, codex, openrouter or ollama.");
+  if (!name) throw new Refused("The AI should be one, two, claude, codex, openrouter, minimax, gemini, gemini-free or ollama.");
   return name;
 }
 
@@ -64,7 +66,7 @@ export const keysOf = (s: Settings): string[] => Object.values(s.chosen ?? {}).f
 
 /** Checks a model, and the key if there is one, before it is kept. */
 export async function choose(name: string, model: string | undefined, askKey: () => Promise<string>, before?: Chosen): Promise<Chosen> {
-  const wanted = model?.trim() || before?.model;
+  const vendor = vendorOf(name), wanted = model?.trim() || before?.model || vendor?.models[0].id;
   if (!wanted) throw new Refused(name === OPENROUTER ? "Say which model. Its name is on openrouter.ai/models, such as maker/model." : "Say which model. The command ollama list shows the ones you have.");
   if (!/^[\w./:-]{1,120}$/.test(wanted)) throw new Refused(`"${wanted}" isn't the name of a model.`);
   const c: Chosen = { model: wanted };
@@ -73,9 +75,13 @@ export async function choose(name: string, model: string | undefined, askKey: ()
     if (!/^sk-or-[\w-]{20,}$/.test(key)) throw new Refused("That isn't an OpenRouter key. It starts with sk-or-.");
     c.key = key;
   }
+  if (vendor) {
+    c.key = before?.key ?? (await askKey()).trim();
+    if (!/^[\w.-]{20,300}$/.test(c.key)) throw new Refused(`That isn't a key for ${name}. Copy it again, whole.`);
+  }
   const s = serviceOf(name, c), signal = AbortSignal.timeout(60_000);
   const wrong = await look(s, send, signal);
-  if (wrong && wrong.status !== "ok") throw new Refused(wrong.status === "trouble" ? (wrong.detail ?? "OpenRouter doesn't accept this key.") : wrong.message);
+  if (wrong && wrong.status !== "ok") throw new Refused(wrong.status === "trouble" ? (wrong.detail ?? `${name} doesn't accept this key.`) : wrong.message);
   const not = await fits(s, send, signal);
   if (not) throw new Refused(not);
   return c;

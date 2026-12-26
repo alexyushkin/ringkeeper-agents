@@ -30,6 +30,8 @@ const PLACES: Record<string, string> = {
   codex: "https://learn.chatgpt.com/docs/codex/cli",
   openrouter: "https://openrouter.ai/settings/keys",
   models: "https://openrouter.ai/models",
+  minimax: "https://platform.minimax.io/console/keys",
+  gemini: "https://aistudio.google.com/apikey",
   ollama: "https://ollama.com/download",
   guide: "https://github.com/alexyushkin/ringkeeper-agents#readme",
   "ai-guide": AI_GUIDE,

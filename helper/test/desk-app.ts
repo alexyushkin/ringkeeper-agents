@@ -20,9 +20,9 @@ export class DeskApp {
   private count = 0;
   private readonly waiting = new Map<number, (m: { value?: unknown; problem?: string }) => void>();
 
-  constructor(folder: string, services = "", keys: Record<string, string> = {}, comeBack: string[] = [], connect = join(tmpdir(), "no-connect-here")) {
+  constructor(folder: string, services = "", keys: Record<string, string> = {}, comeBack: string[] = [], connect = join(tmpdir(), "no-connect-here"), vendors = "") {
     this.keys = keys;
-    this.child = fork(DESK, [folder, ...comeBack], { silent: true, env: { ...process.env, RINGKEEPER_DATA_DIR: connect, ...(services ? { RINGKEEPER_AGENTS_TEST_OPENROUTER: services, OLLAMA_HOST: services } : {}) } });
+    this.child = fork(DESK, [folder, ...comeBack], { silent: true, env: { ...process.env, RINGKEEPER_DATA_DIR: connect, ...(services ? { RINGKEEPER_AGENTS_TEST_OPENROUTER: services, OLLAMA_HOST: services } : {}), ...(vendors ? { RINGKEEPER_AGENTS_TEST_VENDORS: vendors } : {}) } });
     this.ended = new Promise((r) => this.child.on("exit", (c) => r(c)));
     this.child.on("message", (m: FromDesk) => {
       if ("now" in m) this.now = m.now;
