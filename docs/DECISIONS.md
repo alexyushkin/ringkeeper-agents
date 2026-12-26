@@ -122,14 +122,15 @@ Work that read from Google saves nothing to a list. Text in a row is information
 
 **Tests, at least:** the same company with and without www, two companies with the same name, a row with no website, the same update arriving twice, an older source arriving after a newer one, and a stop halfway through a list. Also two companies on the same social network, a deleted row that is found again, and a member with the web that asks for a client list.
 
-**What the code doesn't have yet for this.** Found before building. The suggestions wait for the owner's yes:
+**What the code doesn't have yet for this.** Found before building, and agreed by the owner:
 
-- **No source has a date of its own.** The app only knows when a page was read, so rule 5 can't tell which source is older. Suggested: the helper takes the date from the page where it has one. The same page read again later counts as newer. Any other page without a date changes nothing, and the owner sees both.
-- **Three more ways lead client data to a member with the web**, besides results, notes and lists: the request itself, what came with an event, and another team's answer that started the work. Suggested: another team's answer isn't given to such a member if that team had client data. The request and events still are, because the work is often about them, and the warning in rule 10 names them.
-- **Nothing says yet which notes came from client data.** Suggested: new ones are marked. An older note an agent wrote counts as client data if its team has the client's tools. What the owner adds can still be given to any member, as today.
-- **A job always makes as many results as the lead asked for.** That pushes an agent to fill a list with weak rows. Suggested: a result may say that nothing more was found, and that makes no row.
-- **A team without a reviewer** has nobody to pass a row. Suggested: the home's own checks count, as for results today, and the list says that no reviewer looked at the row.
+- **No source has a date of its own.** The app only knows when a page was read, so rule 5 can't tell which source is older. The helper takes the date from the page where it has one. The same page read again later counts as newer. Any other page without a date changes nothing, and the owner sees both.
+- **Three more ways lead client data to a member with the web**, besides results, notes and lists: the request itself, what came with an event, and another team's answer that started the work. Another team's answer isn't given to such a member if that team had client data, or if that isn't clear. The request and events still are, because the work is often about them, and the warning in rule 10 names them.
+- **Nothing says yet which notes came from client data.** New ones are marked. An older note an agent wrote counts as client data if its team has the client's tools. What the owner adds can still be given to any member, as today.
+- **A job always makes as many results as the lead asked for.** That pushes an agent to fill a list with weak rows. A result may say that nothing more was found, and that makes no row.
+- **A team without a reviewer** has nobody to pass a row. The home's own checks count, as for results today, and the row is marked "Not reviewed", so the owner can filter for it.
 - **Notes are saved when a whole job is done.** Rows can't wait for that, or a stop would hold back the ones that passed. Each row is saved when it passes.
+- **The history says which action was used and how often, not on what.** So nobody can see there which page of a client's tool was opened. Until that is there, a look-only try gives its agent only the action that opens a page, and counts how often it was used.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
