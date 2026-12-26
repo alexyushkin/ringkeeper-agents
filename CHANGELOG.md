@@ -2,6 +2,11 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.16
+
+- **Go on** carries on work that stopped early: at a limit, because of a problem, or because you stopped it. Finished results stay, results nobody checked are checked, and only the rest is made. It gets the team's limits once more, and the button says how much that is.
+- A change you had approved before the work stopped needs a new approval. In a restored home, changes that were still open aren't brought back, because the other home may have made them.
+
 ## 0.1.15
 
 - **Lock a saved home with a password.** Type one under **Save or restore** before you save. Nobody can open the file without it, not even you, so write it down. Leave it empty and the file is saved as before.

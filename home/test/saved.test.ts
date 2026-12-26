@@ -255,6 +255,15 @@ describe("a restored home", () => {
     assert.deepEqual(there.core.overview().needs.filter((x) => x.run === second).map((x) => x.kind === "change" && [x.change.details.order, x.change.locked]), [[2, true], [8, false]]);
   });
 
+  test("work that goes on here doesn't bring back a change the other home may have made since", async () => {
+    const { run, ids } = await asks();
+    core.decideChange(ids[0], { do: "approve" });
+    const there = restore(saved());
+    there.core.carryOn(run);
+    assert.deepEqual(ids.map((x) => there.sql("SELECT status, note FROM actions WHERE id = ?", x)[0]).map((x) => [x.status, /^(You approved it, and it|It) wasn't made yet when the home was saved/.test(String(x.note))]), [["dropped", true], ["dropped", true], ["dropped", true]]);
+    assert.deepEqual([there.core.overview().needs, there.core.runPage(run)!.jobs[1].status, there.core.runPage(run)!.jobs[1].done.length], [[], "done", 3]);
+  });
+
   test("holds back a change that could be the same as one whose details are gone with Google", async () => {
     tick("Mia", [LIST, MAIL], [UPDATE]);
     const { ids } = await asks();

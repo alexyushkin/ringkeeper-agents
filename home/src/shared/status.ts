@@ -15,8 +15,9 @@ export const JOB_CHANGES: Record<JobStatus, readonly JobStatus[]> = {
   // Everything is decided. The job is done once the approved changes are made.
   changing: ["asking", "done", "stopped"],
   done: [],
-  stopped: [],
-  stuck: [],
+  // Only when the user lets the whole work go on: to what it was at, as far as its results say.
+  stopped: ["waiting", "checking", "asking"],
+  stuck: ["waiting"],
 };
 
 /** planned: part of a result that hasn't passed yet. unsure: it may have gone through. dropped: nobody will make it. */
@@ -36,14 +37,16 @@ export const CHANGE_CHANGES: Record<ChangeState, readonly ChangeState[]> = {
   done: ["failed"],
   failed: ["done"],
   declined: [],
-  dropped: [],
+  // Only where it was dropped because the work ended, and the user lets it go on. Then the user is asked again.
+  dropped: ["planned"],
 };
 
 export const RUN_CHANGES: Record<RunStatus, readonly RunStatus[]> = {
   working: ["done", "stopped", "limit", "stuck"],
   done: ["deleted"],
-  stopped: ["deleted"],
-  limit: ["deleted"],
-  stuck: ["deleted"],
+  // Back to working: only by the user's button.
+  stopped: ["working", "deleted"],
+  limit: ["working", "deleted"],
+  stuck: ["working", "deleted"],
   deleted: [],
 };

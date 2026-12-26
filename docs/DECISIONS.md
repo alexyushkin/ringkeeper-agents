@@ -168,7 +168,7 @@ With these choices:
 - **The history names the AI each time a job starts**, not only when the backup steps in. Before, you could see it only on each result, so not for the lead's planning or the reviewer's checks.
 - **You can change any result that passed**, also after the work is over. Work already going on keeps the old text, except a lead's turn: that starts again, which costs one more question to the AI. A result that is being made or checked can't be changed until that is done.
 - **You can change the final answer** when the work is done. If you changed a result after it was written, the page says that the answer may still hold the old text.
-- **A run that ends early says how much is finished**, and how much of that nobody checked. It can't be continued yet: raise the limit and ask again.
+- **A run that ends early says how much is finished**, and how much of that nobody checked. Since 0.1.16 **Go on** carries it on from there, also after a problem or after you stopped it. Finished results stay, results that weren't checked are checked, and only what is missing is made. It gets the team's limits once more, and the button says how much that is. A change you had approved needs a new approval. Work whose Google content is gone can't go on.
 - **A text that says who made it** is found by patterns such as "I checked this on" with the name of an AI, the member or the computer, and only where there is a reviewer. In other languages than English only a signature with the name is noticed.
 
 ## Chosen while building M3
