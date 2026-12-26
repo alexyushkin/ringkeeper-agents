@@ -18,12 +18,13 @@ describe("values are cleaned to compare them", () => {
   });
 
   test("a page on a social network or in a directory is nobody's website", () => {
-    for (const v of ["https://www.facebook.com/goldenflour", "instagram.com/goldenflour", "https://linkedin.com/company/x", "yelp.com/biz/x", "https://www.yelp.co.uk/biz/x", "info@golden-flour.example", "none", ""]) assert.equal(cleaned("website", v, "US"), "", v);
+    for (const v of ["https://www.facebook.com/goldenflour", "instagram.com/goldenflour", "https://linkedin.com/company/x", "yelp.com/biz/x", "https://www.yelp.co.uk/biz/x", "https://www.europages.co.uk/GOLDEN-FLOUR/1.html", "info@golden-flour.example", "none", ""]) assert.equal(cleaned("website", v, "US"), "", v);
   });
 
   test("a phone number is its digits with the country's code", () => {
     same("phone", "US", "(555) 010-2030", "+1 555 010 2030", "1-555-010-2030", "555.010.2030 ext. 12");
-    same("phone", "DE", "030 1234567", "+49 30 1234567", "0049 30 1234567");
+    same("phone", "DE", "030 1234567", "+49 30 1234567", "0049 30 1234567", "+49 (0)30 1234567");
+    same("phone", "GB", "020 7946 0000", "+44 (0)20 7946 0000", "0044 (0) 20 7946 0000");
     assert.equal(cleaned("phone", "12", "US"), "");
   });
 
@@ -52,6 +53,7 @@ describe("which value counts", () => {
     assert.equal(rule({}, { url: B, date: "2026-11-01T00:00:00.000Z" }), "beside", "older than the day the first was read");
     assert.equal(rule({}, { readAt: "2027-01-05T09:00:00.000Z" }), "take", "the same page, read again later");
     assert.equal(rule({}, {}), "beside", "the same page at the same time");
+    assert.equal(rule({ readAt: undefined }, { url: B, date: "2009-01-01T00:00:00.000Z" }), "beside", "nobody knows when the first one was read");
   });
 
   test("an assumed one never takes the place of one from a source", () => {

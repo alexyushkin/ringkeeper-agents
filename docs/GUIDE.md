@@ -286,7 +286,7 @@ A list is a table a team keeps from one piece of work to the next, such as a bak
 
 **Filling it.** Ask the team, for example: "Find 10 flour suppliers near us for the list." Each result the reviewer passed becomes a row at once. Without a reviewer, the row says **Not reviewed**. If there is nothing more to find, the work ends early instead of adding weak rows.
 
-**Nothing twice.** Your home compares each new row with the whole list itself, without an AI. www.mill.example and mill.example are the same, and so are two ways to write a phone number. A page on a social network or in a directory doesn't count as a company's website. If only the name is the same, both rows stay and **Needs you** asks whether they are one. Your answer is remembered. A row you deleted isn't added again.
+**Nothing twice.** Your home compares each new row with the whole list itself, without an AI. www.mill.example and mill.example are the same, and so are two ways to write a phone number. A page on a social network or in a directory doesn't count as a company's website. If only the name is the same, or two different names share a site that your home doesn't know, both rows stay and **Needs you** asks whether they are one. If you say yes, nothing either of them had is lost. Your answer is remembered. A row you deleted isn't added again.
 
 **Each value says how sure it is**: **From a source**, **Assumed**, **Unknown** or **Checked by you**. "From a source" means that an agent opened that page, not that the page is right.
 
@@ -294,7 +294,7 @@ A list is a table a team keeps from one piece of work to the next, such as a bak
 
 **Looking into it.** Agents ask for the rows they need by any column, and only for lists on their job.
 
-**The client's own data.** Tick **It can hold the client's own data** if it may. Then members with the web never see its rows, though they can add to it. If a team has both kinds of members, its page says what could still pass between them.
+**The client's own data.** Tick **It can hold the client's own data** if it may. Then members with the web never see its rows, though they can add to it. Once such a list had a row, you can't take the tick away: make a new list instead. If a team has both kinds of members, its page says what could still pass between them.
 
 You can add, change, check and delete rows, and save the list as a table for Excel or Google Sheets (CSV). Work that read from Google adds nothing to a list.
 

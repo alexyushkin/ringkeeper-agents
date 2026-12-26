@@ -138,9 +138,15 @@ Work that read from Google saves nothing to a list. Text in a row is information
 - **For work without the web, a source has no day.** The helper never opened that page, so what the AI says about it can't settle which value is newer.
 - **A job that has been told to fill a list makes one row with each result.** It can name more rows, but those only update what is there. So the number of results stays what the reviewer checks.
 - **If a row or its first column is missing, the result goes back by itself**, before the reviewer sees it.
-- **When two rows become one, the first one stays.** What only the second one had is added, and where both have something, the rules for news decide. Both are known again later.
+- **When two rows become one, the first one stays.** What only the second one had is added. Where both have something, what the user typed or checked counts most, and otherwise the rules for news decide. The value that doesn't count stays visible in the row. Both are known again later, by the website and the name of either.
 - **The lead's plan is refused as a whole** if one job would mix the web with the client's data, and the lead hears why with its next try.
-- **A list that holds the client's data stays closed to the web while it has rows.** Opening it would show them all at once.
+- **A list that holds the client's data stays closed to the web once it had a row**, also if all rows were deleted. The names and websites of deleted rows are kept, so they aren't added again, and agents with the web would hear them. The user makes a new list instead.
+- **If the user closes a list while work is under way**, every job that gets something of it from then on counts as having the client's data, and so do the jobs after it.
+- **The same website isn't always the same company.** A site that lists many, such as a directory, isn't one company's website. For one the home doesn't know, two rows with different names and addresses inside the site stay two, and the user is asked.
+- **A deleted row that had only a name** doesn't keep out one of the same name that has a website: nobody can tell that it's the same.
+- **Without a reviewer, a row is saved as soon as the home's own checks pass**, not when the whole job is done.
+- **"Nothing more to find" can be sent back** like any result. The job is then as long again as it was.
+- **A link is passed on from a list only if code opened that page.** Otherwise an address an AI made up could be opened by way of a list.
 - **A row is saved in the same moment as the reviewer's yes**, so a stop can't fall between the two.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.

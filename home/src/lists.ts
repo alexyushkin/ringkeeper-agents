@@ -3,7 +3,7 @@
 // in shared/rows.ts. Everything is stored under its team, and every read names the team: docs/TABLES.md.
 import type { Row, Sql, Value } from "./core.ts";
 import { Problem } from "./shared/check.ts";
-import { COUNTRIES, KEY_KINDS, MAX_ALREADY, MAX_COLUMN, MAX_COLUMNS, MAX_VALUE, cleanName, cleaned, csv, fitting, noValue, weigh } from "./shared/rows.ts";
+import { COUNTRIES, alike, inside, KEY_KINDS, MAX_ALREADY, MAX_COLUMN, MAX_COLUMNS, MAX_VALUE, cleanName, cleaned, csv, fitting, noValue, weigh } from "./shared/rows.ts";
 import type { Cell, KeyKind, ListPlan } from "./shared/rows.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import type { FillList, Item, JobList, RowValue, RowsAnswer, RowsAsk } from "./shared/types.ts";
@@ -137,6 +137,9 @@ interface PairRow {
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";
 const like = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const cellsOf = (r: Row) => JSON.parse(String(r.cells)) as Cells;
+/** What a row that is gone is known by: which column, what was in it, and the text. */
+type Known = [column: number, kind: KeyKind, text: string][];
+const knownOf = (r: Row) => (JSON.parse(String(r.cells)) as { known?: Known }).known ?? [];
 const has = (c: Cell | undefined): c is Cell => !!c && c.mark !== "unknown" && c.text !== "";
 
 export class Lists {
@@ -211,7 +214,8 @@ export class Lists {
   private forAgent(l: List, r: Row): Record<string, unknown> {
     const cells = cellsOf(r), some = l.columns.filter((c) => has(cells[c.id]));
     const names = (mark: Cell["mark"]) => some.filter((c) => cells[c.id].mark === mark).map((c) => c.name);
-    const links = Object.fromEntries(some.flatMap((c) => (cells[c.id].url ? [[c.name, cells[c.id].url]] : [])));
+    // Only pages that code opened: an address an agent made up doesn't become one to open by standing in a list.
+    const links = Object.fromEntries(some.flatMap((c) => (cells[c.id].url && cells[c.id].readAt ? [[c.name, cells[c.id].url]] : [])));
     return {
       values: Object.fromEntries(some.map((c) => [c.name, cells[c.id].text])), ...(Object.keys(links).length ? { links } : {}),
       ...(names("assumed").length ? { assumed: names("assumed") } : {}), ...(names("you").length ? { checkedByTheUser: names("you") } : {}),
@@ -269,14 +273,25 @@ export class Lists {
    * the same name, about which the user is asked. */
   private place(l: List, cells: Cells): number | "gone" | number[] {
     const { same, name } = this.keys(l, cells);
-    const rows = this.sql("SELECT id, same_key, name_key, into_row, removed FROM list_rows WHERE team_id = ? AND list_id = ? AND ((same_key <> '' AND same_key = ?) OR (name_key <> '' AND name_key = ?)) ORDER BY removed, id", l.team, l.id, same, name);
+    const rows = this.sql("SELECT id, cells, same_key, name_key, into_row, removed FROM list_rows WHERE team_id = ? AND list_id = ? AND ((same_key <> '' AND same_key = ?) OR (name_key <> '' AND name_key = ?)) ORDER BY removed, id", l.team, l.id, same, name);
     const end = (r: Row): number | "gone" => {
       let at = r;
       while (at.into_row !== null) at = this.sql("SELECT id, into_row, removed FROM list_rows WHERE team_id = ? AND list_id = ? AND id = ?", l.team, l.id, at.into_row)[0];
       return at.removed ? "gone" : Number(at.id);
     };
-    const sure = same ? rows.find((r) => r.same_key === same) : undefined;
-    if (sure) return end(sure);
+    const sames = same ? rows.filter((r) => r.same_key === same) : [];
+    if (sames.length) {
+      const sure = this.sure(l, sames, cells);
+      return sure ? end(sure) : [...new Set(sames.map(end))].filter((id): id is number => id !== "gone").slice(0, MAX_PAIRS);
+    }
+    // One that is gone, from a time when something else told what is the same.
+    for (const r of this.sql("SELECT id, cells, name_key, into_row, removed FROM list_rows WHERE team_id = ? AND list_id = ? AND (removed = 1 OR into_row IS NOT NULL)", l.team, l.id)) {
+      for (const [column, kind, text] of knownOf(r)) {
+        const now = cells[column], key = column !== l.by && kind !== "name" && has(now) ? cleaned(kind, now.text, l.country) : "";
+        // Again not two that only share a site which lists many.
+        if (key && key === cleaned(kind, text, l.country) && (kind !== "website" || !inside(cells[column].text) || alike(String(r.name_key), name))) return end(r);
+      }
+    }
     const twins = rows.filter((r) => name && r.name_key === name);
     if (!same) {
       const pages = new Set(Object.values(cells).flatMap((c) => c.url ?? []));
@@ -287,10 +302,28 @@ export class Lists {
           || Object.values(cellsOf(this.row(l, r.id)!)).some((c) => c.url && pages.has(c.url))) return end(r);
       }
     }
-    if (twins.some((r) => r.removed && (!same || !r.same_key))) return "gone";
+    // A deleted one is meant as far as anyone can tell. One with only a name says nothing about a new one that has more.
+    if (twins.some((r) => r.removed && (!same || (!r.same_key && knownOf(r).some(([c, kind]) => kind !== "name" && c !== l.by && !has(cells[c])))))) return "gone";
     // By its own first column, two that differ there are two.
     const open = twins.filter((r) => !(l.by === l.columns[0].id && same && r.same_key));
     return [...new Set(open.map(end))].filter((id): id is number => id !== "gone").slice(0, MAX_PAIRS);
+  }
+
+  /** Which of the rows with the same key it is. None: they may be different things on one site that lists many, such as a
+   * directory nobody told this home about. Then their names differ, and the address leads to a page inside the site. */
+  private sure(l: List, sames: Row[], cells: Cells): Row | undefined {
+    const first = l.columns[0].id, { name } = this.keys(l, cells);
+    if (l.kind !== "website" || l.by === first) return sames[0];
+    const key = cells[l.by]?.text ?? "";
+    const text = (r: Row) => (r.removed || r.into_row !== null ? knownOf(r).find(([c]) => c === l.by)?.[2] : cellsOf(r)[l.by]?.text) ?? "";
+    return sames.find((r) => r.name_key === name) ?? sames.find((r) => alike(String(r.name_key), name)) ?? sames.find((r) => !inside(key) && !inside(text(r)));
+  }
+
+  /** What stays of a row that is deleted or put into another one, so it is known when it is found again. */
+  private known(l: List, cells: Cells): string {
+    const first = l.columns[0].id, all: Known = has(cells[first]) ? [[first, "name", cells[first].text]] : [];
+    if (has(cells[l.by])) all.push([l.by, l.kind, cells[l.by].text]);
+    return JSON.stringify({ known: all });
   }
 
   private insert(l: List, cells: Cells, run: number | null, reviewed: boolean): number {
@@ -322,6 +355,31 @@ export class Lists {
     }
     if (changed) this.write(l, r, cells, { run: how.run, reviewed: how.reviewed && !!r.reviewed });
     return { changed, beside };
+  }
+
+  /** Two rows become one. Nothing either of them had is lost, and what the user typed or checked counts most. */
+  private join(l: List, to: Row, from: Row): void {
+    const cells = cellsOf(to), other = cellsOf(from), was = this.keys(l, cells), before = this.known(l, cells);
+    for (const c of l.columns) {
+      const now = cells[c.id], next = other[c.id];
+      if (!has(next)) continue;
+      if (!has(now)) {
+        cells[c.id] = next;
+        continue;
+      }
+      const equal = this.equal(l, c.id, now.text, next.text), mine = now.mark === "you", theirs = next.mark === "you", what = weigh(now, next, equal);
+      const wins = theirs ? !mine : what === "take" || what === "again";
+      if (wins) cells[c.id] = next;
+      if (equal) continue;
+      const rest = wins ? now : next;
+      this.keepValue(l, to.id, c.id, wins || rest.mark === "assumed" ? "was" : "also", rest, (wins ? to : from).run_id as number | null);
+    }
+    this.write(l, to, cells, { reviewed: !!from.reviewed && !!to.reviewed });
+    // If it is known by something else now, what it was known by before leads to it too.
+    if (was.same && was.same !== this.keys(l, cells).same) {
+      this.sql(`INSERT INTO list_rows (team_id, list_id, id, cells, same_key, name_key, reviewed, into_row, changed_at)
+        SELECT ?, ?, MAX(id) + 1, ?, ?, ?, 0, ?, ? FROM list_rows WHERE team_id = ? AND list_id = ?`, l.team, l.id, before, was.same, was.name, to.id, this.now(), l.team, l.id);
+    }
   }
 
   private equal(l: List, column: number, a: string, b: string): boolean {
@@ -442,7 +500,8 @@ export class Lists {
     if (same) return { id: old.id };
     if (old.version !== sent.version) throw new Problem(CHANGED);
     // A member with the web could get what came into it while it was closed.
-    if (old.client && !client && this.count(old)) throw new Problem("This list has rows that can hold the client's data, so it stays closed to members who read the web.");
+    // That goes for deleted rows too: what they were called is still known.
+    if (old.client && !client && this.sql("SELECT 1 FROM list_rows WHERE team_id = ? AND list_id = ? LIMIT 1", team, old.id).length) throw new Problem("This list has or had rows that can hold the client's data, so it stays closed to members who read the web. Make a new list for them.");
     const gone = old.columns.filter((c) => !columns.some((x) => x.id === c.id));
     this.sql("UPDATE lists SET name = ?, columns = ?, by_column = ?, kind = ?, country = ?, client = ?, version = version + 1 WHERE team_id = ? AND id = ?",
       name, JSON.stringify([...columns, ...before.filter((c) => c.gone).map((c) => ({ ...c })), ...gone.map((c) => ({ id: c.id, name: "", gone: true }))]), by, kind, country, Number(client), team, old.id);
@@ -462,6 +521,12 @@ export class Lists {
       const twin = same ? seen.get(same) : undefined;
       if (twin !== undefined) this.pair(l, twin, Number(r.id));
       else if (same) seen.set(same, Number(r.id));
+    }
+    // Those that are gone stay known by what there is of them.
+    for (const r of this.sql("SELECT * FROM list_rows WHERE team_id = ? AND list_id = ? AND (removed = 1 OR into_row IS NOT NULL)", l.team, l.id)) {
+      const known = knownOf(r).filter(([c]) => !gone.includes(c)), of = (column: number) => known.findLast(([c]) => c === column)?.[2] ?? "";
+      const same = of(l.by) && cleaned(l.kind, of(l.by), l.country), name = of(l.columns[0].id) && (cleanName(of(l.columns[0].id)) || like(of(l.columns[0].id)));
+      this.sql("UPDATE list_rows SET cells = ?, same_key = ?, name_key = ? WHERE team_id = ? AND list_id = ? AND id = ?", JSON.stringify({ known }), same, name, l.team, l.id, r.id);
     }
   }
 
@@ -507,7 +572,8 @@ export class Lists {
 
   removeRow(team: number, sent: Sent): { id: number } {
     const l = this.must(team, sent.list), id = Number(sent.id);
-    this.sql("UPDATE list_rows SET removed = 1, cells = '{}', run_id = NULL, version = version + 1 WHERE team_id = ? AND list_id = ? AND id = ? AND into_row IS NULL", team, l.id, id);
+    const r = this.row(l, id);
+    if (r) this.sql("UPDATE list_rows SET removed = 1, cells = ?, run_id = NULL, version = version + 1 WHERE team_id = ? AND list_id = ? AND id = ?", this.known(l, cellsOf(r)), team, l.id, id);
     this.sql("DELETE FROM list_values WHERE team_id = ? AND list_id = ? AND row_id = ?", team, l.id, id);
     this.sql("DELETE FROM list_pairs WHERE team_id = ? AND list_id = ? AND (a = ? OR b = ?)", team, l.id, id, id);
     return { id };
@@ -538,8 +604,8 @@ export class Lists {
     this.sql("UPDATE list_pairs SET answer = ? WHERE team_id = ? AND list_id = ? AND a = ? AND b = ?", sent.same ? "same" : "other", team, l.id, a, b);
     if (!sent.same) return { id: a };
     const [to, from] = [this.row(l, a)!, this.row(l, b)!];
-    this.sql("UPDATE list_rows SET cells = '{}', into_row = ?, version = version + 1 WHERE team_id = ? AND list_id = ? AND id = ?", a, team, l.id, b);
-    this.update(l, a, cellsOf(from), { run: from.run_id as number | null, reviewed: !!from.reviewed && !!to.reviewed });
+    this.sql("UPDATE list_rows SET cells = ?, into_row = ?, run_id = NULL, version = version + 1 WHERE team_id = ? AND list_id = ? AND id = ?", this.known(l, cellsOf(from)), a, team, l.id, b);
+    this.join(l, to, from);
     for (const v of this.values(l, b)) this.keepValue(l, a, v.column, v.what, v.cell, null, v.at);
     this.sql("DELETE FROM list_values WHERE team_id = ? AND list_id = ? AND row_id = ?", team, l.id, b);
     // What was open about the second is open about the first now.
@@ -590,7 +656,7 @@ export class Lists {
   /** The user can't make two rows of one thing by mistake. */
   private free(l: List, cells: Cells, but: Value | undefined): void {
     const { same } = this.keys(l, cells);
-    const twin = same ? this.live(l).find((r) => r.same_key === same && r.id !== but) : undefined;
+    const sames = same ? this.live(l).filter((r) => r.same_key === same && r.id !== but) : [], twin = sames.length ? this.sure(l, sames, cells) : undefined;
     if (twin) throw new Problem(`"${cellsOf(twin)[l.columns[0].id]?.text ?? "Another row"}" already has this ${nameOf(l, l.by)}. Change that row instead.`);
   }
 }

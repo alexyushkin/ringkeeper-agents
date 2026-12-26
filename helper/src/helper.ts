@@ -424,7 +424,7 @@ export class Helper {
         for (const s of item.sources) {
           delete s.date;
           if (!web || !s.url) continue;
-          s.readAt = web.readAt(s.url, s.readAt) ?? "";
+          s.readAt = web.readAt(s.url) ?? "";
           const date = web.dateOf(s.url);
           if (date) s.date = date;
         }

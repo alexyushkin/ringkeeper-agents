@@ -156,6 +156,8 @@ interface Gets {
   list?: Filling;
   /** The lists its member may ask for rows. */
   looks?: number[];
+  /** How many results it was to make, if it ended sooner because nothing more was found. */
+  items?: number;
   /** Whether it can hold the client's data: from the client's tools, or from what was made with them. Jobs from before
    * there were lists don't say. */
   client?: boolean;

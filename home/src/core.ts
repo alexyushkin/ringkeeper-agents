@@ -1525,13 +1525,19 @@ export class Core {
       if (list && this.teams.lists.get(Number(run.team_id), list.id) && !item.nothing && !item.rows?.[0]?.some((v) => v.column.toLowerCase() === list.columns[0][1].toLowerCase() && !noValue(v.value))) {
         why.push(`Its row is missing, or "${list.columns[0][1]}" is empty in it. Fill in the first row, or say that nothing more was found.`);
       }
-      // Whoever makes it stops there too, so the job ends with what there is.
-      if (item.nothing && !why.length) this.sql("UPDATE tasks SET items = ? WHERE id = ?", Math.max(n, ...this.newest(t).keys()), t.id);
       if (this.teams.reviewer(Number(run.team_id))) {
         const near = givesAway([...texts, ...wanted.map((w) => w.why)], [...this.teams.ais(), "ChatGPT", ...(isModel(sent.model) ? [sent.model] : []), this.memberName(t), this.helperName(helperId)]);
         if (near) why.push(`It says who or what made it, near: ${near} Leave that out, so the check is fair.`);
       }
+      // Whoever makes it stops there too, so the job ends with what there is. How many it was to make stays known, for when
+      // somebody sends this back.
+      if (item.nothing && !why.length) this.sql("UPDATE tasks SET items = ?, gets = json_set(gets, '$.items', COALESCE(json_extract(gets, '$.items'), items)) WHERE id = ?", Math.max(n, ...this.newest(t).keys()), t.id);
       if (why.length) this.sendBack(t, run, n, version, "code", null, why.join("\n"));
+      // Nobody checks it, so its row is saved now: a stop must not hold it back.
+      else if (list && item.rows?.length && !this.teams.reviewer(Number(run.team_id)) && !this.noRows(t)) {
+        this.keepRows(t, [this.newest(t).get(n)!], false);
+        this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND n = ? AND version = ?", t.id, n, version);
+      }
       this.keepWorking(t, true);
       this.stopAtLimit(t.run_id);
       this.signals.news = true;
@@ -1647,7 +1653,9 @@ export class Core {
       const now = this.newest(t);
       // One that was sent back when it was saved counts as made: this helper did its part.
       const left = this.numbers(t).filter((n) => !now.has(n) || (now.get(n)!.state === "back" && Number(now.get(n)!.handover) !== sent.handover));
-      if (left.length) return { status: "rejected", message: `Not finished yet: ${left.join(", ")} of ${t.items} still to do.` };
+      // It said that there is nothing more, so it stopped there. That came back, and the rest is still to do after it.
+      const ended = [...now.values()].some((p) => p.state === "back" && Number(p.handover) === sent.handover && (JSON.parse(String(p.item)) as Item).nothing);
+      if (left.length && !ended) return { status: "rejected", message: `Not finished yet: ${left.join(", ")} of ${t.items} still to do.` };
       this.settle(t, { helper: helperId, ai });
       return { status: "saved", message: "The job is finished." };
     });
@@ -1909,9 +1917,15 @@ export class Core {
     if (!notes.length) return;
     // A note goes on into other work, and there nobody could tell any more what came from Google, and when.
     if (this.google.of(run.id)) return this.event(Number(run.id), `${this.memberName(t)} wrote ${notes.length === 1 ? "a note" : `${notes.length} notes`} for the team. ${notes.length === 1 ? "It wasn't" : "They weren't"} kept, because this work read from Google.`, { task: Number(t.id) });
-    const { kept, full } = this.teams.documents.keep(Number(run.team_id), Number(t.agent_id), Number(run.id), notes, this.teams.hadClient(Number(run.team_id), t.gets));
+    const { kept, full } = this.teams.documents.keep(Number(run.team_id), Number(t.agent_id), Number(run.id), notes, this.hadClient(Number(run.team_id), t));
     if (kept) this.event(Number(run.id), `${this.memberName(t)} wrote ${kept === 1 ? "a note" : `${kept} notes`} for the team.`, { task: Number(t.id) });
     if (full) this.event(Number(run.id), `${full === 1 ? "A note wasn't" : `${full} notes weren't`} kept, because the team's notes are full. Remove some on the team's page.`, { task: Number(t.id) });
+  }
+
+  /** Why this job can't add to its list. Empty: it can. */
+  private noRows(t: Row): string {
+    const team = Number(this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0].team_id), list = this.teams.lists.get(team, this.teams.filled(t.gets)!.id);
+    return !list ? "the list was deleted" : this.google.of(t.run_id) ? "this work read from Google" : !list.client && this.hadClient(team, t) ? "this job had the client's data, and the list is open to members who read the web" : "";
   }
 
   /** The rows of results that passed go into their list, once each: a result passes only once. guess: none of it counts as
@@ -1921,7 +1935,7 @@ export class Core {
     const items = f ? passed.map((p) => JSON.parse(String(p.item)) as Item).filter((i) => i.rows?.length && !i.nothing) : [];
     if (!f || !items.length) return;
     const team = Number(run.team_id), about = { task: Number(t.id) }, list = this.teams.lists.get(team, f.id);
-    const no = !list ? "the list was deleted" : this.google.of(run.id) ? "this work read from Google" : !list.client && this.teams.hadClient(team, t.gets) ? "this job had the client's data, and the list is open to members who read the web" : "";
+    const no = this.noRows(t);
     if (no) return this.event(Number(run.id), `The rows of "${t.title}" weren't saved, because ${no}.`, about);
     const all = items.map((i) => this.teams.lists.add(team, f, i, { run: Number(run.id), reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
     const sum = (k: "added" | "updated" | "asked" | "beside" | "gone") => all.reduce((n, a) => n + a[k], 0), rows = (n: number) => (n === 1 ? "1 row" : `${n} rows`);
@@ -1939,9 +1953,22 @@ export class Core {
       const may = !!list && (t.kind === "lead" || (t.kind === "member" && this.teams.looks(t.gets).includes(list.id)));
       if (!list || !may || (list.client && this.webJob(t))) return { status: "no", message: "This job can't ask that list." };
       // The user may have closed the list since the job was made. What it gets from now on is the client's data.
-      if (list.client && !this.teams.hadClient(team, t.gets)) this.sql("UPDATE tasks SET gets = json_set(gets, '$.client', json('true')) WHERE id = ?", t.id);
+      if (list.client) this.hasClient(t);
       return this.teams.lists.ask(list, sent);
     });
+  }
+
+  /** This job gets some of the client's data now, which wasn't sure when it was made. */
+  private hasClient(t: Row): void {
+    this.sql("UPDATE tasks SET gets = json_set(gets, '$.client', json('true')) WHERE id = ?", t.id);
+  }
+
+  /** Whether a job had any of the client's data: by itself, or in the results it waited for. One that had the web was never
+   * given such results. */
+  private hadClient(team: number, t: Row): boolean {
+    if (this.teams.hadClient(team, t.gets)) return true;
+    if (this.teams.toolsListed(t.gets).includes(WEB)) return false;
+    return this.sql("SELECT * FROM tasks WHERE run_id = ? AND id <> ? AND id IN (SELECT value FROM json_each(?))", t.run_id, t.id, t.waits_for).some((w) => this.hadClient(team, w));
   }
 
   /** Whether its member reads the web. Such a job never gets anything that can hold the client's data. */
@@ -1953,7 +1980,7 @@ export class Core {
   private clientRun(run: number): boolean {
     const r = this.sql("SELECT team_id, status, once FROM runs WHERE id = ?", run)[0];
     if (!r || r.status === "deleted") return true;
-    return this.sql("SELECT gets FROM tasks WHERE run_id = ?", run).some((t) => this.teams.hadClient(Number(r.team_id), t.gets));
+    return this.sql("SELECT * FROM tasks WHERE run_id = ?", run).some((t) => this.hadClient(Number(r.team_id), t));
   }
 
   /** Whether another team's answer came along that can hold the client's data. */
@@ -2017,7 +2044,13 @@ export class Core {
     this.say(t, n, version, by, agent, "back", why, ai);
     const state: ItemState = this.timesBack(t, n) > limitsOf(run).sendBacks ? "user" : "back";
     this.sql("UPDATE progress SET state = ? WHERE task_id = ? AND n = ? AND version = ?", state, t.id, n, version);
+    if (state === "back") this.goOnLooking(t, n);
     if (by === "code") this.event(Number(run.id), `The home checked result ${n} of "${t.title}": ${oneLine(why, 200)}`, { task: Number(t.id) });
+  }
+
+  /** Somebody doesn't think that there is nothing more: the job is as long again as it was. */
+  private goOnLooking(t: Row, n: number): void {
+    if ((JSON.parse(String(this.newest(t).get(n)!.item)) as Item).nothing) this.sql("UPDATE tasks SET items = COALESCE(json_extract(gets, '$.items'), items) WHERE id = ?", t.id);
   }
 
   private timesBack(t: Row, n: number): number {
@@ -2062,6 +2095,7 @@ export class Core {
         did = "dropped";
       } else if (sent.do === "back") {
         to("back", "back", typed(sent.comment, "What to change", 2_000));
+        this.goOnLooking(t, n);
         did = "sent back";
       } else if (sent.do === "edit") {
         const item = JSON.parse(String(p.item)) as Item;
@@ -3158,7 +3192,7 @@ export class Core {
           before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
       }),
       // Only what the user wrote or added. The list was made without the notes of agents.
-      reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "file" ? r.text : unnamed(r.text) })),
+      reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets).filter((l) => !this.webJob(job) || !this.teams.clientNote(Number(run.team_id), l))).map((r) => ({ ...r, title: unnamed(r.title), text: r.kind === "file" ? r.text : unnamed(r.text) })),
       others: this.itemsOf(job).done.filter((d) => !items.some((p) => p.n === d.n)).map((d) => d.title),
       // Results made from web pages: the reviewer may open their links, and the helper lets it open nothing else.
       ...(this.teams.toolsListed(job.gets).includes(WEB) ? { tools: [WEB] } : {}),
@@ -3176,7 +3210,9 @@ export class Core {
     const g = this.google.of(run.id);
     const google = g ? { google: Number(g.since) + GOOGLE_KEEP } : {};
     // It goes along with the request, so everyone gets it, also the reviewer: it says nothing about who made what.
-    const e = this.eventOf(run.id), team = Number(run.team_id), web = this.webJob(t);
+    const e = this.eventOf(run.id), team = Number(run.team_id);
+    // What a reviewer writes goes to the maker, so it gets no more than the maker may have.
+    const web = this.webJob(t.kind === "review" ? this.task(t.checks)! : t);
     const event = e ? { event: web && this.clientEvent(run.id) ? withoutAnswer(e.details) : e.details } : {};
     if (t.kind === "review") return { ...this.reviewJob(t, run), ...event, ...google };
     const lead = t.kind === "lead";
@@ -3184,6 +3220,8 @@ export class Core {
     // A job from before the home looked at this could still have it on its list.
     const reads = this.teams.reads(t.gets).filter((l) => !web || !this.teams.clientNote(team, l));
     const filling = lead ? undefined : this.teams.filled(t.gets), fills = filling && this.teams.lists.fill(team, filling, `${t.title} ${t.instructions} ${run.request}`, web && this.teams.lists.get(team, filling.id)?.client === true);
+    // The user may have closed the list since the job was made.
+    if (filling && !web && this.teams.lists.get(team, filling.id)?.client) this.hasClient(t);
     const lists = this.teams.lists.told(this.teams.lists.all(team).filter((l) => (lead ? !this.proposal(run.id) : this.teams.looks(t.gets).includes(l.id)) && !(web && l.client)));
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
@@ -3202,7 +3240,7 @@ export class Core {
       results: this.sql(
         `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
          AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, lead ? 1 : 0, t.waits_for,
-      ).filter((m) => !web || !this.teams.hadClient(team, m.gets)).map((m) => {
+      ).filter((m) => !web || !this.hadClient(team, m)).map((m) => {
         const { done: items, dropped } = this.itemsOf(m);
         return { title: String(m.title), member: String(m.member), items, dropped };
       }),

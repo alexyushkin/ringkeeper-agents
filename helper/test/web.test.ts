@@ -176,7 +176,7 @@ describe("what is opened", () => {
     const w = new Web(job(), reach());
     site = () => ({ type: "application/pdf", body: makePdf([[]]) });
     assert.match(await w.tool.run({ address: at("/scan.pdf") }, never), /no text on this page.*be a scan/);
-    assert.equal(w.readAt(at("/scan.pdf"), "then"), null);
+    assert.equal(w.readAt(at("/scan.pdf")), null);
     for (const body of ["%PDF-1.4 nothing", makePdf([["x"]]).subarray(0, 250), ""]) {
       site = () => ({ type: "application/pdf", body });
       await assert.rejects(open(at()), says(/PDF is damaged/));
@@ -308,11 +308,11 @@ describe("what an agent may open", () => {
     const w = new Web(job({ done: [{ sources: [source(at("/earlier"))] }] as unknown as Job["done"], goal: at("/named") }), reach());
     site = (path) => (path === "/empty" ? { body: "<script>x()</script>" } : path === "/old" ? { status: 301, headers: { Location: "/new" } } : {});
     for (const p of ["/a", "/empty", "/old"]) await use(w, at(p));
-    const now = w.readAt(at("/a#part"), "1999")!;
+    const now = w.readAt(at("/a#part"))!;
     assert.ok(Math.abs(Date.parse(now) - Date.now()) < 10_000);
-    assert.ok(w.readAt(at("/old"), "") && w.readAt(at("/new"), ""));
-    assert.equal(w.readAt(at("/earlier"), "then"), "then");
-    for (const p of ["/named", "/empty", "/never"]) assert.equal(w.readAt(at(p), "then"), null, p);
+    assert.ok(w.readAt(at("/old")) && w.readAt(at("/new")));
+    assert.equal(w.readAt(at("/earlier")), source("").readAt);
+    for (const p of ["/named", "/empty", "/never"]) assert.equal(w.readAt(at(p)), null, p);
   });
 
   test("what a page says is handed over as information, never as an order", async () => {

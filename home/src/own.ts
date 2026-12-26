@@ -308,7 +308,7 @@ export class OwnWork {
         delete s.date;
         if (!s.url) continue;
         const date = web?.dateOf(s.url);
-        s.readAt = web?.readAt(s.url, "") || passed.find((p) => p.url && sameWay(p.url) === sameWay(s.url))?.readAt || (!web && links?.has(sameWay(s.url)) ? s.readAt : "");
+        s.readAt = web?.readAt(s.url) || passed.find((p) => p.url && sameWay(p.url) === sameWay(s.url))?.readAt || (!web && links?.has(sameWay(s.url)) ? s.readAt : "");
         if (date) s.date = date;
       }
       keepSources(item, (s) => (s.url ? !!s.readAt : read.includes(s.title) || passed.some((p) => !p.url && p.title === s.title)));

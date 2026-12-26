@@ -808,6 +808,7 @@ function listForm(t, l, p, run) {
   const at = "#/team/" + t.id, was = l || p, old = l ? l.columns : [], theirs = t.agents.some((a) => a.accounts.length || a.asks.length || a.tools.some((x) => x !== "web"));
   const typed = () => [...old.map((c) => ({ key: "c" + c.id, id: c.id, name: document.getElementById("f-c" + c.id).value.trim() })),
     ...document.getElementById("f-more").value.split("\n").map((s) => s.trim()).filter(Boolean).map((name, i) => ({ key: "n" + i, name }))].filter((c) => c.name);
+  let chosen = null;
   form(l ? "Change the list" : "New list", l ? at + "/list/" + l.id : at, "Save", [
     { name: "name", label: "Name of the list", max: 60, value: was && was.name },
     ...old.map((c, i) => ({ name: "c" + c.id, label: i ? "Column " + (i + 1) : "First column: what a row is called by", max: 60, optional: i > 0, value: c.name, hint: i === 1 ? "Empty a column to delete it and all its values." : null })),
@@ -824,8 +825,15 @@ function listForm(t, l, p, run) {
     return at + "/list/" + id;
   }, l ? [el("section", {}, el("button", { class: "quiet", onclick: ask("Delete the list \u201c" + l.name + "\u201d with " + plural(l.rows, "row") + "? It can't be undone.", async () => { await api("edit/remove-list", { team: t.id, id: l.id }); location.hash = at; }) }, "Delete this list"))] : []);
   const by = document.getElementById("f-by");
-  let first = l ? "c" + l.by : p ? "n" + p.by : "";
-  const refill = () => { const now = first || by.value; first = ""; by.replaceChildren(...typed().map((c) => el("option", { value: c.key, selected: c.key === now }, c.name))); };
+  // The lines move while the user types, so the choice goes by the name. A name that is being changed keeps its place.
+  const refill = () => {
+    const all = typed(), now = chosen && (all.find((c) => c.id ? c.key === chosen.key : c.name === chosen.name) || (all.length === chosen.of ? all.find((c) => c.key === chosen.key) : null));
+    chosen = now ? { key: now.key, name: now.name, of: all.length } : null;
+    by.replaceChildren(now ? "" : el("option", { value: "" }, "Choose a column"), ...all.map((c) => el("option", { value: c.key, selected: c === now }, c.name)));
+  };
+  const start = typed(), at0 = start.find((c) => c.key === (l ? "c" + l.by : p ? "n" + p.by : ""));
+  if (at0) chosen = { key: at0.key, name: at0.name, of: start.length };
+  by.addEventListener("change", () => { const all = typed(), c = all.find((x) => x.key === by.value); chosen = c ? { key: c.key, name: c.name, of: all.length } : null; });
   for (const id of ["f-more", ...old.map((c) => "f-c" + c.id)]) document.getElementById(id).addEventListener("input", refill);
   refill();
 }

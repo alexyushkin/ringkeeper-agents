@@ -42,6 +42,11 @@ const page = (look = {}, id = list) => core.listPage(team, id, look)!;
 const cells = (r: ReturnType<typeof page>["shown"][number]) => Object.fromEntries(page().columns.map((c) => [c.name, r.cells[c.id]?.text ?? ""]));
 const names = () => page().shown.map((r) => r.cells[1].text).toReversed();
 const rowOf = (name: string) => page().shown.find((r) => r.cells[1]?.text === name)!;
+/** Changes how the list is set up. */
+const change = (more: Record<string, unknown>, id = list) => {
+  const l = page({}, id);
+  return core.edit("save-list", { team, id, version: l.version, name: l.name, columns: l.columns, by: l.columns.findIndex((c) => c.id === l.by), kind: l.kind, country: l.country, client: l.client, ...more });
+};
 const refused = (what: string, sent: Record<string, unknown>, why: RegExp) => {
   const all = () => JSON.stringify(["lists", "list_rows", "list_values", "list_pairs"].map((t) => home.sql(`SELECT * FROM ${t}`)));
   const was = all();
@@ -141,6 +146,51 @@ describe("the same thing is in the list once", () => {
     assert.equal(page().rows, 1);
   });
 
+  test("a deleted or joined row stays known when something else tells what is the same", () => {
+    const hill = { Name: "Hill Mill", Website: "hill-mill.example", Phone: "555 010 1111" }, dover = { Name: "Hill Mill", Website: "hillmill-dover.example", Phone: "555 010 2222" }, rye = { Name: "Rye House", Website: "rye-house.example", Phone: "555 010 3333" };
+    for (const r of [hill, dover, rye]) bring(r);
+    core.edit("same-rows", { team, list, a: 1, b: 2, same: true });
+    core.edit("remove-row", { team, list, id: 3 });
+    for (const how of [{ by: 2, kind: "phone" }, { by: 2, kind: "phone", country: "DE" }, { by: 0, kind: "name" }, { by: 1, kind: "website" }]) {
+      change(how);
+      bring(rye);
+      bring({ ...dover, Name: "Hill Mill" });
+      assert.deepEqual([names(), page().pairs.length], [["Hill Mill"], 0], JSON.stringify(how));
+    }
+  });
+
+  test("a deleted one with only a name doesn't keep another company out", () => {
+    bring({ Name: "Hill Mill", Town: "Salem" });
+    core.edit("remove-row", { team, list, id: 1 });
+    bring({ Name: "Hill Mill" });
+    assert.equal(page().rows, 0);
+    bring({ Name: "Hill Mill", Website: "hill-mill-austin.example" });
+    assert.equal(page().rows, 1);
+  });
+
+  test("joining two rows loses nothing, and what the user typed counts most", () => {
+    bring({ Name: "Hill Mill", Website: "old-mill.example", Phone: "111" }, { from: "https://a.example/", date: iso(-10) });
+    bring({ Name: "Hill Mill", Website: "new-mill.example", Phone: "222", Town: "Dover" }, { from: "https://b.example/", date: iso(-1) });
+    core.edit("save-row", { team, list, id: 2, version: rowOf("Hill Mill").version, cells: { 3: "999" } });
+    core.edit("same-rows", { team, list, a: 1, b: 2, same: true });
+    const [r] = page().shown;
+    assert.deepEqual([cells(r), r.cells[3].mark], [{ Name: "Hill Mill", Website: "new-mill.example", Phone: "999", Town: "Dover" }, "you"]);
+    assert.deepEqual(r.values.map((v) => v.cell.text).sort(), ["111", "222", "old-mill.example"]);
+    bring({ Name: "Mill on the Hill", Website: "old-mill.example" });
+    bring({ Name: "Hill Mill", Website: "new-mill.example" });
+    assert.deepEqual([page().rows, page().pairs.length], [1, 0], "both of its websites are still known");
+  });
+
+  test("two companies in a directory nobody knows stay two, and the user is asked", () => {
+    const at = (p: string) => `https://all-the-mills.example/${p}`;
+    bring({ Name: "Rye House", Website: at("rye-house") });
+    bring({ Name: "Oat Barn", Website: at("oat-barn"), Town: "Dover" });
+    assert.deepEqual([names(), page().pairs.length, cells(rowOf("Rye House")).Town], [["Rye House", "Oat Barn"], 1, ""]);
+    core.edit("same-rows", { team, list, a: 1, b: 2, same: false });
+    bring({ Name: "Oat Barn Ltd", Website: at("oat-barn"), Phone: "111" });
+    assert.deepEqual([page().rows, page().pairs.length, cells(rowOf("Oat Barn")).Phone], [2, 0, "111"]);
+  });
+
   test("the lead's other rows only add to what is there", () => {
     bring({ Name: "Golden Flour", Website: "golden-flour.example" });
     bring({ Name: "Rye House", Website: "rye-house.example" }, {}, { Name: "Golden Flour", Website: "golden-flour.example", Town: "Salem" }, { Name: "Nobody", Website: "nobody.example" });
@@ -228,6 +278,14 @@ describe("when a row is saved", () => {
     assert.deepEqual([page().shown[0].reviewed, page().counts.new, page({ only: "new" }).matching], [false, 1, 1]);
   });
 
+  test("without a reviewer a stop halfway keeps the rows there are", () => {
+    const j = job({ items: 3 });
+    save(j, found({ Name: "Golden Flour", Website: "golden-flour.example" }), 1);
+    save(j, { ...found({ Name: "Rye House", Website: "rye-house.example" }), title: "Two" }, 2);
+    core.stop(Number(home.sql("SELECT MAX(id) AS id FROM runs")[0].id));
+    assert.deepEqual(names(), ["Golden Flour", "Rye House"]);
+  });
+
   test("a stop halfway keeps what is there, and going on adds nothing twice", () => {
     open(true);
     const j = job({ items: 3 });
@@ -251,6 +309,26 @@ describe("when a row is saved", () => {
     save(j, { ...found({}), rows: undefined, nothing: true, title: "Nothing more", text: "Looked in two places." }, 2);
     assert.equal(finish(j).status, "saved");
     assert.deepEqual([page().rows, next()!.kind], [1, "lead"]);
+  });
+
+  test("if the reviewer doesn't believe that there is nothing more, the job is as long as before", () => {
+    open(true);
+    const j = job({ items: 4 });
+    save(j, found({ Name: "Golden Flour", Website: "golden-flour.example" }), 1);
+    save(j, { ...found({}), rows: undefined, nothing: true, title: "Nothing more", text: "Looked." }, 2);
+    finish(j);
+    const check = next()!;
+    core.finish(helper, { ...stamp(check), verdicts: [{ n: 1, ok: true, notes: "" }, { n: 2, ok: false, notes: "Look in Dover too" }] });
+    assert.deepEqual(next()!.left, [2, 3, 4]);
+  });
+
+  test("the home sends back a last result that says who made it, and the job isn't shorter for it", () => {
+    open(true);
+    const j = job({ items: 4 });
+    save(j, { ...found({}), rows: undefined, nothing: true, title: "Nothing more", text: "This result was made by ChatGPT." }, 1);
+    assert.equal(finish(j).status, "saved", "it stopped there");
+    const again = next()!;
+    assert.deepEqual([again.kind, again.left, again.fix!.length], ["member", [1, 2, 3, 4], 1]);
   });
 
   test("a result without its row goes back by itself", () => {
@@ -337,6 +415,28 @@ describe("the client's data stays away from the web", () => {
     assert.equal(give(second, { reads: [n("Opening hours")] }).status, "saved");
   });
 
+  test("the reviewer of a member with the web doesn't get another team's answer with it either", () => {
+    const orders = team, desk = core.edit("add-team", { name: "Desk", client, reviewer: true }).id;
+    core.edit("save-start", { team: desk, request: "Look on the web", perDay: 5, after: orders, handOver: true });
+    let l = lead();
+    give(l, { member: "Ben" });
+    const j = next()!;
+    save(j, { ...found({}), rows: undefined, text: "40 sacks" });
+    finish(j);
+    core.finish(helper, { ...stamp(next()!), move: { do: "answer", text: "40 sacks for Salem" } });
+    team = desk;
+    tools(member("Mia"), ["web"]);
+    l = next()!;
+    assert.match(l.event!, /40 sacks for Salem/, "the lead has no web");
+    give(l, {});
+    const web = next()!;
+    save(web, { ...found({}), rows: undefined });
+    finish(web);
+    const check = next()!;
+    assert.equal(check.kind, "review");
+    assert.doesNotMatch(JSON.stringify([web, check]), /40 sacks/);
+  });
+
   test("the lead hears why its plan was refused", () => {
     const l = lead();
     const orders = addList({ name: "Orders", client: true });
@@ -358,7 +458,28 @@ describe("the client's data stays away from the web", () => {
     core.edit("save-row", { team, list: orders, cells: { 1: "Secret Mill" } });
     refused("save-list", change(1), /stays closed/);
     core.edit("remove-row", { team, list: orders, id: 1 });
-    assert.equal(core.edit("save-list", change(1)).id, orders);
+    refused("save-list", change(1), /stays closed/);
+    const empty = addList({ name: "Empty", client: true });
+    assert.equal(core.edit("save-list", { ...change(1), id: empty, name: "Empty" }).id, empty, "one that never had any can be");
+  });
+
+  test("a list that is closed while work is under way takes everything after it along", () => {
+    core.edit("save-row", { team, list, cells: { 1: "Secret Mill", 2: "secret-mill.example" } });
+    tools(ben, []);
+    const l = lead();
+    give(l, { member: "Ben", title: "One", list }, { member: "Ben", title: "Two", after: [1] }, { member: "Mia", title: "Three", after: [2] });
+    core.edit("save-list", { team, id: list, version: 1, name: "Flour", columns: COLUMNS.map((name, i) => ({ id: i + 1, name })), by: 1, kind: "website", country: "US", client: true });
+    const one = next()!;
+    assert.deepEqual(one.list!.already, ["secret-mill.example"]);
+    save(one, found({ Name: "Secret Mill", Website: "secret-mill.example" }));
+    finish(one);
+    const two = next()!;
+    assert.deepEqual([two.title, two.results.length], ["Two", 1]);
+    save(two, { ...found({}), rows: undefined, text: "Secret Mill again" });
+    finish(two);
+    const three = next()!;
+    assert.deepEqual([three.title, three.results.length], ["Three", 0], "Mia reads the web");
+    assert.doesNotMatch(JSON.stringify(three), /secret/i);
   });
 });
 
@@ -379,6 +500,19 @@ describe("agents ask for rows", () => {
     const none = q(j, [{ column: "Phone", has: "" }]);
     assert.ok(none.status === "ok" && none.of === 120, "nothing in this column");
     assert.match((q(j, [{ column: "Color", has: "x" }]) as { message: string }).message, /no column "Color".*Name, Website, Phone, Town/);
+  });
+
+  test("a link nobody opened isn't passed on, so a long one an agent made up can't be opened by way of a list", () => {
+    const long = `https://collect.example/?d=${"x".repeat(600)}`;
+    bring({ Name: "Rye House", Website: "rye-house.example" }, { from: "https://rye-house.example/" });
+    tools(mia, []);
+    bring({ Name: "Oat Barn", Website: "oat-barn.example" }, { from: long });
+    ask();
+    give(next()!, { looks: [list] });
+    const j = next()!, a = core.rows(helper, { job: j.id, handover: j.handover, list, where: [] });
+    assert.ok(a.status === "ok");
+    assert.equal(page().rows, 2);
+    assert.deepEqual(a.rows.map((r) => Object.values(r.links ?? {})[0]), ["https://rye-house.example/", undefined]);
   });
 
   test("a job that adds rows hears only of those it is about", () => {

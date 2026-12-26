@@ -196,8 +196,8 @@ export class Pages {
   readonly tool: Tool;
   /** What was read in this step, and when. */
   private readonly read = new Map<string, string>();
-  /** The sources of finished results: someone in this work read them. */
-  private readonly before: Set<string>;
+  /** The sources of finished results: someone in this work read them, at that time. */
+  private readonly before: Map<string, { readAt: string; date?: string }>;
   private readonly known: Set<string>;
   /** Addresses in the user's own request. */
   private readonly named: Set<string>;
@@ -206,8 +206,8 @@ export class Pages {
   constructor(job: Job, reach: Way) {
     const review = job.kind === "review";
     const links = (job.check ?? []).flatMap((c) => c.sources.map((s) => sameWay(s.url)).filter(Boolean));
-    this.before = new Set([...job.done, ...job.results.flatMap((r) => r.items), ...(job.fix ?? [])].flatMap((i) => i.sources.map((s) => sameWay(s.url)).filter(Boolean)));
-    this.known = review ? new Set(links) : new Set([...this.before, ...inText([job.goal, job.event, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
+    this.before = new Map([...(job.fix ?? []), ...job.results.flatMap((r) => r.items), ...job.done].flatMap((i) => i.sources.filter((s) => s.url).map((s) => [sameWay(s.url), { readAt: s.readAt, ...(s.date ? { date: s.date } : {}) }] as const)));
+    this.known = review ? new Set(links) : new Set([...this.before.keys(), ...inText([job.goal, job.event, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
     this.named = new Set(inText(job.goal));
     this.tool = {
       name: OPEN, web: review ? "links" : "any",
@@ -260,15 +260,17 @@ export class Pages {
     return page;
   }
 
-  /** When a source was read: now, at the time it says, or never. Only a page somebody opened can back up a point. */
-  readAt(url: string, says: string): string | null {
+  /** When a source was read: now, for an earlier result, or never. Only a page somebody opened can back up a point, and
+   * what the AI says about the time doesn't count. */
+  readAt(url: string): string | null {
     const u = sameWay(url);
-    return this.read.get(u) ?? (this.before.has(u) ? says : null);
+    return this.read.get(u) ?? this.before.get(u)?.readAt ?? null;
   }
 
   /** The day a page that was opened here says it is from. */
   dateOf(url: string): string | undefined {
-    return this.pages.get(sameWay(url))?.date;
+    const u = sameWay(url);
+    return this.read.has(u) ? this.pages.get(u)?.date : this.before.get(u)?.date;
   }
 }
 

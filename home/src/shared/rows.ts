@@ -48,7 +48,7 @@ export interface ListPlan {
 /** Pages there belong to the site, not to the company they are about. */
 const NOT_THEIRS = new RegExp(`(?:^|\\.)(?:${["facebook", "fb", "instagram", "linkedin", "twitter", "x", "threads", "tiktok", "youtube", "youtu", "pinterest", "snapchat", "reddit", "vk", "xing", "whatsapp", "wa", "telegram", "t",
   "yelp", "yellowpages", "whitepages", "superpages", "yell", "gelbeseiten", "pagesjaunes", "bbb", "manta", "mapquest", "foursquare", "tripadvisor", "trustpilot", "nextdoor", "angi", "angieslist", "homeadvisor", "thumbtack", "houzz",
-  "opentable", "doordash", "ubereats", "grubhub", "etsy", "ebay", "amazon", "alibaba", "crunchbase", "dnb", "zoominfo", "glassdoor", "indeed", "chamberofcommerce", "birdeye", "linktr", "wikipedia", "google", "goo", "bing", "apple"].join("|")})\\.[a-z]{2,4}(?:\\.[a-z]{2})?$`);
+  "opentable", "doordash", "ubereats", "grubhub", "etsy", "ebay", "amazon", "alibaba", "crunchbase", "dnb", "zoominfo", "glassdoor", "indeed", "chamberofcommerce", "birdeye", "linktr", "europages", "kompass", "cylex", "hotfrog", "brownbook", "citysearch", "merchantcircle", "porch", "buildzoom", "bark", "checkatrade", "trustatrader", "opencorporates", "bizapedia", "buzzfile", "11880", "dastelefonbuch", "dasoertliche", "wikipedia", "google", "goo", "bing", "apple"].join("|")})\\.[a-z]{2,4}(?:\\.[a-z]{2})?$`);
 
 function website(v: string): string {
   const word = v.trim().split(/\s+/).find((w) => w.includes(".")) ?? "";
@@ -60,6 +60,20 @@ function website(v: string): string {
     return "";
   }
 }
+
+/** Whether an address leads to a page inside a site, as in a directory, and not to its front page. */
+export function inside(v: string): boolean {
+  const word = v.trim().split(/\s+/).find((w) => w.includes(".")) ?? "";
+  try {
+    const u = new URL(/^[a-z]+:\/\//i.test(word) ? word : `https://${word}`);
+    return u.pathname !== "/" || u.search !== "";
+  } catch {
+    return false;
+  }
+}
+
+/** Whether two cleaned names can be the same one, written longer and shorter. */
+export const alike = (a: string, b: string): boolean => !a || !b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
 
 /** What a country's numbers begin with from abroad, and what is written before them inside the country, where that isn't 0. */
 const PHONES: Record<string, [code: string, inside?: string]> = {
@@ -73,7 +87,8 @@ export const COUNTRIES = Object.keys(PHONES);
 function phone(v: string, country: string): string {
   // Without an extension, and only the first of several.
   const one = /\+?\d[\d\s().\-\u00a0/]{5,}/.exec(v.replace(/(?:ext|extension|x)\.?\s*\d+\s*$/i, ""))?.[0].split(/\s+\/\s+|\/(?=\s*[+(]?\d{3,}[\s)-])/)[0] ?? "";
-  let digits = one.replace(/\D/g, "");
+  // "+44 (0)20 ...": that 0 is only for calls inside the country.
+  let digits = (/^(?:\+|00)/.test(one) ? one.replace(/\(\s*0\s*\)/, "") : one).replace(/\D/g, "");
   if (digits.length < 7) return "";
   if (one.startsWith("+")) return digits;
   const [code, inside = "0"] = PHONES[country] ?? [""];
@@ -108,10 +123,12 @@ export const noValue = (v: string) => !v.trim() || NO_VALUE.test(v.trim());
 const time = (s: string | undefined) => (s ? Date.parse(s) || 0 : 0);
 
 /** Whether one source is newer than another. The same page read again later counts as newer. A page that names no date
- * says nothing about that. What was read without a date was there when it was read, so only a later day is newer. */
+ * says nothing about that. What was read without a date was there when it was read, so only a later day is newer. Where it
+ * isn't known when the first one was read, nothing is newer. */
 function newer(came: Cell, now: Cell): boolean {
   if (came.url ? !!now.url && sameWay(came.url) === sameWay(now.url) : !now.url && came.title === now.title) return time(came.readAt) > time(now.readAt);
-  return !!came.date && time(came.date) > time(now.date || now.readAt);
+  const at = time(now.date || now.readAt);
+  return !!came.date && at > 0 && time(came.date) > at;
 }
 
 /** What happens to a value when an agent brings another one for the same row.
