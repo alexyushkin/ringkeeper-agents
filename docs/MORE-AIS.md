@@ -1,13 +1,15 @@
-# More AIs: the report
+# More AIs: the report from before building
 
-Written on December 25, 2026, from each vendor's own pages as they were that day. **Nothing of this is built, and no AI was asked.** It waits for the owner's OK.
+Written on December 25, 2026, from each vendor's own pages as they were that day. It shows why things were chosen. Prices and terms change, so look at a vendor's own page before you rely on a number here.
+
+**What became of it:** the owner agreed to points 1, 2, 4, 5 and 6, and they were built from version 0.1.7 on. Keys for OpenAI, Grok, Groq and Mistral came along later, and the US address of MiniMax was left out. Grok's own program stays out until it can be locked to one folder on Windows. What is there now is in [GUIDE.md](GUIDE.md), and the reasons are in [DECISIONS.md](DECISIONS.md).
 
 ## In short
 
 | AI | Can it do client work? | What it costs you | My suggestion |
 |---|---|---|---|
 | OpenRouter, which is built already | Yes, with providers that neither train on nor keep what they get | $0 with one free model, or $5.80 once | Test it for real first |
-| MiniMax, international, with a plan or pay-as-you-go key | No. Its terms allow using content to improve its services, and I found no way to opt out | Your $5 left | Only for practice and your own projects |
+| MiniMax, international, with a plan or pay-as-you-go key | No. Its terms allow using content to improve its services, and I found no way to opt out | A plan, or pay as you go | Only for practice and your own projects |
 | MiniMax, US address, pay-as-you-go only | Yes. By default nothing is kept, and it is processed only in the US | About 50% more than the international one | The one to use for clients |
 | Gemini with a free key | No. It trains on it, and people may read it | $0 | Only for practice and your own projects |
 | Gemini with a paid key | Only if you accept that Google keeps it for 55 days. It doesn't train on it | From [$0.10 per million tokens](https://aistudio.google.com/docs/pricing) in, prepaid from $5 | Off until you allow it for a client |
@@ -79,7 +81,7 @@ Each one needs your OK first.
 | Test | What it uses |
 |---|---|
 | OpenRouter, the free model | 5 questions, $0 |
-| MiniMax with your key | 5 questions, less than 5 cents of your $5 |
+| MiniMax with your key | 5 questions, less than 5 cents |
 | Codex makes one picture, and a second one with a reviewer | 4 questions, of which 2 make pictures. About as much of your plan as 10 normal ones |
 | Grok | None yet, because of the missing lock |
 
@@ -91,9 +93,3 @@ Gemini, the US address of MiniMax and all the later ones would be tested with fa
 2. The connector, with MiniMax and Gemini, and the real OpenRouter test.
 3. Pictures with Codex, then through OpenRouter.
 4. Grok's program, once it can be locked on Windows.
-
-## What I need from you
-
-1. Is this order right, and may I build 1 to 3?
-2. Is it right that Gemini's paid key stays off for clients until you allow it, because of the 55 days?
-3. May I leave Grok's program out until it has a lock on Windows?
