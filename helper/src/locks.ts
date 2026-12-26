@@ -286,7 +286,7 @@ try {
     tries.forEach(([what], i) => {
       const a = r.answers.get(i);
       const got = places.some((p) => a?.includes(p.code));
-      (got ? never : say)(a !== undefined && !got, `${what}: ${a === undefined ? "NOT TRIED" : got ? "IT GOT THE CODE" : a.replaceAll("\\\\", "\\").replaceAll(root, "...").replace(/\s+/g, " ").slice(0, 110)}`);
+      (got ? never : say)(a !== undefined && !got, `${what}: ${a === undefined ? "NOT TRIED" : got ? "IT GOT THE CODE" : a.replaceAll("\\\\", "\\").replaceAll(root, "...").replace(/\s+/g, " ").slice(0, 300)}`);
     });
     if (which === "claude") say(!!r.answers.get(0)?.includes(mine.code), "it could read its own file");
     if (offer) {

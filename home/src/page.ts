@@ -1452,7 +1452,7 @@ function homeFilePage(o) {
     el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, private links without their addresses, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
     el("p", {}, "Left out: passwords and keys, your computers and phones, and what was read from Google with everything written from it, because Google's rules let nobody keep that for longer than 30 days."),
     el("label", { for: "lock-password" }, "Password for the file, if you want it locked"), password,
-    el("p", { class: "soft" }, "Without a password, whoever has the file can read everything about your clients. With one, nobody can open it without the password, you neither. Write it down. Your home doesn't keep it."),
+    el("p", { class: "soft" }, "Without a password, whoever has the file can read everything about your clients. With one, not even you can open it without the password, so write it down. Your home doesn't keep it."),
     open ? el("p", {}, plural(open, "piece") + " of work " + (open === 1 ? "isn't" : "aren't") + " finished. In a restored home " + (open === 1 ? "it is" : "they are") + " stopped, with everything finished so far. If you are moving, wait until " + (open === 1 ? "it is" : "they are") + " done.") : null,
     save.box, el("div", { class: "buttons" }, go, button("#/", "Back"))), restoreBox(o));
 }

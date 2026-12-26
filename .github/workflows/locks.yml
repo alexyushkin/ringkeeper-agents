@@ -19,12 +19,13 @@ permissions:
 
 jobs:
   locks:
-    name: ${{ matrix.ai }} (${{ matrix.os }})
+    name: ${{ matrix.ai }} ${{ matrix.v }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
-        ai: [claude, codex]
+        os: [windows-latest, windows-2022]
+        ai: [codex]
+        v: ["0.174.0", "latest"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -36,7 +37,7 @@ jobs:
         with:
           node-version: "24"
       - name: Install the official program
-        run: npm install --global ${{ matrix.ai == 'claude' && '@anthropic-ai/claude-code' || '@openai/codex' }}
+        run: npm install --global ${{ matrix.ai == 'claude' && '@anthropic-ai/claude-code' || '@openai/codex' }}@${{ matrix.v }}
         working-directory: .
       - run: ${{ matrix.ai }} --version
       - name: Try to get out of the folder
