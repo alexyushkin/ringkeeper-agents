@@ -101,7 +101,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
 .answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}.made{margin:.5rem 0}.made>a{display:inline-block}.made img{max-height:30rem;width:auto}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
-.client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
+.client{margin:0;border-top:1px solid var(--line)}h2+.client{border-top:0}.client>summary{padding:.65rem 0}.client>summary h3{display:inline;margin-right:.6rem}.client>.under{margin-bottom:.9rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
 .item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
@@ -530,14 +530,20 @@ function askBox(o) {
     el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT), go);
 }
 
-/** Each client or project, and its teams under it. Every link says which of the two it is about. */
+/** What the user folded or unfolded, by client. Without that, only a short list is open: one client with up to three teams. */
+const folds = new Map();
+
+/** Each client or project, and its teams folded under it. Every link says which of the two it is about. */
 function teamList(o) {
+  const few = o.clients.length === 1 && o.teams.length <= 3;
   return el("section", {}, el("h2", {}, "Clients and their teams"),
     o.clients.map((c) => {
       const mine = o.teams.filter((t) => t.clientId === c.id);
-      return el("div", { class: "client" }, el("div", { class: "row" }, el("h3", {}, c.name), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client")),
+      const open = folds.has(c.id) ? folds.get(c.id) : few;
+      return el("details", { class: "client", open, ontoggle: (e) => { if (e.target.open !== open || folds.has(c.id)) folds.set(c.id, e.target.open); } },
+        el("summary", {}, el("h3", {}, c.name), el("span", { class: "soft" }, mine.length ? plural(mine.length, "team") : "No team yet")),
         el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("div", { class: "row" }, el("a", { href: "#/team/" + t.id }, t.name), el("a", { href: "#/team/" + t.id + "/name", "aria-label": "Rename the team " + t.name + ", for " + c.name }, "Rename team")), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
-        el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"))));
+        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client"))));
     }),
     el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
 }
