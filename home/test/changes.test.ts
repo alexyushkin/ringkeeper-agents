@@ -523,3 +523,34 @@ test("what was asked before an update of the home is still there after it", () =
   assert.equal(status(), "asked");
   go();
 });
+
+describe("work that goes on after it stopped", () => {
+  test("a change is asked for again, also one that was approved before", () => {
+    made(want(7), want(8));
+    decide("approve");
+    core.stop(run);
+    assert.deepEqual([status(0), status(1)], ["dropped", "dropped"]);
+    core.carryOn(run);
+    assert.deepEqual([status(0), status(1), jobStatus(), offered()], ["asked", "asked", "asking", null]);
+    decide("decline", 1);
+    go();
+    end("done");
+    assert.deepEqual([status(0), jobStatus()], ["done", "done"]);
+    assert.equal(rows().length, 2, "nothing is there twice");
+  });
+
+  test("one that was made, declined or may have gone through isn't asked for again", () => {
+    made(want(7), want(8), want(9));
+    go();
+    end("done");
+    decide("decline", 1);
+    decide("approve", 2);
+    start(a, 2);
+    core.stop(run);
+    end("unsure", {}, a, 2);
+    core.carryOn(run);
+    assert.deepEqual([status(0), status(1), status(2), offered(), jobStatus()], ["done", "declined", "unsure", null, "asking"]);
+    decide("happened", 2);
+    assert.equal(jobStatus(), "done");
+  });
+});

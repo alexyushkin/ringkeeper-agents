@@ -226,7 +226,7 @@ describe("each limit, one at a time: it stops, says why, and shows what is finis
   const stopped = (why: RegExp) => {
     assert.equal(page().status, "limit");
     assert.match(page().note, why);
-    assert.match(page().note, /To go further, raise the limit on the team's page and ask again\.$/);
+    assert.match(page().note, /Press Go on to carry on from here\.$/);
     nothing();
     assert.equal(core.nextWake(), null);
   };
@@ -279,5 +279,107 @@ describe("each limit, one at a time: it stops, says why, and shows what is finis
   test("a cost nobody can measure is unknown, never zero", () => {
     ask();
     assert.equal(page().cost, null);
+  });
+});
+
+describe("work that ended early goes on where it stopped", () => {
+  const limits = (l: Partial<typeof DEFAULT_LIMITS>) => core.edit("save-team", { team: 1, name: "First team", ...DEFAULT_LIMITS, ...l });
+  const titles = () => page().jobs.map((j) => [j.title, j.status]);
+
+  test("after a stop: what is finished stays, and only the rest is made", () => {
+    plan(job("Rent", 3), job("Later", 1, 1));
+    const first = take();
+    save(first, 1);
+    core.stop(run);
+    assert.ok(page().more);
+    core.takeSignals();
+    core.carryOn(run);
+    assert.equal(core.takeSignals().look, true, "the helpers are told");
+    assert.deepEqual([page().status, page().note, page().endedAt, page().more], ["working", "", null, null]);
+    assert.equal(save(first, 2), "moved", "the computer that had it before the stop is out");
+    const again = take();
+    assert.deepEqual([again.id, again.left, again.done.map((d) => d.text)], [first.id, [2, 3], ["TEXT-1"]]);
+    make(again);
+    make(take());
+    turn(take(), { do: "answer", text: "All done" });
+    assert.deepEqual([page().status, page().answer], ["done", "All done"]);
+    assert.throws(() => core.carryOn(run), /can't go on/);
+  });
+
+  test("at the limit of jobs: the lead plans on with what is there, and gets the team's limit once more", () => {
+    limits({ jobs: 1 });
+    plan(job("One"));
+    make(take());
+    turn(take(), { do: "give_work", jobs: [job("Two")] });
+    assert.equal(page().status, "limit");
+    assert.deepEqual(page().more, { ...DEFAULT_LIMITS, jobs: 1 });
+    core.carryOn(run);
+    assert.equal(page().limits.jobs, 2);
+    const lead = take();
+    assert.deepEqual([lead.title, lead.jobsLeft, lead.results.map((r) => r.title)], ["Plan what is left", 1, ["One"]]);
+    turn(lead, { do: "give_work", jobs: [job("Two")] });
+    make(take());
+    turn(take(), { do: "give_work", jobs: [job("Three")] });
+    assert.equal(page().status, "limit", "it stops again, and doesn't go on by itself");
+  });
+
+  test("at the limit of waiting, the days since then don't count", () => {
+    limits({ waitingDays: 1 });
+    plan(job("One"));
+    home.clock.now += DAY + MINUTE;
+    core.tick();
+    assert.equal(page().status, "limit");
+    home.clock.now += 20 * DAY;
+    core.carryOn(run);
+    core.tick();
+    assert.equal(page().status, "working");
+    make(take());
+    home.clock.now += 4 * DAY;
+    core.tick();
+    assert.equal(page().status, "limit");
+  });
+
+  test("after a problem, the job is tried again from the start of its three times", () => {
+    plan(job("One"));
+    for (let i = 0; i < 3; i++) core.giveBack(a, { ...stamp(take()), why: "failed", message: "It broke" });
+    assert.equal(page().status, "stuck");
+    assert.match(page().note, /press Go on\.$/);
+    core.carryOn(run);
+    core.giveBack(a, { ...stamp(take()), why: "failed", message: "It broke" });
+    assert.equal(page().status, "working");
+    make(take());
+    assert.equal(take().kind, "lead");
+  });
+
+  test("results that nobody got to check are checked, and not made again", () => {
+    open(true);
+    plan(job("Rent", 2));
+    make(take());
+    const check = take();
+    assert.equal(check.kind, "review");
+    core.stop(run);
+    core.carryOn(run);
+    assert.equal(shown("Rent").status, "checking");
+    const again = take();
+    assert.deepEqual([again.kind, again.id === check.id, again.check!.map((c) => c.n)], ["review", false, [1, 2]]);
+    core.finish(a, { ...stamp(again), verdicts: again.check!.map((c) => ({ n: c.n, ok: true, notes: "" })) });
+    assert.equal(shown("Rent").status, "done");
+    assert.equal(titles().filter(([t]) => t === "Put the answer together").length, 1);
+  });
+
+  test("a question of the lead's is asked again, and work whose team is gone can't go on", () => {
+    ask();
+    turn(take(), { do: "ask", text: "Which town?" });
+    core.stop(run);
+    core.carryOn(run);
+    nothing();
+    core.reply(run, { n: 1, text: "Harborville" });
+    assert.equal(take().asked![0].answer, "Harborville");
+    core.stop(run);
+    const other = core.edit("add-team", { name: "Other", client: core.teamPage(1)!.client.id, reviewer: false }).id;
+    assert.ok(other);
+    core.edit("remove-team", { team: 1 });
+    assert.equal(page().more, null);
+    assert.throws(() => core.carryOn(run), /can't go on/);
   });
 });

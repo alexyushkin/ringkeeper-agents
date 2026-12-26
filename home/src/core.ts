@@ -354,6 +354,8 @@ export interface RunPage {
   note: string;
   answer: string | null;
   limits: Limits;
+  /** What it may use if the user lets it go on after it ended early. null: it can't go on. */
+  more: Limits | null;
   jobsUsed: number;
   /** Milliseconds in which a computer worked on it, and in which it waited. */
   worked: number;
@@ -527,12 +529,13 @@ export class Core {
     if (!this.sql("SELECT 1 FROM clients WHERE own = 1").length || this.sql("SELECT 1 FROM teams WHERE client_id NOT IN (SELECT id FROM clients)").length) throw damaged();
     this.changes.markAll();
     const open = this.sql("SELECT * FROM runs WHERE status = 'working'");
-    const approved = this.sql("SELECT id FROM actions WHERE status = 'approved'");
+    const changes = this.sql("SELECT id, status FROM actions WHERE status IN ('planned', 'asked', 'approved')");
     for (const run of open) this.endRun(run, "stopped", "This was still open when the home was saved, so it stopped here. The other home may have gone on with it. Everything finished until then is kept.");
     // Left over where a job went on while the file was being saved.
     this.sql("UPDATE tasks SET status = 'stopped' WHERE status IN ('waiting', 'working', 'checking', 'asking', 'changing')");
     this.sql("UPDATE actions SET status = 'dropped', ended_at = ? WHERE status IN ('planned', 'asked', 'approved')", this.now());
-    for (const a of approved) this.sql("UPDATE actions SET note = ? WHERE id = ?", "You approved it, and it wasn't made yet when the home was saved. The other home may have made it since. Look there before you ask for it again.", a.id);
+    // Not the usual note: with this one, a change isn't taken up again if the user lets the work go on here.
+    for (const a of changes) this.sql("UPDATE actions SET note = ? WHERE id = ?", `${a.status === "approved" ? "You approved it, and it" : "It"} wasn't made yet when the home was saved. The other home may have made it since. Look there before you ask for it again.`, a.id);
     this.sql("DELETE FROM settings WHERE key = 'restoring'");
     this.event(0, "This home was restored from a file.");
     const count = (q: string) => Number(this.sql(`SELECT COUNT(*) AS n FROM ${q}`)[0].n);
@@ -1061,6 +1064,46 @@ export class Core {
       if (!run) return false;
       this.endRun(run, "stopped", "You stopped this. Everything finished before that is kept.");
       return true;
+    });
+  }
+
+  /** What work that ended early may use if it goes on: the team's limits once more. null: it can't. */
+  private moreFor(run: Row): Limits | null {
+    if (!["limit", "stuck", "stopped"].includes(String(run.status)) || this.proposal(run.id) || this.google.ever(run.id)?.gone_at) return null;
+    const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", run.team_id)[0];
+    return team ? limitsOf(team) : null;
+  }
+
+  /** The user's button: work that ended early goes on where it stopped. What is finished isn't made again, and nothing
+   * that was approved before counts any more. */
+  carryOn(runId: number): { id: number } {
+    return this.tx(() => {
+      this.expire();
+      const run = this.sql("SELECT * FROM runs WHERE id = ?", runId)[0];
+      const more = run && this.moreFor(run);
+      if (!more) throw new Problem("This work can't go on. It may be going on already, or its team was removed. Reload the page.");
+      if (!RUN_CHANGES[run.status as RunStatus].includes("working")) throw new Error(`A run can't go from ${run.status} to working.`);
+      const limits: Limits = {
+        ...more, jobs: this.jobsUsed(runId) + more.jobs, minutes: Math.ceil(Number(run.worked) / MINUTE) + more.minutes, waitingDays: Math.ceil(Number(run.waited) / DAY) + more.waitingDays,
+      };
+      // The time in between was neither work nor waiting.
+      this.sql("UPDATE runs SET status = 'working', note = '', ended_at = NULL, counted_to = ?, limits = ? WHERE id = ?", this.now(), JSON.stringify(limits), runId);
+      this.event(runId, `You let this go on. From here it may use ${more.jobs} more jobs, ${more.minutes} more minutes of work and ${more.waitingDays} more ${more.waitingDays === 1 ? "day" : "days"} of waiting.`);
+      const made: Row[] = [];
+      // Checks aren't taken up again: a job whose results still need one gets a new one.
+      for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('stopped', 'stuck') AND kind <> 'review' ORDER BY id", runId)) {
+        for (const a of this.changes.ofJob(t)) if (a.status === "dropped" && a.note === WORK_OVER) this.changes.to(a, "planned");
+        const asked = t.kind === "lead" && this.sql("SELECT 1 FROM questions WHERE task_id = ? AND answer IS NULL", t.id).length > 0;
+        const whole = t.kind === "member" && !this.itemsOf(t).left.length;
+        this.jobTo(t, asked ? "asking" : whole ? "checking" : "waiting", { givenBack: true, failures: 0 });
+        this.sql("UPDATE tasks SET failed_on = '[]', others_until = NULL WHERE id = ?", t.id);
+        if (whole) made.push(this.task(t.id)!);
+      }
+      // Only now, when all of them are open again: the last one that is finished calls the lead.
+      for (const t of made) this.settle(t);
+      if (!this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing') LIMIT 1", runId).length) this.addLeadJob(runId, Number(run.team_id), "Plan what is left");
+      this.signals = { look: true, news: true };
+      return { id: runId };
     });
   }
 
@@ -1764,7 +1807,7 @@ export class Core {
         this.changes.to(a, "failed", { note: `Ringkeeper Connect on ${name} didn't allow it, so nothing was changed. The helper's window there says why.` });
         tell(`Ringkeeper Connect on ${name} didn't allow the change, so nothing was changed. ${what}.`);
       } else if (!goesOn) {
-        this.changes.to(a, "dropped", { note: "It wasn't made, because the work was over." });
+        this.changes.to(a, "dropped", { note: WORK_OVER });
       } else if (how === "board") {
         this.changes.to(a, "asked", { note: "It wasn't made yet. For this client, Ringkeeper Connect also needs your yes on your Ringkeeper Board. Approve it there first, then here again." });
         tell(`The change waits for your yes on your Ringkeeper Board. ${what}.`);
@@ -2542,7 +2585,7 @@ export class Core {
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
-      limits: limitsOf(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
+      limits: limitsOf(r), more: this.moreFor(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
       proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null ? null : readPlan(JSON.parse(String(proposal.data))), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
       google: google ? { until: Number(google.gone_at ?? Number(google.since) + GOOGLE_KEEP), gone: google.gone_at !== null } : null,
@@ -2849,13 +2892,14 @@ export class Core {
   private endRun(run: Row, to: RunStatus, note: string): void {
     if (!RUN_CHANGES[run.status as RunStatus].includes(to)) throw new Error(`A run can't go from ${run.status} to ${to}.`);
     if (to !== "done") note += this.soFar(run);
-    if (to === "limit") note += " To go further, raise the limit on the team's page and ask again.";
+    if (to === "limit") note += " Press Go on to carry on from here.";
+    if (to === "stuck") note += " Once that is fixed, press Go on.";
     for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run.id)) {
       this.jobTo(t, "stopped", {});
       // One that was started goes on to its end: whether it happened still matters.
     }
     for (const a of this.sql("SELECT * FROM actions WHERE task_id IN (SELECT id FROM tasks WHERE run_id = ?) AND status IN ('planned', 'asked', 'approved')", run.id)) {
-      this.changes.to(a, "dropped", { note: "It wasn't made, because the work was over." });
+      this.changes.to(a, "dropped", { note: WORK_OVER });
     }
     this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, this.google.lock(run.id, note), this.now(), run.id);
     if (note) this.event(Number(run.id), note);
@@ -3078,6 +3122,7 @@ const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
 /** So many pieces of work are on one page of the list. */
 export const WORK_SHOWN = 10;
+const WORK_OVER = "It wasn't made, because the work was over.";
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
 const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
 
