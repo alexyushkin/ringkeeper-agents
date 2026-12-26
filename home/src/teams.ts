@@ -3,7 +3,7 @@
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
 import { checkable, close, MAX_RULE, opposite, sameRule } from "./learn.ts";
 import type { Row, Sql, Value } from "./core.ts";
-import { CLAUDE_MODELS, LEVELS_CHECKED, MAX_BACKUPS, PAID, isEffort, isLevel, isModel, levelWords } from "./shared/models.ts";
+import { CLAUDE_MODELS, LEVELS_CHECKED, MAX_BACKUPS, NEEDS_YES, OWN_ONLY, PAID, isEffort, isLevel, isModel, levelWords } from "./shared/models.ts";
 import type { Backup, Effort, Level, Model } from "./shared/models.ts";
 import { backupsOf } from "./switching.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
@@ -165,6 +165,8 @@ export interface TeamPage extends TeamDocuments {
     tools: string[]; asks: string[]; accounts: (Ticked & { name: string })[]; tied: TiedTo }[];
   /** Which AIs may work for this team. by: the agents the user chose it for. data: where it sends what it works with. */
   ais: { ai: string; connected: boolean; paid: boolean; on: boolean; by: string[]; data: string }[];
+  /** AIs on the user's computers that never work for a client. Empty for the user's own team. */
+  notHere: string[];
   /** When those words about the data were last checked. */
   dataChecked: string;
   /** What each level means for these AIs, and when that was last checked. */
@@ -522,7 +524,7 @@ export class Teams {
         instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.alone(Number(a.id), "tools"), asks: this.alone(Number(a.id), "asks"),
         accounts: this.accounts.ticked(Number(a.id)).map((x) => ({ ...x, name: this.accounts.name(Number(t.client_id), x.account) })), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
-      ais: this.teamAis(id), dataChecked: DATA_CHECKED, levels: { words: levelWords(this.ais()), checked: LEVELS_CHECKED }, models: this.models(),
+      ais: this.teamAis(id), notHere: this.isOwn(id) ? [] : this.connected().filter((ai) => OWN_ONLY.includes(ai)), dataChecked: DATA_CHECKED, levels: { words: levelWords(this.ais()), checked: LEVELS_CHECKED }, models: this.models(),
       // Only computers have a key. The home itself, which may be among them, does no job that is tied.
       computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' AND key_hash IS NOT NULL ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
@@ -744,6 +746,8 @@ export class Teams {
     const others = this.agents(team).filter((a) => a.id !== before?.id);
     if (others.some((a) => same(a.name, name))) throw new Problem(`There is already someone called ${name} in this team.`);
     const ai = this.chosenAi(sent, before);
+    const not = this.isOwn(team) ? undefined : [ai.main, ...ai.backups.map((b) => b.ai)].find((x) => OWN_ONLY.includes(x));
+    if (not) throw new Problem(`${not} may learn from what it gets, so it never works for a client. Choose another AI.`);
     if (!before) return { id: this.addAgent(team, name, "member", how, ai) };
     // The same again, for example because our answer was lost: nothing to do.
     if (before.name === name && before.instructions === how && JSON.stringify(ai) === JSON.stringify(aiOf(before))) return { id: Number(before.id) };
@@ -785,9 +789,15 @@ export class Teams {
   mayUse(team: number): (ai: string) => boolean {
     const [t] = this.sql("SELECT t.ais, t.removed, c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team);
     const list = t.ais === null ? null : (JSON.parse(String(t.ais)) as string[]);
-    const paid = !!(t.own || t.removed) && this.sql("SELECT 1 FROM settings WHERE key = 'own'").length > 0;
+    const key = !!(t.own || t.removed) && this.sql("SELECT 1 FROM settings WHERE key = 'own'").length > 0;
     const named = this.agents(team).flatMap((a) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai)]);
-    return (ai) => named.includes(ai) || (list ? list.includes(ai) : paid || !PAID.includes(ai));
+    // The key of the home is one for OpenRouter.
+    return (ai) => (!!t.own || !OWN_ONLY.includes(ai)) && (named.includes(ai) || (list ? list.includes(ai) : (key && ai === "OpenRouter") || !NEEDS_YES.includes(ai)));
+  }
+
+  /** Whether a team does the user's own work, and no client's. */
+  isOwn(team: number): boolean {
+    return Number(this.sql("SELECT c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team)[0].own) === 1;
   }
 
   /** The AIs of the computers and of the home itself. */
@@ -799,7 +809,8 @@ export class Teams {
   private teamAis(team: number): TeamPage["ais"] {
     const may = this.mayUse(team), connected = this.connected();
     const named = this.agents(team).flatMap((a) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai)].filter((ai) => ai !== "any").map((ai) => ({ ai, name: String(a.name) })));
-    return [...new Set([...this.ais(), ...named.map((n) => n.ai)])].map((ai) => ({ ai, connected: connected.includes(ai), paid: PAID.includes(ai), on: may(ai), by: [...new Set(named.filter((n) => n.ai === ai).map((n) => n.name))], data: dataUse(ai) }));
+    const own = this.isOwn(team);
+    return [...new Set([...this.ais(), ...named.map((n) => n.ai)])].filter((ai) => own || !OWN_ONLY.includes(ai)).map((ai) => ({ ai, connected: connected.includes(ai), paid: PAID.includes(ai), on: may(ai), by: [...new Set(named.filter((n) => n.ai === ai).map((n) => n.name))], data: dataUse(ai) }));
   }
 
   /** Another team for a client that has one already: it may use what the user allowed for that client before. An AI that
@@ -815,7 +826,7 @@ export class Teams {
   allowBefore(paid = false): void {
     const now = this.connected();
     if (!now.length) return;
-    const free = now.filter((a) => !PAID.includes(a));
+    const free = now.filter((a) => !NEEDS_YES.includes(a));
     if (free.length) this.sql("UPDATE teams SET ais = ? WHERE ais IS NULL AND removed = 0 AND client_id IN (SELECT id FROM clients WHERE own = 0)", JSON.stringify(free));
     if (paid && now.some((a) => PAID.includes(a))) this.sql("UPDATE teams SET ais = ? WHERE ais IS NULL AND removed = 0", JSON.stringify(now));
   }

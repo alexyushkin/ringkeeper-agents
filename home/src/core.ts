@@ -24,7 +24,7 @@ import { isEffort, isModel, readModels, withModel } from "./shared/models.ts";
 import type { Effort, Model } from "./shared/models.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
-import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, order, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
+import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, never, order, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
 import type { Out, Pick, Stop } from "./switching.ts";
 import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
@@ -2141,12 +2141,18 @@ export class Core {
   private waysFor(t: Row, online?: number[]): { ways: Pick[]; outs: Out[]; all: Pick[]; held: boolean } {
     const a = this.agentOf(t), run = this.sql("SELECT team_id, urgent FROM runs WHERE id = ?", t.run_id)[0];
     const may = a.main_ai === "any" ? this.teams.connected().filter(this.teams.mayUse(Number(run.team_id))) : [];
-    const all = waysOf(a, may), less = run.urgent ? below(a.level) : null;
+    const work = this.workOf(t), can = (w: Pick) => !never(w.ai, work);
+    const all = waysOf(a, may).filter(can), less = run.urgent ? below(a.level) : null;
     const computers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => this.reaches(Number(h.id), t));
-    const { ways, outs } = choose(all, less ? waysOf(a, may, less).map((w) => ({ ...w, lower: less })) : [], { now: this.now(), urgent: !!run.urgent, since: Number(t.created_at), computers, on: (h) => this.isOn(h, online) });
+    const { ways, outs } = choose(all, less ? waysOf(a, may, less).filter(can).map((w) => ({ ...w, lower: less })) : [], { now: this.now(), urgent: !!run.urgent, since: Number(t.created_at), computers, on: (h) => this.isOn(h, online) });
     const others = ways.filter((w) => this.switches(t, w));
     const held = others.length > 0 && this.sql("SELECT 1 FROM actions WHERE run_id = ? AND status IN ('started', 'unsure') LIMIT 1", t.run_id).length > 0;
     return { ways: held ? ways.filter((w) => !others.includes(w)) : ways, outs, all, held };
+  }
+
+  /** What decides which AIs can never do a job. */
+  private workOf(t: Row): { own: boolean; google: boolean } {
+    return { own: this.teams.isOwn(Number(this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0].team_id)), google: !!this.google.of(t.run_id) || this.readsGoogle(t) };
   }
 
   /** Whether another AI than the one before, or than the main one, would do this. */
@@ -2156,6 +2162,8 @@ export class Core {
 
   /** Why this isn't the main AI at the agent's own level, for the result and the history. Empty if it is. */
   private whySwitched(t: Row, way: Pick, outs: Out[]): string {
+    const main = String(this.agentOf(t).main_ai), not = way.at ? never(main, this.workOf(t)) : "";
+    if (not) return `It uses the backup, ${way.ai}, because ${not}.`;
     const before = way.at ? outs.filter((o) => o.pick.at < way.at) : outs.filter((o) => o.pick.ai === t.ai && o.pick.ai !== way.ai);
     const other = this.switches(t, way) && before.length ? `It uses ${way.at ? "the backup, " : ""}${way.ai}, because ${and(before.map(whyOut))}.` : "";
     return [other, way.lower ? `It works one level lower, ${LEVEL_NAMES[way.lower]}, because nothing could be used at its own level and the work is urgent.` : ""].filter(Boolean).join(" ");
@@ -2462,7 +2470,9 @@ export class Core {
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { outs, all: chosen, held } = this.waysFor(t, online);
     const main = String(this.agentOf(t).main_ai), ai = main;
-    const off = main === "any" ? this.teams.connected().filter((x) => !chosen.some((w) => w.ai === x)) : [];
+    const work = this.workOf(t), nots = (main === "any" ? this.teams.connected() : [main]).map((x) => never(x, work)).filter(Boolean);
+    if (!chosen.length && nots.length && main !== "any") return [`${nots[0]}. Choose another AI for ${this.memberName(t)} on the team's page, under Change.${only}`, { key: `never:${t.run_id}`, what: "another AI for this work" }];
+    const off = main === "any" ? this.teams.connected().filter((x) => !chosen.some((w) => w.ai === x) && !never(x, work)) : [];
     // Whoever thinks up a new team stands on no page, so there it is another team's page that helps.
     const thinks = this.sql("SELECT 1 FROM proposals WHERE run_id = ?", t.run_id).length > 0, them = off.length > 1 ? "them" : "it";
     const more = !off.length ? "" : ` ${and(off)} ${off.length > 1 ? "aren't" : "isn't"} allowed for this ${thinks ? `client. Allow ${them} on the page of one of its teams, under Change name, limits and AIs, then describe the new team again` : `team. You can allow ${them} on the team's page, under Change name, limits and AIs`}.`;
@@ -2473,7 +2483,7 @@ export class Core {
       const h = trying[0], fixed = Object.entries(wrongsOf(h)).find(([k]) => k.split("|")[0] === main)!;
       return [`${this.wrongText(h, ...([fixed[0], fixed[1].what] as const))}. It is tried again every 2 minutes for 10 minutes.${chosen.some((w) => w.at) ? ` Then the backup, ${chosen[1].ai}, goes on. Urgent work doesn't wait for that.` : ""}${only}`, { key: `trouble:${h.id}`, what: `${h.name}, which needs attention` }];
     }
-    if (!chosen.length && more) return [`Waiting for an AI.${more}${only}`, { key: `allow:${t.run_id}`, what: "an AI you allow for this team" }];
+    if (!chosen.length && (more || nots.length)) return [`Waiting for an AI.${nots.map((n) => ` ${n}.`).join("")}${more}${only}`, { key: `allow:${t.run_id}`, what: "an AI you allow for this team" }];
     const mine = chosen.filter((w) => !w.at);
     const any = helpers.filter((h) => usable(h).some((a) => mine.some((w) => w.ai === a)));
     const able = any.filter((h) => mine.some((w) => usable(h).includes(w.ai) && !wrongsOf(h)[modelKey(w.ai, w.model)] && (!w.model || !modelsOf(h)[w.ai]?.length || modelsOf(h)[w.ai].some((m) => m.id === w.model))));
@@ -2772,7 +2782,7 @@ export class Core {
     const given = this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets);
     const said = (n: Value, by: string) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND by_whom = ? AND verdict = 'back' AND (agent_id IS NULL OR agent_id = ?) ORDER BY version DESC, k DESC LIMIT 1", job.id, n, by, t.agent_id)[0]?.notes;
     return {
-      id: Number(t.id), handover: Number(t.handover), kind: "review", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai), ...this.chosen(t),
+      id: Number(t.id), handover: Number(t.handover), kind: "review", team: String(run.team), teamId: Number(run.team_id), ...(this.teams.isOwn(Number(run.team_id)) ? { own: true as const } : {}), ai: String(t.ai), ...this.chosen(t),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       skills: given.skills, rules: given.rules.map(unnamed),
       goal: unnamed(String(run.request)), title: unnamed(String(job.title)), instructions: unnamed(String(job.instructions)), items: 1, done: [], left: [1],
@@ -2809,7 +2819,7 @@ export class Core {
     return {
       ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }), ...google,
-      id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ai: String(t.ai), ...this.chosen(t),
+      id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ...(this.teams.isOwn(Number(run.team_id)) ? { own: true as const } : {}), ai: String(t.ai), ...this.chosen(t),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),

@@ -560,6 +560,7 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
         el("h2", {}, "AIs this team may use"), el("p", {}, t.ais.filter((x) => x.on || x.by.length).map((x) => x.ai).join(", ") || "None yet."),
         t.ais.some((x) => x.connected && !x.on && !x.by.length) ? el("p", { class: "soft" }, "Not allowed yet: " + t.ais.filter((x) => x.connected && !x.on && !x.by.length).map((x) => x.ai).join(", ") + ".") : null,
+        t.notHere.length ? el("p", { class: "soft" }, "Never for a client: " + t.notHere.join(", ") + ". They may learn from what they get.") : null,
         t.ais.some((x) => x.on || x.by.length) ? el("details", {}, el("summary", {}, "Where the team's data goes"), t.ais.filter((x) => x.on || x.by.length).map((x) => el("p", {}, el("b", {}, x.ai + ". "), x.data)), el("p", { class: "soft" }, "By the vendors' own pages, checked on " + t.dataChecked + ".")) : null,
         el("div", { class: "buttons" }, button(at + "/settings", "Change name, limits and AIs"),
           button(at + "/file", "Save as a file"),
@@ -1018,7 +1019,7 @@ const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "sendBacks", label: "How often a result may be sent back", type: "number", min: 0, most: 5, value: t.limits.sendBacks, hint: "By the reviewer or your writing rules. After that, you decide." },
   { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
   ...(t.ais.length ? [{ heading: "AIs this team may use" }, { note: "What the team works with is sent to these AIs. A new one stays off for a client's team until you tick it. An AI you choose for a member counts as allowed. What each one does with it was checked on " + t.dataChecked + "." }] : []),
-  ...t.ais.map((x, n) => ({ name: "ai" + n, type: "checkbox", value: x.on || x.by.length > 0, label: x.ai, hint: [x.data, x.paid ? "Costs money for each question, at most the spending limit of its key." : "", x.by.length ? x.by.join(" and ") + (x.by.length > 1 ? " work with it." : " works with it.") : "", x.connected ? "" : "On no computer right now."].filter(Boolean).join(" ") })),
+  ...t.ais.map((x, n) => ({ name: "ai" + n, type: "checkbox", value: x.on || x.by.length > 0, label: x.ai, hint: [x.data, x.paid ? "Costs money for each question, up to the spending limit you chose." : "", x.by.length ? x.by.join(" and ") + (x.by.length > 1 ? " work with it." : " works with it.") : "", x.connected ? "" : "On no computer right now."].filter(Boolean).join(" ") })),
 ], (v) => {
   const { name, jobs, atOnce, minutes, sendBacks, waitingDays } = v, ticked = t.ais.filter((x, n) => v["ai" + n]).map((x) => x.ai);
   const same = t.ais.every((x, n) => v["ai" + n] === (x.on || x.by.length > 0));
@@ -1057,6 +1058,9 @@ const MODELS = {
   Claude: ["The one for the level", "Opus uses more of your plan than Sonnet, and Haiku less."],
   Codex: ["The one for the level", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
   Ollama: ["The one chosen on the computer", "The ones on your computers."],
+  MiniMax: ["The one for the level", "MiniMax-M4 costs about five times as much as the Flash one."],
+  Gemini: ["The one for the level", "The ones this app knows the price of."],
+  "Gemini free key": ["The one for the level", "The ones that are free to use."],
   OpenRouter: ["", "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Empty means the one you chose with the key."],
 };
 const EFFORTS = [["", "As the level says"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Highest"]].map(([value, text]) => ({ value, text }));
@@ -1075,9 +1079,9 @@ const BACKUPS = ["the first backup", "the second backup", "the third backup"];
 function agentForm(t, a, o) {
   const back = "#/team/" + t.id, at = back + "/agent/" + (a && a.id);
   const had = a && a.mainAi !== "any" ? [{ ai: a.mainAi, model: a.mainModel, effort: a.mainEffort }, ...a.backups] : [];
-  const ais = [...new Set([...o.ais, ...had.map((b) => b.ai)])].map((x) => ({ value: x, text: x }));
+  const ais = t.ais.map((x) => x.ai).map((x) => ({ value: x, text: x }));
   // Plans first, then what costs money, then the model on a computer. Only what this team may use already.
-  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "Ollama"].indexOf(x) - ["OpenRouter", "Ollama"].indexOf(y));
+  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "Gemini", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "Gemini", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
   const one = (i) => i.ai0.value !== "any";
   const suggest = (i) => {
     const list = good.filter((x) => x !== i.ai0.value);
@@ -1089,7 +1093,7 @@ function agentForm(t, a, o) {
     { name: "name", label: "Name", max: 60, value: a && a.name },
     { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with. Another level or AI counts for everything that starts from now on." },
     { name: "level", label: "Level", value: a ? a.level : "standard", options: [{ value: "light", text: "Light: simple, repeated work" }, { value: "standard", text: "Standard: everyday work" }, { value: "strong", text: "Strong: the hardest work, uses more of your plan" }], hint: "Decides which model works and how hard it thinks. A backup works at the same level." },
-    { name: "ai0", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI this team may use" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. Choosing one here also allows it for this team." + (o.ais.includes("OpenRouter") ? " OpenRouter costs money for each question, at most the spending limit of its key." : "") },
+    { name: "ai0", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI this team may use" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. Choosing one here also allows it for this team." + (t.ais.some((x) => x.paid && x.connected) ? " " + t.ais.filter((x) => x.paid && x.connected).map((x) => x.ai).join(", ") + ": each question costs money, up to the spending limit you chose." : "") },
     ...BACKUPS.map((label, n) => ({ name: "ai" + (n + 1), label: ["If it can't go on, use", "Then", "Then"][n], value: had[n + 1] ? had[n + 1].ai : "", options: [{ value: "", text: "No backup" }, ...ais], after: ["ai0", "ai1", "ai2"].slice(0, n + 1), when: (i) => one(i) && (!n || (i.ai1.value !== "" && (n < 2 || i.ai2.value !== ""))),
       hint: n ? "" : "It goes on when the AI is at its limit, down, signed out, has a refused key or can't start its model. Never because an AI refused a job or a check failed. You are still told what to fix." })),
     { button: "Suggest backups", press: suggest, after: "ai0", when: one },

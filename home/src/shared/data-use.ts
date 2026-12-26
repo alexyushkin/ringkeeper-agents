@@ -1,6 +1,7 @@
 // Where an AI sends what it works with, whether that is used for training and how long it is kept, in words for the page.
 // Only what the vendors' own pages say. What they don't say is named too, never guessed.
 import { OLLAMA, OPENROUTER } from "./chat.ts";
+import { GEMINI, GEMINI_FREE, MINIMAX } from "./models.ts";
 
 /** When this was last compared with the pages it comes from. */
 export const DATA_CHECKED = "December 25, 2026";
@@ -10,11 +11,16 @@ export const DATA_CHECKED = "December 25, 2026";
  * Codex: https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance and
  * https://help.openai.com/articles/7730893. Neither program tells the helper how that setting stands.
  * OpenRouter: https://openrouter.ai/docs/guides/routing/provider-selection, with what shared/chat.ts asks for.
- * Ollama: shared/chat.ts refuses models that run in its cloud. */
+ * Ollama: shared/chat.ts refuses models that run in its cloud.
+ * MiniMax: https://platform.minimax.io/protocol/terms-of-service.
+ * Gemini: https://aistudio.google.com/docs/terms and https://aistudio.google.com/docs/usage-policies. */
 const TABLE: Record<string, string> = {
   Claude: "Goes to Anthropic. With a personal plan, it may be used for training unless \u201cHelp Improve our AI models\u201d is off in your Claude account, under Settings, Privacy. With it off, it is kept for 30 days. A Team or Enterprise plan doesn't train on it unless you agree.",
   Codex: "Goes to OpenAI. With ChatGPT Plus or Pro, it is used for training until you switch off \u201cImprove the model for everyone\u201d in ChatGPT, under Settings, Data controls. How long it is kept isn't stated. A Business or Enterprise plan doesn't train on it by default.",
   [OPENROUTER]: "Goes to OpenRouter, and from there to a provider of the model. Only providers are used that say they don't collect it or train on it.",
+  [MINIMAX]: "Goes to MiniMax. Its terms allow it to improve its services with what it gets, so it never works for a client. How long it is kept isn't stated clearly.",
+  [GEMINI]: "Goes to Google. With a paid key it isn't used for training. Google keeps it for 55 days to look for misuse. It never gets what was read from Google Workspace.",
+  [GEMINI_FREE]: "Goes to Google, which uses it for training, and people there may read it. So it never works for a client. Google says not to send it anything sensitive, confidential or personal.",
   [OLLAMA]: "Stays on the computer that does the work.",
 };
 

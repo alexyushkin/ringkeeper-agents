@@ -30,10 +30,12 @@ export const LEVELS_CHECKED = "December 25, 2026";
  * work, high "where verification matters".
  * Codex: https://learn.chatgpt.com/docs/models. Luna is for clear, repeatable tasks and starts with high, Astra for the hardest
  * work. Plus offers only light and medium for Astra.
+ * MiniMax: https://platform.minimax.io/docs/guides/text-models-matrix. Gemini's levels only think less or more.
  * Standard is each AI's own standard model, so it works on every plan. */
 const TABLE: Record<string, Record<Level, { model: string; effort: Effort }>> = {
   Claude: { light: { model: "haiku", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "opus", effort: "high" } },
   Codex: { light: { model: "gpt-6-luna", effort: "high" }, standard: { model: "", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
+  MiniMax: { light: { model: "MiniMax-M3.1-Flash", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "MiniMax-M4", effort: "high" } },
 };
 /** For any other AI, such as OpenRouter and Ollama: the model the user chose for it, thinking less or more. Whoever asks it
  * leaves the effort out where the model doesn't know it:
@@ -43,8 +45,18 @@ const OTHERS: Record<Level, { model: string; effort: Effort }> = { light: { mode
 export const atLevel = (ai: string, level: unknown): { model: string; effort: Effort } => (Object.hasOwn(TABLE, ai) ? TABLE[ai] : OTHERS)[isLevel(level) ? level : "standard"];
 /** The table in words for the page: what each level is for these AIs. */
 export const levelWords = (ais: string[]): Record<Level, string> => Object.fromEntries(LEVELS.map((l) => [l, ais.map((ai) => { const { model, effort } = atLevel(ai, l); return `${ai}: ${model ? withModel(ai, model).replace(/^.*\((.*)\)$/, "$1") : "its standard model"}, ${effort} effort`; }).join(". ")])) as Record<Level, string>;
+/** MiniMax, and Gemini with either kind of key. No program can tell from a key which kind it is, so the user says it. */
+export const MINIMAX = "MiniMax";
+export const GEMINI = "Gemini";
+export const GEMINI_FREE = "Gemini free key";
 /** AIs that cost money for each question. Nobody uses one without the user's OK. */
-export const PAID: readonly string[] = ["OpenRouter"];
+export const PAID: readonly string[] = ["OpenRouter", MINIMAX, GEMINI];
+/** AIs no team uses until the user says yes: those that cost money, and the one that learns from what it gets. */
+export const NEEDS_YES: readonly string[] = [...PAID, GEMINI_FREE];
+/** They may learn from what they get, so they never work for a client. Nobody can switch that on. */
+export const OWN_ONLY: readonly string[] = [MINIMAX, GEMINI_FREE];
+/** They never get what was read from Google Workspace: its rules don't let others keep it or learn from it. */
+export const NEVER_GOOGLE: readonly string[] = [MINIMAX, GEMINI, GEMINI_FREE];
 /** One of an agent's backups. Empty: what its level says. */
 export interface Backup {
   ai: string;

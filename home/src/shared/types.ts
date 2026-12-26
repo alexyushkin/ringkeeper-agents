@@ -213,6 +213,8 @@ export interface Job {
   teamId?: number;
   /** Which of the home's clients the team works for. The helper itself knows which client that is in Connect. */
   clientId?: number;
+  /** It is the user's own work, for no client. Some AIs do no other, and the helper refuses it without this. */
+  own?: true;
   /** Which of the computer's AIs does this job. A home from before a computer could have several doesn't say. */
   ai?: string;
   /** The model the user chose for that AI. Without it, the AI's standard one. */
