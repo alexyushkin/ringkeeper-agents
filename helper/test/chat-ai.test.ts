@@ -13,7 +13,7 @@ import { chatAi, serviceOf } from "../src/chat-ai.ts";
 import { Store } from "../src/store.ts";
 import type { Tool } from "../src/tools.ts";
 import { ToolSays } from "../src/tools.ts";
-import { FakeServices, KEY, answerFor } from "../../home/test/fake-services.ts";
+import { FakeServices, KEY, answerFor, paints } from "../../home/test/fake-services.ts";
 import type { Does } from "../../home/test/fake-services.ts";
 import { World, everything, newFolder, removeFolder, runHelper, until } from "./kit.ts";
 
@@ -147,6 +147,36 @@ for (const which of [OPENROUTER, OLLAMA]) {
     });
   });
 }
+
+describe("a picture through OpenRouter", () => {
+  const brief: Brief = { ...member, n: 1, items: 1, title: "The sign", instructions: "A loaf on a sign.", picture: true };
+
+  test("another model paints it, nobody keeps it, and what it cost is noted apart", async () => {
+    services.does = paints;
+    const a = await ask(OPENROUTER, { brief });
+    assert.ok(a.status === "ok" && a.picture, JSON.stringify(a));
+    assert.equal(a.picture.toString("base64"), services.draws({}));
+    assert.deepEqual(services.drawn.map((d) => [d.model, d.aspect_ratio, d.provider]), [["krea/krea-2-medium", "3:2", { data_collection: "deny", zdr: true }]]);
+    assert.match(use(), /dollars=0\.03\n.*dollars=0\.5$/);
+  });
+
+  test("one it was given can be changed, and no other", async () => {
+    const file = "given-picture-1.jpg", bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+    writeFileSync(join(folder, "job", file), bytes);
+    const given = { ...brief, reads: [{ title: "The old sign", kind: "picture" as const, text: "A sign", file }] };
+    for (const from of [file, "../../secret.png"]) {
+      services.does = (b) => (b.messages.length === 1 ? { calls: [{ name: "make_picture", input: { description: "Make it blue", shape: "1:1", start_from: from } }] } : paints(b));
+      assert.equal((await ask(OPENROUTER, { brief: given })).status, "ok");
+    }
+    assert.deepEqual(services.drawn.map((d) => d.input_references?.[0].image_url.url), [`data:image/jpeg;base64,${bytes.toString("base64")}`, undefined]);
+  });
+
+  test("the local model gets no such tool, and other steps don't either", async () => {
+    await ask(OLLAMA, { brief });
+    await ask(OPENROUTER);
+    assert.ok(!JSON.stringify(services.questions.map((q) => q.tools ?? [])).includes("make_picture"));
+  });
+});
 
 describe("OpenRouter's refusals", () => {
   const says = async (does: Does) => {

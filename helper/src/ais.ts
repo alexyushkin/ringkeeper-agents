@@ -9,6 +9,7 @@ import type { Chosen } from "./chat-ai.ts";
 import { CLAUDE, claudeAi, findClaude } from "./claude.ts";
 import { Refused } from "./client.ts";
 import { CODEX, codexAi, findCodex } from "./codex.ts";
+import { letsOut } from "./locked.ts";
 import { NotStarted } from "./program.ts";
 import type { Settings } from "./store.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
@@ -26,8 +27,10 @@ export function named(which: string): string {
 
 /** By its name in the settings. */
 export function aiNamed(name: string, folder: string, chosen: Settings["chosen"]): Ai {
-  if (name === CLAUDE) return claudeAi({ settings: folder, program: findClaude() });
-  if (name === CODEX) return codexAi({ settings: folder, program: findCodex() });
+  if (name === CLAUDE || name === CODEX) {
+    const program = name === CLAUDE ? findClaude() : findCodex();
+    return (name === CLAUDE ? claudeAi : codexAi)({ settings: folder, program, letsOut: () => letsOut(name === CLAUDE ? "claude" : "codex", program, folder) });
+  }
   if (DIRECT.includes(name)) return chatAi(serviceOf(name, chosen?.[name] ?? { model: "" }), folder);
   return practiceAi(name.endsWith("two") ? "two" : "one", folder);
 }
@@ -77,7 +80,7 @@ export async function choose(name: string, model: string | undefined, askKey: ()
   }
   const s = serviceOf(name, c), signal = AbortSignal.timeout(60_000);
   const wrong = await look(s, send, signal);
-  if (wrong && wrong.status !== "ok") throw new Refused(wrong.status === "trouble" ? (wrong.detail ?? `${name} doesn't accept this key.`) : wrong.message);
+  if (wrong) throw new Refused(wrong.status === "trouble" ? (wrong.detail ?? `${name} doesn't accept this key.`) : wrong.message);
   const not = await fits(s, send, signal);
   if (not) throw new Refused(not);
   return c;

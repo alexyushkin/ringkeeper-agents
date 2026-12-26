@@ -6,6 +6,7 @@ import type { Row, Sql, Value } from "./core.ts";
 import { CLAUDE_MODELS, LEVELS_CHECKED, MAX_BACKUPS, NEEDS_YES, OWN_ONLY, PAID, PAINTER, isEffort, isLevel, isModel, levelWords } from "./shared/models.ts";
 import type { Backup, Effort, Level, Model } from "./shared/models.ts";
 import { backupsOf } from "./switching.ts";
+import { OPENROUTER } from "./shared/chat.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
 import type { ShownSchedule } from "./schedules.ts";
 import { START_TABLES, Starts } from "./starts.ts";
@@ -47,7 +48,7 @@ interface ChosenAi {
 }
 const ANY_AI: ChosenAi = { level: "standard", main: "any", model: "", effort: "", backups: [], pictures: false };
 /** The AIs the user named for an agent, in one way or another. */
-const namedBy = (a: Row) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai), ...(a.pictures ? [PAINTER] : [])].filter((ai) => ai !== "any");
+const namedBy = (a: Row) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai), ...(a.pictures && a.main_ai !== OPENROUTER ? [PAINTER] : [])].filter((ai) => ai !== "any");
 const aiOf = (a: Row): ChosenAi => ({ level: isLevel(a.level) ? a.level : "standard", main: String(a.main_ai), model: String(a.main_model), effort: isEffort(a.main_effort) ? a.main_effort : "", backups: backupsOf(a), pictures: !!a.pictures });
 const shownAi = (a: Row) => { const { level, main, model, effort, backups, pictures } = aiOf(a); return { level, mainAi: main, mainModel: model, mainEffort: effort, backups, pictures }; };
 

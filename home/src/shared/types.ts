@@ -101,12 +101,14 @@ export const MAX_PICTURE = 600_000;
 
 /** How many pictures one job can make: each uses much more of a plan than a text. */
 export const MAX_PAINTED = 10;
-/** One picture an AI made: a PNG, kept as it came. It is sent and stored in parts of base64, each by itself. */
+/** One picture an AI made: mostly a PNG, kept as it came. It is sent and stored in parts of base64, each by itself. */
 export const MAX_MADE = 6_000_000;
 export const MADE_PART = 525_000;
 export const MAX_MADE_PARTS = Math.ceil(MAX_MADE / MADE_PART);
 /** How every PNG begins, in base64. */
 export const PNG = "iVBORw0KGgo";
+/** What a picture is, by how it begins in base64, or null if it is none that is taken. */
+export const pictureKind = (data: string): "png" | "jpeg" | "webp" | null => (data.startsWith(PNG) ? "png" : data.startsWith("/9j/") ? "jpeg" : /^UklGR.{6}XRUJQ/.test(data) ? "webp" : null);
 
 /** One part of a picture an AI made for a result. The result itself comes after the last one. */
 export interface MadePart {
@@ -361,8 +363,9 @@ export interface GiveBack {
   /** For tools: what it can reach now. */
   report?: ToolReport;
   /** For trouble: what is wrong. For limit: down, if the AI's service doesn't answer, which has nothing to do with the plan.
-   * For failed: model, if the AI can't start the chosen model. A home that doesn't know these two goes by the reason alone. */
-  what?: Trouble | "down" | "model";
+   * For failed: model, if the AI can't start the chosen model. For limit: stopped, if this
+   * computer was stopped on purpose. A home that doesn't know these goes by the reason alone. */
+  what?: Trouble | "down" | "model" | "stopped";
   /** When the AI can be tried again, if known. */
   until?: number;
   message: string;

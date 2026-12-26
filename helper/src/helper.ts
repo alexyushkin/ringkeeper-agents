@@ -5,7 +5,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
-import { NEVER_GOOGLE, OWN_ONLY } from "../../home/src/shared/models.ts";
+import { NEVER_GOOGLE, OWN_ONLY, PAINTER } from "../../home/src/shared/models.ts";
 import type { Model } from "../../home/src/shared/models.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
@@ -44,6 +44,9 @@ export const TIMING: Timing = { ask: 60_000, askWhenLive: 10 * 60_000, alive: 2 
 
 /** A new model, or one the user got for Ollama, shows up in the home within this time. */
 const MODELS_AGAIN = 6 * 60 * 60_000;
+
+/** How long a helper that is being stopped waits for the home. */
+const HAND_BACK = 4_000;
 
 export interface HelperParts {
   store: Store;
@@ -156,7 +159,23 @@ export class Helper {
       this.stopWork();
       await Promise.all([...this.working.values()].map((w) => w.done));
       await this.making;
+      if (this.stopping.signal.aborted && !this.removed) await this.handBack();
     }
+  }
+
+  /** Stopped on purpose: another computer can go on at once. What the home doesn't have yet is kept here and sent later, and
+   * without an answer the home finds out by itself. */
+  private async handBack(): Promise<void> {
+    const mine = this.state.jobs.filter((j) => j.left.length && !this.state.unsent.some((u) => u.body.job === j.id));
+    await Promise.all(mine.map(async (job) => {
+      try {
+        await this.parts.client.giveBack({ ...this.stamp(job), why: "limit", what: "stopped", until: Date.now() + 60_000, message: "The computer was stopped." }, AbortSignal.timeout(HAND_BACK));
+        this.state.jobs = this.state.jobs.filter((j) => j !== job);
+      } catch {
+        // It carries on with this job when it is started again, if nobody else did by then.
+      }
+    }));
+    if (mine.length) this.keep();
   }
 
   /** Makes the change it was given, next to its jobs. */
@@ -356,7 +375,7 @@ export class Helper {
       a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort));
       // One that is made again may keep its picture, if only the words were wrong.
       if (a.status === "ok" && job.picture && !a.picture && !job.fix?.some((f) => f.n === job.left[0] && f.picture)) {
-        a = { status: "failed", message: `${ai.name} made no picture. ChatGPT's free plan can't make any, and other plans only while they have room left for pictures.` };
+        a = { status: "failed", message: `${ai.name} made no picture.${ai.name === PAINTER ? " ChatGPT's free plan can't make any, and other plans only while they have room left for pictures." : ""}` };
       }
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;

@@ -139,7 +139,7 @@ async function main(): Promise<number> {
     say(`${saved.name} is ready, using ${saved.ais.join(" and ")}, up to ${saved.atOnce === 1 ? "one job" : `${saved.atOnce} jobs`} at a time.`);
     for (const wrong of await inTheWayOf(store, saved)) if (wrong) say(wrong);
     await helper.run();
-    say("Stopped. Finished work is safe, and unfinished jobs carry on next time.");
+    say("Stopped. Finished work is safe, and unfinished jobs are back with your home.");
     return 0;
   } catch (e) {
     if (e instanceof Removed) {

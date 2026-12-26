@@ -8,7 +8,7 @@ import { runProgram } from "./program.ts";
 import { CLAUDE_MODELS, CLAUDE_STANDARD, isEffort, isModel } from "../../home/src/shared/models.ts";
 import type { Effort } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
-import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
+import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, open, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
 import type { Offer } from "./tools.ts";
@@ -26,7 +26,7 @@ const ALLOWED = new Set([...FILE_TOOLS, "StructuredOutput"]);
 export const CLAUDE_SETTINGS = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" };
 
 /** --safe-mode also switches off the job's own tools. With tools, --restricted keeps out the user's own instructions,
- * memory, skills and settings, and these do it a second time. Each of the two was enough by itself in check/locks.ts. */
+ * memory, skills and settings, and these do it a second time. Each of the two was enough by itself in locks.ts. */
 export const claudeSettings = (offer?: Offer): Record<string, string> => (offer ? {
   ...CLAUDE_SETTINGS, [KEY_SETTING]: offer.key,
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: "1", CLAUDE_CODE_DISABLE_POLICY_SKILLS: "1",
@@ -61,7 +61,7 @@ export const claudeArgs = (shape: object, offer?: Offer, search = false, model =
 
 export const findClaude = () => findProgram("claude", "@anthropic-ai/claude-code/bin/claude.exe");
 
-export function claudeAi({ settings, program }: RealAiParts): Ai {
+export function claudeAi({ settings, program, letsOut }: RealAiParts): Ai {
   const ready = async () => {
     const { ok, out } = await lookAtSignIn(program, ["auth", "status"], CLAUDE_SETTINGS);
     if (!ok) return SIGNED_OUT;
@@ -71,7 +71,11 @@ export function claudeAi({ settings, program }: RealAiParts): Ai {
     } catch {
       // Answered below.
     }
-    return method === "claude.ai" ? null : unsafe("Claude isn't signed in with a Claude plan here, so it could be charged per use. Run claude auth logout, then claude auth login, and choose your plan.");
+    if (method === "claude.ai") {
+      const version = await letsOut?.();
+      return version ? open("Claude Code", version) : null;
+    }
+    return unsafe("Claude isn't signed in with a Claude plan here, so it could be charged per use. Run claude auth logout, then claude auth login, and choose your plan.");
   };
   return {
     name: CLAUDE, searches: true, ready,

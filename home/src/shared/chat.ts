@@ -7,11 +7,18 @@ import type { Effort } from "./models.ts";
 import { costOf, mostFor } from "./spend.ts";
 import type { Price, Purse } from "./spend.ts";
 import type { Trouble } from "./trouble.ts";
+import { MAX_MADE, pictureKind } from "./types.ts";
 import { vendorModel, vendorOf } from "./vendors.ts";
 
 export const OPENROUTER = "OpenRouter";
 export const OLLAMA = "Ollama";
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1";
+/** What makes the pictures there: https://openrouter.ai/docs/features/multimodal/image-generation. Checked on December 25, 2026:
+ * 3 cents for one, and its only provider keeps nothing (https://openrouter.ai/api/v1/endpoints/zdr). */
+const PICTURE_MODEL = "krea/krea-2-medium";
+const PICTURE_SHAPES = ["1:1", "4:3", "3:2", "16:9", "2.35:1", "4:5", "3:4", "2:3", "9:16"];
+/** The second one is for when the first didn't work out. */
+const MOST_PICTURES = 2;
 /** What Ollama advises for work with tools. OpenRouter shortens long questions by itself for models with very little. */
 export const CONTEXT = 64_000;
 /** The longest answer, thinking included. It is also what one question can cost at most, apart from what goes in. */
@@ -56,6 +63,8 @@ export interface ChatQuestion {
   pictures: { name: string; data: string }[];
   answer: { name: string; shape: object };
   tools: ChatTool[];
+  /** The answer goes with a picture that the AI has made here. */
+  paint?: boolean;
   /** It holds something from Google, so nobody on the way may keep it. */
   google?: boolean;
   /** Does what a tool does, and gives back what the AI may see. It never throws for something the AI did wrong. */
@@ -72,29 +81,32 @@ export interface Used {
 }
 
 export type ChatEnd =
-  | { status: "ok"; value: unknown }
+  | { status: "ok"; value: unknown; /** What was made, in base64. */ picture?: string }
   /** down: the service doesn't answer. Nothing is used up. */
   | { status: "limit"; until?: number; message: string; what?: "down" }
   | { status: "trouble"; what: Trouble; detail?: string; /** Only this model can't be used. */ model?: true }
   /** model: the chosen model can't be used here. */
   | { status: "failed"; message: string; what?: "model" };
 
+/** Everything but an answer. */
+export type ChatNo = Exclude<ChatEnd, { status: "ok" }>;
+
 type Json = Record<string, any>;
 type Call = { id?: string; name: string; input: unknown };
 type Turn = { message: Json; text: string; calls: Call[]; cut: boolean; used: Used };
 class Ended extends Error {
-  readonly end: ChatEnd;
+  readonly end: ChatNo;
   /** The service said no before it did anything, so nothing was charged. */
   readonly free: boolean;
-  constructor(end: ChatEnd, free = false) {
+  constructor(end: ChatNo, free = false) {
     super(end.status);
     this.end = end;
     this.free = free;
   }
 }
 const failed = (message: string) => new Ended({ status: "failed", message });
-const unsafe = (detail: string): ChatEnd => ({ status: "trouble", what: "unsafe", detail });
-const notThis = (detail: string, what: Trouble = "unsafe"): ChatEnd => ({ status: "trouble", what, detail, model: true });
+const unsafe = (detail: string): ChatNo => ({ status: "trouble", what: "unsafe", detail });
+const notThis = (detail: string, what: Trouble = "unsafe"): ChatNo => ({ status: "trouble", what, detail, model: true });
 const object = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : null);
 const known = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
 
@@ -136,10 +148,10 @@ async function ask(s: Service, path: string, body: Json | null, send: Send, sign
   throw new Ended(wrong(s, no, said), no.status >= 400 && no.status < 500 && inside !== 400);
 }
 
-const busy = (s: Service, wait = BUSY): ChatEnd => ({ status: "limit", what: "down", until: Date.now() + wait, message: `${s.name} doesn't answer right now.` });
+const busy = (s: Service, wait = BUSY): ChatNo => ({ status: "limit", what: "down", until: Date.now() + wait, message: `${s.name} doesn't answer right now.` });
 
 /** Goes by the numbers the service documents, never by its words: those can hold parts of the question or the key. */
-function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
+function wrong(s: Service, got: Got, said: Json | null): ChatNo {
   const error = object(said?.error);
   const inside = typeof error?.code === "number" ? error.code : undefined;
   const code = got.status >= 200 && got.status < 300 ? (inside ?? 502) : got.status;
@@ -285,8 +297,51 @@ function counts(price: Price, used: Used, said: number | undefined): number | un
   return listed === undefined ? said : Math.max(listed, said ?? 0);
 }
 
+/** The tool that has a picture made. The model that answers only describes it: another one paints. */
+function painting(s: Service, q: ChatQuestion, send: Send, signal: AbortSignal, noted: (u: Used) => void) {
+  const from = q.pictures.map((p) => p.name);
+  const tool: ChatTool = { name: "make_picture", about: `Makes one picture from a description and keeps it as this result. You don't see it.${from.length ? " It can start from a picture you were given, and change it." : ""}`,
+    input: { type: "object", additionalProperties: false, required: ["description", "shape"], properties: {
+      description: { type: "string", description: "Everything that has to be seen, the style, and any words in it exactly." },
+      shape: { type: "string", enum: PICTURE_SHAPES, description: "Width to height." }, ...(from.length ? { start_from: { type: "string", enum: from, description: "Only to change this picture." } } : {}) } } };
+  const made = { picture: undefined as string | undefined };
+  let tries = 0;
+  const use = async (input: unknown): Promise<string> => {
+    const v = object(input) ?? {}, prompt = typeof v.description === "string" ? v.description.trim().slice(0, 8_000) : "";
+    if (!prompt) return "Describe the picture first.";
+    if (tries >= MOST_PICTURES) return "No more pictures can be made for this result. Give your answer.";
+    tries++;
+    const start = q.pictures.find((p) => p.name === v.start_from), used: Used = {};
+    try {
+      const got = await ask(s, "/images", {
+        model: PICTURE_MODEL, prompt, aspect_ratio: PICTURE_SHAPES.includes(v.shape) ? v.shape : "1:1", response_format: "b64_json",
+        ...(start ? { input_references: [{ type: "image_url", image_url: { url: `data:image/${pictureKind(start.data) ?? "jpeg"};base64,${start.data}` } }] } : {}),
+        provider: { data_collection: "deny", zdr: true },
+      }, send, signal);
+      used.cost = known(object(got.usage)?.cost);
+      const data: unknown = object(Array.isArray(got.data) ? got.data[0] : null)?.b64_json;
+      if (typeof data !== "string" || !pictureKind(data) || data.length > (MAX_MADE / 3) * 4) return "The picture couldn't be used. Try once more with a simpler description, or say in your answer that it didn't work.";
+      made.picture = data;
+      return "The picture is made and is kept as this result. You haven't seen it, so describe what you asked for.";
+    } catch (e) {
+      if (!(e instanceof Ended) || signal.aborted) throw e;
+      if (e.free) used.cost = 0;
+      // What is wrong with the painting model says nothing about the one that answers.
+      if (e.end.status === "trouble" && e.end.model) throw new Ended(busy(s));
+      if (e.end.status !== "failed") throw e;
+      return "This picture wasn't made. Describe it in another way, or say in your answer that it didn't work.";
+    } finally {
+      noted(used);
+    }
+  };
+  return { tool, made, use };
+}
+
 /** Asks, lets the AI use its tools, and gives back its answer in the shape. `noted` hears what every question took. */
-export async function chat(s: Service, q: ChatQuestion, send: Send, signal: AbortSignal, noted: (u: Used) => void = () => {}): Promise<ChatEnd> {
+export async function chat(s: Service, asks: ChatQuestion, send: Send, signal: AbortSignal, noted: (u: Used) => void = () => {}): Promise<ChatEnd> {
+  const paints = asks.paint && isRouter(s) ? painting(s, asks, send, signal, noted) : null;
+  const q = paints ? { ...asks, tools: [...asks.tools, paints.tool], use: (name: string, input: unknown) => (name === paints.tool.name ? paints.use(input) : asks.use(name, input)) } : asks;
+  const done = (value: unknown): ChatEnd => ({ status: "ok", value, ...(paints?.made.picture ? { picture: paints.made.picture } : {}) });
   if (q.pictures.length && vendorModel(s.name, s.model)?.blind) return { status: "failed", what: "model", message: `The models of ${s.name} can't look at pictures. Choose another AI for this, or add a backup.` };
   const total: Used = { input: 0, cached: 0, output: 0, cost: 0 };
   let asked = 0;
@@ -311,14 +366,14 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
   try {
     const text = `${q.text}${q.pictures.length ? `\n\nThe pictures are attached, in this order: ${q.pictures.map((p) => p.name).join(", ")}.` : ""}\n\nYour answer is one JSON object of this shape, and nothing else:\n${JSON.stringify(q.answer.shape)}`;
     const messages: Json[] = [!isLocal(s)
-      ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/${p.name.endsWith(".png") ? "png" : "jpeg"};base64,${p.data}` } }))] : text }
+      ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/${pictureKind(p.data) ?? "jpeg"};base64,${p.data}` } }))] : text }
       : { role: "user", content: text, ...(q.pictures.length ? { images: q.pictures.map((p) => p.data) } : {}) }];
     for (let round = 0; q.tools.length && round < ROUNDS; round++) {
       const t = await one(messages, false);
       messages.push(t.message);
       if (!t.calls.length) {
         const value = answerIn(t.text, q.answer.shape);
-        if (value !== undefined) return { status: "ok", value };
+        if (value !== undefined) return done(value);
         break;
       }
       for (const c of t.calls) {
@@ -333,7 +388,7 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
       messages.push({ role: "user", content: "That wasn't the answer. Write only one JSON object of the shape you were told, without any other words, and use no tools." });
       value = answerIn((await one(messages, true)).text, q.answer.shape);
     }
-    return value === undefined ? { status: "failed", message: `${s.name}'s answer wasn't readable.` } : { status: "ok", value };
+    return value === undefined ? { status: "failed", message: `${s.name}'s answer wasn't readable.` } : done(value);
   } catch (e) {
     if (e instanceof Ended) return e.end;
     throw e;
@@ -343,7 +398,7 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
 }
 
 /** Whether it can be used, without asking the AI anything. null: all good. */
-export async function look(s: Service, send: Send, signal: AbortSignal): Promise<ChatEnd | null> {
+export async function look(s: Service, send: Send, signal: AbortSignal): Promise<ChatNo | null> {
   try {
     if (vendorOf(s.name)) {
       await ask(s, "/models", null, send, signal);
@@ -372,7 +427,7 @@ export async function look(s: Service, send: Send, signal: AbortSignal): Promise
 }
 
 /** A model chosen for one agent that can't be used is that agent's problem. The others go on with the standard one. */
-export const chosenOnly = (end: ChatEnd): ChatEnd => (end.status === "trouble" && end.model ? { status: "failed", what: "model", message: end.detail ?? "This model can't be used." } : end);
+export const chosenOnly = (end: ChatNo): ChatNo => (end.status === "trouble" && end.model ? { status: "failed", what: "model", message: end.detail ?? "This model can't be used." } : end);
 
 /** How hard the model can be told to think: the wanted effort, or the next lower one it knows. Empty: it isn't told, because
  * the model doesn't know any, or nobody can say. This costs nothing. */
@@ -421,6 +476,6 @@ export async function fits(s: Service, send: Send, signal: AbortSignal): Promise
     if (!(e instanceof Ended)) throw e;
     const { end } = e;
     if (end.status === "trouble") return end.detail ?? "OpenRouter doesn't accept this key.";
-    return end.status === "ok" ? "" : end.message;
+    return end.message;
   }
 }

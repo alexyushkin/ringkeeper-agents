@@ -55,7 +55,7 @@ Each member has a level: Light, Standard or Strong. It decides which model works
 
 Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
-After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It does so twice, for a job without tools and for one with tools. It uses nothing of your plan.
+After you install or update one of them, the helper first checks that it stays in its folder: the real program tries to get out, led by a made-up AI on your computer. That takes about 10 seconds and uses nothing of your plan. If something gets out, that AI isn't used there. To run the check yourself, use `npm run check-locks -- claude` or `-- codex` in `helper/`.
 
 ## The helper as an app
 
@@ -99,7 +99,7 @@ Open a team, press **What it can use** on a member and choose **The web**. It ca
 
 On a team's page you can add notes, text files, PDFs and pictures. The lead gives each job the ones it needs. A PDF is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
 
-A team can also make pictures, with Codex and a paid ChatGPT plan. Open the team, change a member and tick **Can make pictures**.
+A team can also make pictures, with Codex and a paid ChatGPT plan, or with an OpenRouter key for about 3 cents each. Open the team, change a member and tick **Can make pictures**.
 
 ## Your clients' tools
 

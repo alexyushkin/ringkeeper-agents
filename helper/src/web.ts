@@ -13,6 +13,7 @@ import { WEB } from "../../home/src/shared/types.ts";
 import type { Job } from "../../home/src/shared/types.ts";
 import { readHtml } from "./html.ts";
 import { readPdf } from "./pdf.ts";
+import { allows } from "./robots.ts";
 import { ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -125,6 +126,31 @@ function words(bytes: Buffer, type: string): string {
   }
 }
 
+/** What each site asks of programs, for an hour. null: nothing. */
+const wishes = new Map<string, { text: string | null; until: number }>();
+const WISHES_MS = 60 * 60_000;
+
+async function wishesOf(site: string, reach: Reach, signal: AbortSignal): Promise<string | null> {
+  const was = wishes.get(site);
+  if (was && was.until > Date.now()) return was.text;
+  let u = check(`${site}/robots.txt`, reach), text: string | null = null;
+  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+    const res = await get(u, reach, signal), status = res.statusCode ?? 0;
+    if (status === 200) {
+      text = (await body(res, 500_000)).bytes.toString("utf8");
+      break;
+    }
+    res.destroy();
+    // A site that has a problem didn't say yes.
+    if (status >= 500) throw new ToolSays(`The site had a problem (${status}). Try later, or use another source.`);
+    if (status < 300 || status >= 400 || !res.headers.location) break;
+    u = check(new URL(res.headers.location, u).href, reach);
+  }
+  if (wishes.size > 500) wishes.clear();
+  wishes.set(site, { text, until: Date.now() + WISHES_MS });
+  return text;
+}
+
 export interface Opened {
   /** Where it was in the end. */
   url: string;
@@ -134,12 +160,17 @@ export interface Opened {
   cut: boolean;
 }
 
-export async function openPage(address: string, signal: AbortSignal, reach: Reach = INTERNET): Promise<Opened & { hops: string[] }> {
+/** `named`: the user gave this address, so it is opened as a browser would. */
+export async function openPage(address: string, signal: AbortSignal, reach: Reach = INTERNET, named = false): Promise<Opened & { hops: string[] }> {
   const enough = AbortSignal.any([signal, AbortSignal.timeout(PAGE_MS)]);
   const hops: string[] = [];
   let u = check(address, reach);
   try {
     for (;;) {
+      if (!named) {
+        const wish = await wishesOf(u.origin, reach, enough);
+        if (wish && !allows(wish, u.href)) throw new ToolSays("The site asks programs not to read this page (robots.txt). Use another source, and don't try to get around it.");
+      }
       hops.push(u.href);
       const res = await get(u, reach, enough);
       const status = res.statusCode ?? 0;
@@ -208,6 +239,8 @@ export class Web {
   /** The sources of finished results: someone in this work read them. */
   private readonly before: Set<string>;
   private readonly known: Set<string>;
+  /** Addresses in the user's own request. */
+  private readonly named: Set<string>;
   private readonly pages = new Map<string, Opened>();
 
   constructor(job: Job, reach: Reach = INTERNET) {
@@ -215,6 +248,7 @@ export class Web {
     const links = (job.check ?? []).flatMap((c) => c.sources.map((s) => sameWay(s.url)).filter(Boolean));
     this.before = new Set([...job.done, ...job.results.flatMap((r) => r.items), ...(job.fix ?? [])].flatMap((i) => i.sources.map((s) => sameWay(s.url)).filter(Boolean)));
     this.known = review ? new Set(links) : new Set([...this.before, ...inText([job.goal, job.event, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
+    this.named = new Set(inText(job.goal));
     this.tool = {
       name: OPEN, web: review ? "links" : "any",
       about: `Opens a public web page or PDF and returns its text with the links on it.${review ? " Only the links of the results you check can be opened." : ""} It only reads: it can't sign in, fill in a form or press a button. A long page comes in parts.`,
@@ -248,7 +282,7 @@ export class Web {
   }
 
   private async open(url: string, signal: AbortSignal, reach: Reach): Promise<Opened> {
-    const page = await openPage(url, signal, reach);
+    const page = await openPage(url, signal, reach, this.named.has(url));
     const at = new Date().toISOString();
     for (const u of [url, ...page.hops]) {
       // Without text nothing was read.

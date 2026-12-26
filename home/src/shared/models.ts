@@ -104,3 +104,5 @@ export function withModel(ai: string, model: unknown, effort?: unknown): string 
 /** The AI that makes pictures, whatever AI the agent uses for the rest. Tried for real on December 25, 2026 with version
  * 0.174.0 of its program and a ChatGPT plan. What a picture takes from the plan: https://learn.chatgpt.com/docs/pricing. */
 export const PAINTER = "Codex";
+/** All that can make pictures, the plan before what costs money for each. */
+export const PAINTERS = [PAINTER, "OpenRouter"];

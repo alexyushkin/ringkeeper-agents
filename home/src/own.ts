@@ -4,7 +4,7 @@
 import type { Core } from "./core.ts";
 import type { KeyRing, KeyStore } from "./google.ts";
 import { NOWHERE, seal, unseal, unsealable } from "./sealed.ts";
-import { briefFor } from "./shared/brief.ts";
+import { briefFor, madeFor } from "./shared/brief.ts";
 import { OPENROUTER, OPENROUTER_URL, chat, chosenOnly, effortFor, fits, look } from "./shared/chat.ts";
 import { wrongLimit } from "./shared/spend.ts";
 import { isCounted, vendorModel, vendorOf, wrongKey } from "./shared/vendors.ts";
@@ -13,7 +13,7 @@ import type { Effort } from "./shared/models.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
-import { EVENT_TITLE } from "./shared/types.ts";
+import { EVENT_TITLE, MADE_PART } from "./shared/types.ts";
 import type { GiveBack, Item, Job } from "./shared/types.ts";
 
 const MINUTE = 60_000;
@@ -98,7 +98,7 @@ export class OwnWork {
     }
     const signal = AbortSignal.timeout(MINUTE), s = this.service(ai, model, key);
     const wrong = await look(s, this.send, signal);
-    if (wrong && wrong.status !== "ok") throw new Problem(wrong.status === "trouble" ? (wrong.detail ?? `${ai} doesn't accept this key.`) : wrong.message);
+    if (wrong) throw new Problem(wrong.status === "trouble" ? (wrong.detail ?? `${ai} doesn't accept this key.`) : wrong.message);
     const unfit = await fits(s, this.send, signal);
     if (unfit) throw new Problem(unfit);
     const sealed = typed ? await seal(store, "own", key) : null;
@@ -214,11 +214,21 @@ export class OwnWork {
       const file = brief.reads.find((x) => x.title === r.title)?.file;
       if (got.status === "ok" && file) pictures.push({ name: file, data: got.data });
     }
+    for (const { made, file } of madeFor(job)) {
+      let data = "";
+      for (let part = 1, parts = 1; part <= parts; part++) {
+        const got = await ring.call(core, "madePicture", () => core.madePicture(this.at!.id, job.id, job.handover, made, part));
+        if (got.status !== "ok") return { status: "failed", message: "A picture for this job isn't in your home any more." };
+        data += got.data;
+        parts = got.parts;
+      }
+      pictures.push({ name: file, data });
+    }
     const effort = job.effort && (await effortFor(s, job.effort, this.send, signal));
     if (effort) this.at!.effort = s.effort = effort;
     const { name, shape } = shapeFor(brief);
-    const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools: [], use: async () => "" }, this.send, signal, (u: Used) => core.ownUsed(0, u));
-    return job.model ? chosenOnly(end) : end;
+    const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, paint: !!brief.picture, tools: [], use: async () => "" }, this.send, signal, (u: Used) => core.ownUsed(0, u));
+    return job.model && end.status !== "ok" ? chosenOnly(end) : end;
   }
 
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: job.ai!, ...(this.at?.model ? { model: this.at.model } : {}), ...(this.at?.effort ? { effort: this.at.effort } : {}) });
@@ -262,11 +272,22 @@ export class OwnWork {
       const item: Item = readItem(value, [...read, ...passed.filter((s) => !s.url).map((s) => s.title)]);
       keepSources(item, (s) => (s.url ? passed.some((p) => p.url === s.url) : read.includes(s.title) || passed.some((p) => !p.url && p.title === s.title)));
       for (const s of item.sources) if (s.url) s.readAt = passed.find((p) => p.url === s.url)!.readAt;
+      if (job.picture && !end.picture && !job.fix?.some((f) => f.n === n && f.picture)) return await this.giveBack(job, { why: "failed", message: `${job.ai} made no picture.` });
+      // Whole numbers of three bytes, so each part is base64 by itself.
+      const size = (MADE_PART / 3) * 4, parts = end.picture ? Math.ceil(end.picture.length / size) : 0;
+      for (let part = 1; part <= parts; part++) {
+        const a = await this.parts.ring.call(core, "made", () => core.made(this.at!.id, { ...this.stamp(job), n, part, data: end.picture!.slice((part - 1) * size, part * size) }));
+        if (a.status === "rejected") return await this.giveBack(job, { why: "failed", message: a.message });
+        if (a.status === "moved") {
+          this.at = null;
+          return true;
+        }
+      }
       this.at!.left = this.at!.left.slice(1);
       job.done.push({ ...item, n, member: job.member.name, helper: "", ai: job.ai!, savedAt: 0 });
       job.decisions.push(...item.decisions);
       job.questions.push(...item.questions);
-      return await this.tell("save", () => core.save(this.at!.id, { ...this.stamp(job), n, item }), false);
+      return await this.tell("save", () => core.save(this.at!.id, { ...this.stamp(job), n, item, ...(parts ? { parts } : {}) }), false);
     } catch (e) {
       if (!(e instanceof Problem)) throw e;
       return this.giveBack(job, { why: "failed", message: `The AI's answer couldn't be used. ${e.message}` });

@@ -35,6 +35,8 @@ export class FakeServices {
     { id: "made-up/plain", supported_parameters: ["max_tokens"], context_length: 200_000 },
     { id: "made-up/short", supported_parameters: ["tools", "structured_outputs"], context_length: 8_000 },
   ];
+  /** What the painting model gives back: a picture in base64, or a refusal with that code. */
+  draws: (body: Json) => string | number = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(600_000, 7)]).toString("base64");
   local: Json[] = [{ name: "made-up:latest", model: "made-up:latest", size: 1 }, { name: "far:cloud", model: "far:cloud" }, { name: "hidden:1", model: "hidden:1", remote_host: "https://ollama.com" }, { name: "simple:latest", model: "simple:latest" }, { name: "other:latest", model: "other:latest" }];
   does: (body: Json, nth: number) => Does = (body) => ({ text: JSON.stringify(answerFor(body)) });
   private readonly server = createServer(async (req, res) => {
@@ -49,6 +51,11 @@ export class FakeServices {
     if (req.url === "/models") return end(200, { data: this.models });
     if (req.url === "/api/tags") return end(200, { models: this.local });
     if (req.url === "/api/show") return end(200, { capabilities: body.model.startsWith("simple") ? ["completion"] : ["completion", "tools"], ...(body.model.startsWith("thinks") ? { thinking: { values: ["low", "medium", "high"], default: "medium" } } : {}) });
+    if (req.url === "/images") {
+      const odd = Object.keys(body).find((k) => !["model", "prompt", "aspect_ratio", "response_format", "input_references", "provider"].includes(k)) ?? (body.model === "krea/krea-2-medium" ? "" : "model");
+      const got = odd ? 400 : this.draws(body);
+      return typeof got === "number" ? end(got, { error: { code: got, message: `Said with ${KEY}` } }) : end(200, { created: 1, data: [{ b64_json: got, media_type: "image/png" }], ...(this.silent ? {} : { usage: { cost: 0.03 } }) });
+    }
     if (req.url !== "/chat/completions" && req.url !== "/api/chat") return end(404, { error: "not here" });
     const problem = this.problemWith(router ? "openrouter" : "ollama", body);
     if (problem) return end(400, router ? { error: { code: 400, message: problem } } : { error: problem });
@@ -66,6 +73,10 @@ export class FakeServices {
     }
     end(200, { message: { role: "assistant", content, ...(calls.length ? { tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.input } })) } : {}) }, done: true, done_reason: cut ? "length" : "stop", prompt_eval_count: 100, eval_count: 20 });
   });
+
+  get drawn(): Json[] {
+    return this.asked.filter((a) => a.path === "/images").map((a) => a.body);
+  }
 
   get questions(): Json[] {
     return this.asked.filter((a) => /chat/.test(a.path)).map((a) => a.body);
@@ -103,6 +114,15 @@ export class FakeServices {
 const textOf = (body: Json): string => {
   const c = body.messages[0].content as string | { type: string; text?: string }[];
   return typeof c === "string" ? c : (c.find((p) => p.type === "text")?.text ?? "");
+};
+
+/** As answerFor, but the lead's job is a picture, and its member has it made. */
+export const paints = (body: Json): Does => {
+  const text = textOf(body), last = (body.messages as Json[]).at(-1)!;
+  if (text.includes("This result is a picture.") && last.role === "user" && body.messages.length === 1) return { calls: [{ name: "make_picture", input: { description: "A loaf on a sign", shape: "3:2" } }] };
+  const value = answerFor(body);
+  if (value.do === "give_work") value.jobs = [{ ...value.jobs[0], title: "The sign", items: 1, picture: true }];
+  return { text: JSON.stringify(value) };
 };
 
 /** An answer in the right shape for whatever step is asked. */

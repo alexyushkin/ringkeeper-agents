@@ -101,7 +101,7 @@ describe("who may make pictures", () => {
 });
 
 describe("which AI makes it", () => {
-  test("always Codex, whatever the agent uses otherwise, and no backup ever", () => {
+  test("Codex, whatever the agent uses otherwise, unless OpenRouter is named", () => {
     set({ pictures: true, mainAi: "Claude", backups: [], level: "strong" });
     start(jobOf(), jobOf({ title: "A text", picture: undefined }));
     const j = take();
@@ -120,6 +120,42 @@ describe("which AI makes it", () => {
     assert.match(page().jobs.find((x) => x.kind === "member")!.waitingFor, /Codex is out of capacity/);
     home.clock.now += 3_700_000;
     assert.equal(take().ai, "Codex");
+  });
+
+  test("OpenRouter only where it is named or any AI may be used, on a computer that knows how, and Codex goes first", () => {
+    const knows = { knows: [...NEW.knows, "painters"] }, older = a;
+    const b = pair("Laptop B", ["Codex", "OpenRouter"], knows);
+    set({ pictures: true, mainAi: "Claude", backups: [{ ai: "OpenRouter", model: "made-up/writer" }] });
+    start();
+    const j = take(b);
+    assert.equal(j.ai, "Codex");
+    core.giveBack(b, { ...stamp(j), why: "limit", until: home.clock.now + 3_600_000, message: "Full." } as GiveBack);
+    core.giveBack(older, { ...stamp(take(older)), why: "limit", until: home.clock.now + 3_600_000, message: "Full." } as GiveBack);
+    const second = take(b);
+    assert.deepEqual([second.ai, second.model, second.picture], ["OpenRouter", "made-up/writer", true]);
+
+    open();
+    core.removeHelper(a);
+    a = pair("Laptop C", ["Claude", "OpenRouter"]);
+    set({ pictures: true, mainAi: "OpenRouter", mainModel: "made-up/writer", backups: [] });
+    start();
+    assert.notEqual(next().status, "job");
+    assert.match(page().jobs.find((x) => x.kind === "member")!.waitingFor, /makes pictures, and that needs a newer version on Laptop C/);
+    core.next(a, true, [], undefined, knows);
+    assert.equal(take().ai, "OpenRouter");
+  });
+
+  test("for a client, OpenRouter makes none until it is allowed there", () => {
+    const b = pair("Laptop B", ["OpenRouter", "Claude"], { knows: [...NEW.knows, "painters"] });
+    const team = core.edit("add-team", { name: "Shop", newClient: "Harbor Bakery" }).id;
+    core.edit("save-team", { team, name: "Shop", jobs: 20, minutes: 120, waitingDays: 7, ais: ["Claude", "Codex"] });
+    set({ pictures: true, mainAi: "any" }, "Mia", team);
+    run = core.ask(team, "A sign", "picture-client-xyz").id;
+    give([jobOf()], b);
+    assert.notEqual(next(b).status, "job");
+    core.edit("save-team", { team, name: "Shop", jobs: 20, minutes: 120, waitingDays: 7, ais: ["Claude", "Codex", "OpenRouter"] });
+    core.giveBack(a, { ...stamp(take(a)), why: "limit", until: home.clock.now + 3_600_000, message: "Full." } as GiveBack);
+    assert.equal(take(b).ai, "OpenRouter");
   });
 
   test("the model the user chose for Codex counts", () => {

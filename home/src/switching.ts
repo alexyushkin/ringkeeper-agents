@@ -2,7 +2,7 @@
 // knows about its computers, so the same rules count for handing out work and for what the page says about it.
 import type { Row } from "./core.ts";
 import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
-import { GEMINI, GEMINI_FREE, GROK, GROQ, LEVELS, MINIMAX, MISTRAL, NEVER_GOOGLE, OPENAI, OWN_ONLY, PAINTER, atLevel, isEffort, isLevel } from "./shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, GROQ, LEVELS, MINIMAX, MISTRAL, NEVER_GOOGLE, OPENAI, OWN_ONLY, PAINTER, PAINTERS, atLevel, isEffort, isLevel } from "./shared/models.ts";
 import type { Backup, Effort, Level, Model } from "./shared/models.ts";
 import type { Trouble } from "./shared/trouble.ts";
 
@@ -86,12 +86,19 @@ export function waysOf(a: Row, any: string[], level: unknown = a.level): Pick[] 
   return [{ ai: String(a.main_ai), model: String(a.main_model), effort: a.main_effort }, ...backupsOf(a)].map((b, i) => pickOf(b.ai, b.model, b.effort, level, i));
 }
 
-/** The one way to make a picture. Its level says nothing here: another model makes the picture itself. What the user chose
- * for this AI by name counts. There is no backup, so without it the job waits. */
-export function painterWay(a: Row): Pick[] {
-  const own = [{ ai: String(a.main_ai), model: String(a.main_model), effort: a.main_effort }, ...backupsOf(a)].find((b) => b.ai === PAINTER);
-  const effort = isEffort(own?.effort) ? own.effort : "";
-  return [{ ai: PAINTER, model: own?.model ?? "", effort, exact: effort !== "", at: 0 }];
+/** The ways to make a picture. The level says nothing here: another model makes the picture itself. What the user chose for
+ * these AIs by name counts. Codex makes them unless OpenRouter is the agent's main AI, and OpenRouter, which costs money for
+ * each, only for an agent that names it or may use any. has: those that are connected and allowed. */
+export function painterWay(a: Row, has: string[] = PAINTERS): Pick[] {
+  const any = a.main_ai === "any", codex = { ai: PAINTER, model: "", effort: "" };
+  const listed = [{ ai: String(a.main_ai), model: String(a.main_model), effort: a.main_effort }, ...backupsOf(a)].filter((b) => PAINTERS.includes(b.ai));
+  const all = any ? PAINTERS.map((ai) => ({ ai, model: "", effort: "" as unknown })) : listed.some((b) => b.ai === PAINTER) || PAINTERS.includes(String(a.main_ai)) ? listed : [codex, ...listed];
+  const here = all.filter((b) => has.includes(b.ai));
+  // With none of them, the job says what it waits for.
+  return (here.length ? here : all.slice(0, 1)).map((b, i) => {
+    const effort = isEffort(b.effort) ? b.effort : "";
+    return { ai: b.ai, model: b.model, effort, exact: effort !== "", at: any ? 0 : i };
+  });
 }
 
 const hasModel = (h: Row, p: Pick) => { const has = modelsOf(h)[p.ai]; return !p.model || !has?.length || has.some((m) => m.id === p.model); };
