@@ -156,7 +156,7 @@ export function codexAi({ settings, program, letsOut }: RealAiParts): Ai {
       // Taken out first, also when the step went wrong or was stopped.
       const picture = brief.picture ? takePicture(ran.out) : null;
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
-      const took: Answer["took"] = {}, said = readCodex(ran.out, settings, brief, model, took, offer), a: Answer = said.status === "trouble" ? said : { ...said, took };
+      const took: Answer["took"] = {}, said = readCodex(ran.out, settings, brief, model, took, offer), a: Answer = said.status === "trouble" || !Object.keys(took!).length ? said : { ...said, took };
       return a.status === "ok" ? { ...a, ...(brief.picture ? { value: withoutPlace(a.value) } : {}), ...(picture ? { picture } : {}), ...(effort ? { effort } : {}) } : a;
     },
   };

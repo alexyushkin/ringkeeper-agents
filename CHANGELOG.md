@@ -5,6 +5,7 @@ The section of a version is shown in your home when that version is ready, so it
 ## 0.1.19
 
 - **Your home keeps how long each question to an AI took and how much it used**: tokens, and the cost in dollars if you use a key. You don't see it anywhere yet. It is kept so that AIs can be compared later on your own work. What a program doesn't say stays unknown.
+- **When you correct, check or delete something in a list, your home remembers which result it came from**, for the same reason.
 
 Update both your home and the app on your computers. Only work done after both are updated is counted.
 

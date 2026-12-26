@@ -88,7 +88,7 @@ export function claudeAi({ settings, program, letsOut }: RealAiParts): Ai {
       if (wrong) return wrong;
       const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model, effort)], question(brief), folder, signal, { more: claudeSettings(offer), ...(found && brief.web.search ? { line: searched(found) } : {}) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
-      const took: Answer["took"] = {}, said = readClaude(ran.out, settings, brief, model, took, offer), a: Answer = said.status === "trouble" ? said : { ...said, took };
+      const took: Answer["took"] = {}, said = readClaude(ran.out, settings, brief, model, took, offer), a: Answer = said.status === "trouble" || !Object.keys(took!).length ? said : { ...said, took };
       return a.status === "ok" && effort ? { ...a, effort } : a;
     },
   };

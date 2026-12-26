@@ -250,6 +250,26 @@ describe("news for a row that is there", () => {
     assert.deepEqual([rowOf("Rye House").cells[3].mark, rowOf("Rye House").reviewed], ["you", true]);
   });
 
+  test("the home knows which result brought a value the user checked, corrected or deleted, and nobody else gets to see that", () => {
+    const j = job({ items: 2 });
+    core.save(helper, { ...stamp(j), n: 1, item: found({ Name: "Mill", Website: "mill.example", Phone: "201 555 0100" }) });
+    core.save(helper, { ...stamp(j), n: 2, item: found({ Name: "Oats", Website: "oats.example" }) });
+    const [name, , phone] = page().columns, raw = () => home.sql("SELECT id, cells FROM list_rows ORDER BY id").map((r) => JSON.parse(String(r.cells)));
+    core.edit("save-row", { team, list, id: rowOf("Mill").id, version: rowOf("Mill").version, cells: { [phone.id]: "201 555 0199" } });
+    const [was] = home.sql("SELECT column_id, what, cell FROM list_values");
+    assert.deepEqual([was.column_id, was.what, JSON.parse(String(was.cell)).from], [phone.id, "was", [j.id, 1, 1]], "the wrong one says whose it was");
+    assert.equal(raw()[0][phone.id].from, undefined, "what the user typed is nobody's");
+    core.edit("check-row", { team, list, id: rowOf("Mill").id, version: rowOf("Mill").version });
+    assert.deepEqual([raw()[0][name.id].mark, raw()[0][name.id].from], ["you", [j.id, 1, 1]], "right as it was");
+    core.edit("remove-row", { team, list, id: rowOf("Oats").id });
+    change({ name: "Millers", columns: page().columns.filter((c) => c.id !== phone.id) });
+    assert.deepEqual(raw()[1].from, [j.id, 2, 1], "also after the columns have changed");
+    assert.ok(!JSON.stringify(page().shown).includes('"from"'));
+    ask();
+    const lead = next()!;
+    assert.ok(!JSON.stringify([lead, core.rows(helper, { ...stamp(lead), list, where: [] })]).includes(`[${j.id},1,1]`));
+  });
+
   test("a member without the web can't say that a page was read again", () => {
     bring(row("111"));
     tools(mia, []);

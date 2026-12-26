@@ -1938,12 +1938,12 @@ export class Core {
    * from a source. */
   private keepRows(t: Row, passed: Row[], reviewed: boolean, guess = false): void {
     const f = this.teams.filled(t.gets), run = this.sql("SELECT id, team_id FROM runs WHERE id = ?", t.run_id)[0];
-    const items = f ? passed.map((p) => JSON.parse(String(p.item)) as Item).filter((i) => i.rows?.length && !i.nothing) : [];
+    const items = f ? passed.map((p) => ({ item: JSON.parse(String(p.item)) as Item, from: [Number(t.id), Number(p.n), Number(p.version)] })).filter(({ item: i }) => i.rows?.length && !i.nothing) : [];
     if (!f || !items.length) return;
     const team = Number(run.team_id), about = { task: Number(t.id) }, list = this.teams.lists.get(team, f.id);
     const no = this.noRows(t);
     if (no) return this.event(Number(run.id), `The rows of "${t.title}" weren't saved, because ${no}.`, about);
-    const all = items.map((i) => this.teams.lists.add(team, f, i, { run: Number(run.id), reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
+    const all = items.map(({ item, from }) => this.teams.lists.add(team, f, item, { run: Number(run.id), from, reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
     const sum = (k: "added" | "updated" | "asked" | "beside" | "gone") => all.reduce((n, a) => n + a[k], 0), rows = (n: number) => (n === 1 ? "1 row" : `${n} rows`);
     const said = [sum("added") ? `${rows(sum("added"))} added` : "", sum("updated") ? `${rows(sum("updated"))} updated` : "", sum("gone") ? `${rows(sum("gone"))} left out because you deleted ${sum("gone") === 1 ? "it" : "them"} before` : ""].filter(Boolean);
     this.event(Number(run.id), `List "${list!.name}": ${and(said) || "nothing new"}.${sum("asked") ? ` ${sum("asked") === 1 ? "One may be there" : `${sum("asked")} may be there`} already under the same name, so you are asked.` : ""}${sum("beside") ? ` ${sum("beside") === 1 ? "One value differs" : `${sum("beside")} values differ`} from what is there. You see both in the list.` : ""}${all.some((a) => a.full) ? " The list is full, so not everything fit." : ""}`, about);

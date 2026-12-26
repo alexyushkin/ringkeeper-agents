@@ -163,7 +163,7 @@ Work that read from Google saves nothing to a list. Text in a row is information
 - **After a switch, one press goes back.** If more results are sent back than before, the owner is told.
 - **Models are never switched automatically.**
 
-What it will need is kept from now on, for each result: the model, the effort, the time, the use, whether it was sent back, and what the owner corrected. Time and use are kept since 0.1.19, one line of numbers for each question, also for one that failed.
+What it will need is kept from now on, for each result: the model, the effort, the time, the use, whether it was sent back, and what the owner corrected. Time and use are kept since 0.1.19, one line of numbers for each question, also for one that failed. Since then each value in a list also remembers which result brought it. So when the owner corrects, checks or deletes something in a list, it counts for the right model.
 
 **What isn't kept yet**, and has to be settled before it is built:
 

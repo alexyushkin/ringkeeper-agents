@@ -27,6 +27,9 @@ export interface Cell {
   /** The day the page itself says it is from. Most say none. */
   date?: string;
   readAt?: string;
+  /** Which result brought it: its job, number and version. It stays when the user checks the value, or puts another one in
+   * its place, so AIs can be compared later. No agent gets it, and no page. */
+  from?: number[];
 }
 
 /** A list before it is made: from a team's file, or suggested from a description. It never holds rows. */
