@@ -1223,7 +1223,7 @@ function result(r, j, d) {
 const madeBox = (run, d) => {
   if (!d.picture) return null;
   const src = "/api/runs/" + run + "/pictures/" + d.picture, name = (d.title.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "picture") + ".png";
-  return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text, loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
+  return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text.replaceAll("**", ""), loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
 };
 
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
