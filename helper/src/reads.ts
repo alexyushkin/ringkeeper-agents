@@ -56,8 +56,11 @@ const ALSO = new RegExp(`(?:\\b(?:and|or|then|also|will|it|which|that|this(?: to
 const NOT = /\b(?:not|never|no|without|cannot|can't|doesn't|don't|won't|nothing|before|if|when|how|instead of|to|you)\b(?:\W+\w+){0,4}\W*$/i;
 /** Whether it is said anywhere in this sentence without a word before it that takes it back. */
 const plainly = (what: RegExp, sentence: string, back: RegExp) => [...sentence.matchAll(what)].some((m) => !back.test(sentence.slice(Math.max(0, m.index - 80), m.index)));
-/** Advice on when to use it, or on another tool, says nothing about what this one does. */
-const ADVICE = /^(?:use |call |before |after |if |when |to |see |tip|note|example|for example|prefer|always|first|must)/i;
+/** Advice on when to use it, on how to fill in a field, or on another tool, says nothing about what this one does. */
+const ADVICE = /^(?:use |call |before |after |if |when |to |see |tip|note|example|for example|prefer|always|first|must|for [^,.;:]{1,60}, (?:use|set|pass|provide|give|include|specify|enter|choose|call|leave|omit) )/i;
+/** But also among advice: "If it is missing, it creates the page." Only what the tool itself does, and to something. */
+const ITSELF = new RegExp(`(?:\\b(?:it|this(?: tool| action)?|the (?:tool|action))\\s+(?:(?:also|then|will|can|may|automatically|optionally|always)\\s+)*(?:${CHANGES}|cop(?:y|ie)|appl(?:y|ie)|repl(?:y|ie)|modif(?:y|ie)|run|make)s?|[,;]\\s+(?:(?:and|then|also|automatically)\\s+)*(?:${CHANGES}|copie|applie|replie|modifie|run|make)s)\\s+(?:the|an?|it|them|this|that|these|those|any|all|each|every|new|your|its|one)\\b`, "gi");
+const ITSELF_NOT = /\b(?:not|never|no|without|cannot|can't|doesn't|don't|won't|nothing|instead of)\b(?:\W+\w+){0,3}\W*$/i;
 
 /** "Campaigns in one ad account: id, name and status." It says what comes back, not what is done. Only without any word
  * for a change in it, not even one that could be a thing. */
@@ -69,14 +72,18 @@ const DOES = new RegExp(`^(?:it |this(?: tool| action)? |then |also |afterwards,
 
 /** What a tool says about itself in words: the first sentence says what it does, the others can only add a change. */
 function wordsSay(about: string): Says {
-  const said = about.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).slice(0, 40);
+  // An empty line and an example end a sentence too.
+  const said = about.trim().split(/\n\s*\n|(?<=<\/\w+>)\s+|(?<=[.!?])\s+/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 200);
   const first = FIRST.exec(said[0] ?? "")?.[1] ?? "";
   if (CHANGE_FIRST.test(first)) return "change";
   for (const [i, s] of said.entries()) {
-    if (i && ADVICE.test(s)) continue;
+    if (i && ADVICE.test(s)) {
+      if (plainly(ITSELF, s, ITSELF_NOT)) return "change";
+      continue;
+    }
     if (plainly(ALSO, s, NOT) || (i > 0 && DOES.test(s))) return "change";
   }
-  return LOOK_FIRST.test(first) || (COMES_BACK.test(said[0]) && !ANY_CHANGE.test(said[0])) ? "look" : "unclear";
+  return LOOK_FIRST.test(first) || (COMES_BACK.test(said[0] ?? "") && !ANY_CHANGE.test(said[0])) ? "look" : "unclear";
 }
 
 /** What a tool's own server marks it as, if Connect passes that on. */
@@ -120,7 +127,7 @@ const KEY_WORDS = new Set([
   "oauth", "oauth2", "sso", "saml", "oidc", "auth", "authentication", "login", "logins", "signin", "mfa", "2fa", "otp", "totp", "jwt", "jwks", "cert", "certificate", "certificates", "env", "envs", "dotenv", "vault", "keychain", "kms", "bypass",
 ]);
 const KEY_PAIRS = /\b(?:connection string|environment variables?|env vars?|sign in|service account|webhook secret|recovery codes?|access link|invite link|magic link|temporary password)\b/;
-const KEY_ABOUT = /\b(?:(?:api|access|secret|private|signing|encryption|service|service role|publishable|auth|ssh|account|session)[ -]keys?|passwords?|passphrases?|secrets?|credentials?|(?:access|auth|bearer|refresh|api|session|security|id|deploy) tokens?|connection strings?|environment variables?|env vars?|sign-in (?:settings|codes?|links?)|recovery codes?|oauth (?:clients?|apps?|settings|providers?))\b/gi;
+const KEY_ABOUT = /\b(?:(?:api|access|secret|private|signing|encryption|service|service role|publishable|auth|ssh|account|session)[ -]keys?|passwords?|passphrases?|secrets?|credentials?|(?:access|auth|bearer|refresh|api|session|security|id|deploy) tokens?|connection strings?|environment variables?|env[ -]vars?|sign-in (?:settings|codes?|links?)|recovery codes?|oauth (?:clients?|apps?|settings|providers?))\b/gi;
 /** It needs one, or leaves them out. That isn't showing one. */
 const ONLY_NEEDS = /\b(?:requires?|needs?|uses?|using|with|have|not|never|no|without|except|excluding|omits?|hides?)\b(?:\W+\w+){0,3}\W*$/i;
 const KEY_FIELDS = new Set(["password", "passwd", "passphrase", "secret", "clientsecret", "apikey", "privatekey", "accesstoken", "refreshtoken", "credentials", "connectionstring"]);
@@ -138,11 +145,42 @@ function fields(input: unknown, deep = 0): string[] {
   if (Array.isArray(input)) return input.flatMap((v) => fields(v, deep + 1));
   return Object.entries(input).flatMap(([k, v]) => [...(k === "properties" && v && typeof v === "object" ? Object.keys(v) : []), ...fields(v, deep + 1)]);
 }
-const has = (input: unknown, words: string[]) => fields(input).some((f) => nameWords(f).some((w) => words.includes(w)));
+const named = (field: string, words: string[]) => nameWords(field).some((w) => words.includes(w));
+const has = (input: unknown, words: string[]) => fields(input).some((f) => named(f, words));
 
+type Field = [name: string, shape: unknown];
+/** The same fields, each with what it takes. */
+function shapes(input: unknown, deep = 0): Field[] {
+  if (!input || typeof input !== "object" || deep > 12) return [];
+  if (Array.isArray(input)) return input.flatMap((v) => shapes(v, deep + 1));
+  return Object.entries(input).flatMap(([k, v]) => [...(k === "properties" && v && typeof v === "object" ? Object.entries(v) : []), ...shapes(v, deep + 1)]);
+}
+/** Only yes, no or a number fits in it. A field that doesn't say so clearly can take words. */
+function noWords(shape: unknown): boolean {
+  const s = shape && typeof shape === "object" ? (shape as Record<string, unknown>) : {}, either = s.anyOf ?? s.oneOf;
+  if (Array.isArray(either) && s.type === undefined) return either.length > 0 && either.every(noWords);
+  const types = [s.type].flat();
+  return types.length > 0 && types.every((t) => ["boolean", "integer", "number", "null"].includes(String(t)));
+}
+
+const ADDRESS = ["url", "urls", "uri", "uris", "href", "webhook", "callback"];
 /** It opens an address the AI chooses. That is the web, which an agent with a client's tools never gets: a page could
- * talk it into putting client data into the next address. */
-export const opensAddresses = (input: unknown) => has(input, ["url", "urls", "uri", "uris", "href", "webhook", "callback"]);
+ * talk it into putting client data into the next address. held: fields that are checked in code before each question. */
+export const opensAddresses = (input: unknown, held: string[] = []) => shapes(input).some(([f, shape]) => named(f, ADDRESS) && !held.includes(f) && !noWords(shape));
+
+/** Its name sounds like an ID, but it says that it takes an address too, such as "The ID or URL of the page". */
+export const quietAddresses = (input: unknown, held: string[] = []): string[] => [...new Set(shapes(input).filter(([f, shape]) => {
+  const says = shape && typeof shape === "object" ? (shape as { description?: unknown; format?: unknown }) : {};
+  const about = typeof says.description === "string" ? says.description.replace(/\]\([^)]*\)/g, "]") : "";
+  return !held.includes(f) && !noWords(shape) && (/^ur[il]/i.test(String(says.format ?? "")) || /\bur[il]s?\b|\bweb address/i.test(about));
+}).map(([f]) => f))];
+const LINK = /^\s*(?:[a-z][a-z0-9+.-]*:)?\/\/|^\s*(?:[\w-]+\.)+[a-z]{2,}(?:[/:?#]|\s*$)/i;
+/** Whether one of these fields holds an address, also inside others. */
+export function holdsAddress(input: unknown, quiet: string[], inside = false): boolean {
+  if (typeof input === "string") return inside && LINK.test(input);
+  if (!input || typeof input !== "object") return false;
+  return Array.isArray(input) ? input.some((v) => holdsAddress(v, quiet, inside)) : Object.entries(input).some(([k, v]) => holdsAddress(v, quiet, inside || quiet.includes(k)));
+}
 /** It runs what the AI writes, and that can change something whatever the tool is called. */
 export const runsCode = (input: unknown) => has(input, ["sql", "statement", "statements", "mutation", "graphql", "code", "script", "command"]);
 
@@ -151,5 +189,6 @@ const GOOGLE = /\b(?:google|gmail|gdrive|gsheets|youtube)/i;
  * says it is Google's isn't offered: not a connection, not one with many tools that do, and not a single tool that does. */
 export function googles(from: string, id: string, about: string[]): (about: string) => boolean {
   const all = GOOGLE.test(from) || GOOGLE.test(id.replace(/_/g, " ")) || about.filter((a) => GOOGLE.test(a)).length * 3 >= about.length;
-  return (a) => all || GOOGLE.test(a);
+  // "Does not search connected apps; use another tool for Google Drive." It says that Google isn't in it.
+  return (a) => all || a.split(/(?<=[.!?])\s+/).some((s) => GOOGLE.test(s) && !/^(?:it |this(?: tool| action)? )?(?:does not|doesn't) /i.test(s.trim()));
 }
