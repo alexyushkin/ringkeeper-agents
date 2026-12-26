@@ -156,7 +156,7 @@ export function codexAi({ settings, program, letsOut }: RealAiParts): Ai {
       // Taken out first, also when the step went wrong or was stopped.
       const picture = brief.picture ? takePicture(ran.out) : null;
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
-      const a = readCodex(ran.out, settings, brief, model, offer);
+      const took: Answer["took"] = {}, said = readCodex(ran.out, settings, brief, model, took, offer), a: Answer = said.status === "trouble" || !Object.keys(took!).length ? said : { ...said, took };
       return a.status === "ok" ? { ...a, ...(brief.picture ? { value: withoutPlace(a.value) } : {}), ...(picture ? { picture } : {}), ...(effort ? { effort } : {}) } : a;
     },
   };
@@ -165,15 +165,15 @@ export function codexAi({ settings, program, letsOut }: RealAiParts): Ai {
 /** What a step may hold. Anything else means Codex could do more than it should. */
 const ALLOWED = new Set(["agent_message", "reasoning", "file_change", "todo_list", "error"]);
 
-function readCodex(out: string, settings: string, brief: Brief, model: string, offer?: Offer): Answer {
+function readCodex(out: string, settings: string, brief: Brief, model: string, took: object, offer?: Offer): Answer {
   const events = readLines(out);
   if (!events.some((e) => e.type === "turn.started")) return unsafe("Codex didn't start the way the helper needs. Update it with: codex update.");
   const mine = (i: Record<string, any>) => ALLOWED.has(i.type) || (i.type === "mcp_tool_call" && i.server === SERVICE && !!offer?.names.includes(i.tool));
   if (events.some((e) => e.item && !mine(e.item))) return unsafe("This version of Codex gives a job more than reading and writing its own folder. Its answer wasn't used. Don't use Codex here until the helper is updated.");
   const end = events.findLast((e) => e.type === "turn.completed" || e.type === "turn.failed");
-  noteUse(settings, CODEX, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
+  Object.assign(took, noteUse(settings, CODEX, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     input: end?.usage?.input_tokens, cached: end?.usage?.cached_input_tokens, output: end?.usage?.output_tokens,
-  });
+  }));
   if (end?.type === "turn.completed") {
     try {
       return { status: "ok", ...(model ? { model } : {}), value: JSON.parse(events.findLast((e) => e.type === "item.completed" && e.item?.type === "agent_message")?.item.text) };

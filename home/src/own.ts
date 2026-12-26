@@ -18,7 +18,7 @@ import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
 import { desk } from "./shared/tool.ts";
 import { EVENT_TITLE, MADE_PART, WEB } from "./shared/types.ts";
-import type { GiveBack, Item, Job, UsedAction } from "./shared/types.ts";
+import type { GiveBack, Item, Job, Took, UsedAction } from "./shared/types.ts";
 import { INTERNET, counted } from "./web.ts";
 
 const MINUTE = 60_000;
@@ -55,7 +55,7 @@ export class OwnWork {
   private readonly parts: OwnParts;
   private readonly send: Send;
   /** What it is at. A job has many steps, and each one is started by itself. */
-  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort; /** What its last step read on the web. */ web?: Pages; /** The links in the rows it was given. */ links?: Set<string>; used?: UsedAction } | null = null;
+  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort; /** What its last step read on the web. */ web?: Pages; /** The links in the rows it was given. */ links?: Set<string>; used?: UsedAction; took?: Took } | null = null;
   private opened: { sealed: string; key: string }[] = [];
   /** Stops the question that is open now. */
   private stop: AbortController | null = null;
@@ -255,15 +255,17 @@ export class OwnWork {
       for (const [kind, n] of Object.entries(hidden)) u.hidden[kind] = (u.hidden[kind] ?? 0) + n;
     });
     const { name, shape } = shapeFor(brief);
+    const began = this.parts.now(), took = (u?: Used) => void (this.at!.took = { ...this.at!.took, ...Object.fromEntries(Object.entries(u ?? {}).filter(([, v]) => v !== undefined)), ms: this.parts.now() - began });
+    took();
     const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, paint: !!brief.picture, enough,
-      tools: tools.map((t) => ({ name: t.name, about: t.about, input: { type: "object", ...t.input, additionalProperties: false } })), use: async (name, input) => (await use(name, input)).text }, send, signal, (u: Used) => core.ownUsed(0, u));
+      tools: tools.map((t) => ({ name: t.name, about: t.about, input: { type: "object", ...t.input, additionalProperties: false } })), use: async (name, input) => (await use(name, input)).text }, send, signal, (u: Used) => (core.ownUsed(0, u), took(u)));
     return job.model && end.status !== "ok" ? chosenOnly(end) : end;
   }
 
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: job.ai!, ...(this.at?.model ? { model: this.at.model } : {}), ...(this.at?.effort ? { effort: this.at.effort } : {}) });
 
   /** What was looked up in this step, for the user. */
-  private used = () => (this.at?.used ? { used: [this.at.used] } : {});
+  private used = () => ({ ...(this.at?.used ? { used: [this.at.used] } : {}), ...(this.at?.took ? { took: this.at.took } : {}) });
 
   /** Tells the home. Whatever it can't use counts as a failure, so the same mistake doesn't go on forever. */
   private async tell(name: string, fn: () => { status: string; message: string }, last: boolean): Promise<boolean> {

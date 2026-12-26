@@ -136,6 +136,8 @@ interface PairRow {
 
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";
 const like = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+/** For the page, which has no use for the number of the result. */
+const shownCell = ({ from: _, ...cell }: Cell): Cell => cell;
 const cellsOf = (r: Row) => JSON.parse(String(r.cells)) as Cells;
 /** What a row that is gone is known by: which column, what was in it, and the text. */
 type Known = [column: number, kind: KeyKind, text: string][];
@@ -226,7 +228,7 @@ export class Lists {
 
   /** The rows of one result that passed. The first is its own and can be new. The others only add to what is there.
    * guess: nothing in it counts as from a source. null: the list isn't there any more. */
-  add(team: number, f: Filling, item: Item, how: { run: number; reviewed: boolean; /** Its pages were opened by code, which wrote down when. */ web: boolean; guess?: boolean }): Added | null {
+  add(team: number, f: Filling, item: Item, how: { run: number; reviewed: boolean; /** Its pages were opened by code, which wrote down when. */ web: boolean; guess?: boolean; from?: number[] }): Added | null {
     const l = this.get(team, f.id);
     if (!l) return null;
     const out: Added = { list: l.name, added: 0, updated: 0, asked: 0, beside: 0, gone: 0, full: false };
@@ -251,7 +253,7 @@ export class Lists {
   }
 
   /** What an agent brought, by column. A name that isn't a column is left out. */
-  private cells(l: List, f: Filling, values: RowValue[], item: Item, how: { web: boolean; guess?: boolean }): Cells {
+  private cells(l: List, f: Filling, values: RowValue[], item: Item, how: { web: boolean; guess?: boolean; from?: number[] }): Cells {
     const out: Cells = {}, now = new Date(this.now()).toISOString();
     for (const v of values) {
       const id = (f.columns.find(([, name]) => like(name) === like(v.column)) ?? [])[0];
@@ -260,6 +262,7 @@ export class Lists {
       // Only code says when a page was read and what day it is from. Of a link nobody opened, neither is known.
       out[id] = !s ? { text: v.value, mark: "assumed", readAt: now } : { text: v.value, mark: "source", title: s.title,
         ...(s.url ? { url: s.url, ...(how.web ? { readAt: s.readAt < now ? s.readAt : now, ...(s.date ? { date: s.date } : {}) } : {}) } : { readAt: now }) };
+      if (how.from) out[id].from = how.from;
     }
     return out;
   }
@@ -440,8 +443,8 @@ export class Lists {
       ...line, rows: rows.length, team: { id: team, name: String(t.name), client: String(t.client) }, countries: COUNTRIES, page, matching: fits.length, pairs,
       counts: Object.fromEntries((Object.keys(is) as Only[]).map((k) => [k, rows.filter(is[k]).length])) as Record<Only, number>,
       shown: fits.slice((page - 1) * ROWS_SHOWN, page * ROWS_SHOWN).map(({ r, cells }) => ({
-        id: Number(r.id), version: Number(r.version), cells: Object.fromEntries(Object.entries(cells).filter(([c]) => l.columns.some((x) => String(x.id) === c))), reviewed: !!r.reviewed, run: r.run_id === null ? null : Number(r.run_id), changedAt: Number(r.changed_at),
-        values: this.values(l, Number(r.id)).toReversed(), asked: asked.has(Number(r.id)),
+        id: Number(r.id), version: Number(r.version), cells: Object.fromEntries(Object.entries(cells).filter(([c]) => l.columns.some((x) => String(x.id) === c)).map(([c, cell]) => [c, shownCell(cell)])), reviewed: !!r.reviewed, run: r.run_id === null ? null : Number(r.run_id), changedAt: Number(r.changed_at),
+        values: this.values(l, Number(r.id)).toReversed().map((v) => ({ ...v, cell: shownCell(v.cell) })), asked: asked.has(Number(r.id)),
       })),
     };
   }
@@ -535,7 +538,7 @@ export class Lists {
     for (const r of this.sql("SELECT * FROM list_rows WHERE team_id = ? AND list_id = ? AND (removed = 1 OR into_row IS NOT NULL)", l.team, l.id)) {
       const known = knownOf(r).filter(([c]) => !gone.includes(c)), of = (column: number) => known.findLast(([c]) => c === column)?.[2] ?? "";
       const same = of(l.by) && cleaned(l.kind, of(l.by), l.country), name = of(l.columns[0].id) && (cleanName(of(l.columns[0].id)) || like(of(l.columns[0].id)));
-      this.sql("UPDATE list_rows SET cells = ?, same_key = ?, name_key = ? WHERE team_id = ? AND list_id = ? AND id = ?", JSON.stringify({ known }), same, name, l.team, l.id, r.id);
+      this.sql("UPDATE list_rows SET cells = ?, same_key = ?, name_key = ? WHERE team_id = ? AND list_id = ? AND id = ?", JSON.stringify({ ...JSON.parse(String(r.cells)), known }), same, name, l.team, l.id, r.id);
     }
   }
 
@@ -582,7 +585,8 @@ export class Lists {
   removeRow(team: number, sent: Sent): { id: number } {
     const l = this.must(team, sent.list), id = Number(sent.id);
     const r = this.row(l, id);
-    if (r) this.sql("UPDATE list_rows SET removed = 1, cells = ?, run_id = NULL, version = version + 1 WHERE team_id = ? AND list_id = ? AND id = ?", this.known(l, cellsOf(r)), team, l.id, id);
+    // Which result brought it stays with it: the user didn't want what that result found.
+    if (r) this.sql("UPDATE list_rows SET removed = 1, cells = ?, run_id = NULL, version = version + 1 WHERE team_id = ? AND list_id = ? AND id = ?", JSON.stringify({ ...JSON.parse(this.known(l, cellsOf(r))), from: cellsOf(r)[l.columns[0].id]?.from }), team, l.id, id);
     this.sql("DELETE FROM list_values WHERE team_id = ? AND list_id = ? AND row_id = ?", team, l.id, id);
     this.sql("DELETE FROM list_pairs WHERE team_id = ? AND list_id = ? AND (a = ? OR b = ?)", team, l.id, id, id);
     return { id };

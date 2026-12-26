@@ -84,6 +84,7 @@ for (const which of ["claude", "codex"] as const) {
       assert.ok(l.status === "ok");
       assert.equal(readMove(l.value).do, "give_work");
       assert.match(readFileSync(join(f, "ai-use.log"), "utf8"), /result-2 input=1200 cached=300 output=90\n.* lead input=1200/);
+      assert.deepEqual([a.took, l.took], [{ input: 1200, cached: 300, output: 90 }, { input: 1200, cached: 300, output: 90 }], "for the home too");
     });
 
     test("the addresses its own search returned are heard while it works, and only where it may search", async () => {

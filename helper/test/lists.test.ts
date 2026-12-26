@@ -68,6 +68,8 @@ test("each result that passed is a row, a second work adds none twice, and the j
   assert.equal(members.length, 2 + 4, "four steps of five: the last one found nothing more");
   assert.match(question(members[2]), /find something else/);
   const reviews = seen.filter((b) => b.kind === "review");
+  const took = w.home.sql("SELECT t.kind, k.ended, k.ms, k.input FROM took k JOIN tasks t ON t.id = k.task_id");
+  assert.ok(["lead", "member", "review"].every((kind) => took.some((t) => t.kind === kind)) && took.every((t) => t.ended === "ok" && Number(t.ms) >= 1 && t.input === null), "how long each question took is kept, and this AI doesn't say what it used");
   assert.ok(reviews.length && reviews.every((b) => !/"basis"|"already"/.test(JSON.stringify(b))));
 });
 

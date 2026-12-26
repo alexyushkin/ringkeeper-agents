@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer } from "./ai.ts";
+import type { Took } from "../../home/src/shared/types.ts";
 import type { Program } from "./find.ts";
 import { NotStarted, cleanEnvironment } from "./program.ts";
 
@@ -33,9 +34,10 @@ export function lookAtSignIn(program: Program | null, args: string[], more: Reco
 }
 
 /** One line per question, numbers only, so the user can see what a run took from the plan. */
-export function noteUse(settings: string, ai: string, step: string, used: { input?: unknown; cached?: unknown; output?: unknown; cost?: unknown }): void {
+export function noteUse(settings: string, ai: string, step: string, used: { input?: unknown; cached?: unknown; output?: unknown; cost?: unknown }): Omit<Took, "ms"> {
   const n = (v: unknown) => (typeof v === "number" ? String(v) : "unknown");
   appendFileSync(join(settings, "ai-use.log"), `${new Date().toISOString()} ${ai} ${step} input=${n(used.input)} cached=${n(used.cached)} output=${n(used.output)}${"cost" in used ? ` dollars=${n(used.cost)}` : ""}\n`);
+  return Object.fromEntries(Object.entries(used).filter(([, v]) => typeof v === "number"));
 }
 
 /** The provider doesn't answer, or is too busy to: not the plan's limit, and not the job's fault either. */

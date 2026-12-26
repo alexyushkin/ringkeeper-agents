@@ -141,6 +141,11 @@ const TABLES = [
   // Which actions a job used, how often, and what the filter kept from the AI: how many of which kind, never the thing itself.
   `CREATE TABLE IF NOT EXISTS uses (task_id INTEGER NOT NULL, action TEXT NOT NULL, times INTEGER NOT NULL, failed INTEGER NOT NULL,
     hidden TEXT NOT NULL, PRIMARY KEY (task_id, action)) WITHOUT ROWID`,
+  // What each question to an AI took, also one that failed. n and version: the result that came of it, 0 for the lead, a check and
+  // a failure. Empty where nobody said it.
+  `CREATE TABLE IF NOT EXISTS took (task_id INTEGER NOT NULL, k INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, handover INTEGER NOT NULL,
+    helper_id INTEGER, ai TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL, ended TEXT NOT NULL, ms INTEGER, input INTEGER, cached INTEGER,
+    output INTEGER, cost REAL, at INTEGER NOT NULL, PRIMARY KEY (task_id, k)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS results (task_id INTEGER NOT NULL, version INTEGER NOT NULL, helper_id INTEGER, ai TEXT,
     data TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (task_id, version)) WITHOUT ROWID`,
   // What the lead asked the user, and what the user said. The question is an AI's text, the answer the user's own.
@@ -452,7 +457,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -1137,7 +1142,7 @@ export class Core {
       // Its key goes too.
       if (this.google.of(id)) this.google.wipe(id);
       const jobs = "(SELECT id FROM tasks WHERE run_id = ?)";
-      for (const t of ["progress", "made", "checks", "results", "uses"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
+      for (const t of ["progress", "made", "checks", "results", "uses", "took"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
       for (const t of ["questions", "events", "proposals"]) this.sql(`DELETE FROM ${t} WHERE run_id = ?`, id);
       this.sql("DELETE FROM looks WHERE action_id IN (SELECT id FROM actions WHERE run_id = ?)", id);
       this.sql("UPDATE actions SET details = '{}', why = '', note = '', said = '' WHERE run_id = ?", id);
@@ -1519,6 +1524,7 @@ export class Core {
       this.addVersion(t, n, version, "new", sent.handover, helperId, ai, item, String(t.why));
       this.planChanges(t, n, helperId, wanted);
       this.addUses(t, sent.used);
+      this.addTook(t, helperId, sent, "ok", n, version);
       // Checked right here, one result at a time, so no single request has a lot to do.
       const texts = [item.title, item.text, ...item.points.map((p) => p.text)];
       const why = broken(texts, item.text, rules);
@@ -1647,7 +1653,7 @@ export class Core {
       const ai = withModel(this.aiName(helperId, sent.ai, t), sent.model, sent.effort);
       this.works(helperId, t);
       // One that is refused comes again as given back, with the same list.
-      const noted = (a: SaveAnswer) => (a.status === "saved" && this.addUses(t!, sent.used), a);
+      const noted = (a: SaveAnswer) => (a.status === "saved" && (this.addUses(t!, sent.used), this.addTook(t!, helperId, sent, "ok")), a);
       if (t.kind === "lead") return noted(this.leadTurn(t, helperId, ai, sent.move));
       if (t.kind === "review") return noted(this.reviewed(t, helperId, ai, sent.verdicts));
       const now = this.newest(t);
@@ -1932,12 +1938,12 @@ export class Core {
    * from a source. */
   private keepRows(t: Row, passed: Row[], reviewed: boolean, guess = false): void {
     const f = this.teams.filled(t.gets), run = this.sql("SELECT id, team_id FROM runs WHERE id = ?", t.run_id)[0];
-    const items = f ? passed.map((p) => JSON.parse(String(p.item)) as Item).filter((i) => i.rows?.length && !i.nothing) : [];
+    const items = f ? passed.map((p) => ({ item: JSON.parse(String(p.item)) as Item, from: [Number(t.id), Number(p.n), Number(p.version)] })).filter(({ item: i }) => i.rows?.length && !i.nothing) : [];
     if (!f || !items.length) return;
     const team = Number(run.team_id), about = { task: Number(t.id) }, list = this.teams.lists.get(team, f.id);
     const no = this.noRows(t);
     if (no) return this.event(Number(run.id), `The rows of "${t.title}" weren't saved, because ${no}.`, about);
-    const all = items.map((i) => this.teams.lists.add(team, f, i, { run: Number(run.id), reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
+    const all = items.map(({ item, from }) => this.teams.lists.add(team, f, item, { run: Number(run.id), from, reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
     const sum = (k: "added" | "updated" | "asked" | "beside" | "gone") => all.reduce((n, a) => n + a[k], 0), rows = (n: number) => (n === 1 ? "1 row" : `${n} rows`);
     const said = [sum("added") ? `${rows(sum("added"))} added` : "", sum("updated") ? `${rows(sum("updated"))} updated` : "", sum("gone") ? `${rows(sum("gone"))} left out because you deleted ${sum("gone") === 1 ? "it" : "them"} before` : ""].filter(Boolean);
     this.event(Number(run.id), `List "${list!.name}": ${and(said) || "nothing new"}.${sum("asked") ? ` ${sum("asked") === 1 ? "One may be there" : `${sum("asked")} may be there`} already under the same name, so you are asked.` : ""}${sum("beside") ? ` ${sum("beside") === 1 ? "One value differs" : `${sum("beside")} values differ`} from what is there. You see both in the list.` : ""}${all.some((a) => a.full) ? " The list is full, so not everything fit." : ""}`, about);
@@ -2333,6 +2339,7 @@ export class Core {
       const ai = this.aiName(helperId, sent.ai, t);
       const said = oneLine(String(sent.message ?? ""), 300);
       this.addUses(t, sent.used);
+      this.addTook(t, helperId, sent, ["limit", "failed", "trouble", "tools"].includes(sent.why) ? sent.why : "failed");
       if (t.status === "waiting") this.jobTo(t, "working", {});
       const held = this.task(sent.job)!;
       // A service that doesn't answer comes as a limit, and a model that can't be started as a failure: an older home knows no more.
@@ -3036,6 +3043,17 @@ export class Core {
       for (const [kind, n] of Object.entries(u.hidden && typeof u.hidden === "object" ? u.hidden : {})) if (KINDS.has(kind) && count(n)) hidden[kind] = (hidden[kind] ?? 0) + count(n);
       this.sql("INSERT OR REPLACE INTO uses (task_id, action, times, failed, hidden) VALUES (?, ?, ?, ?, ?)", t.id, u.action, Number(before?.times ?? 0) + count(u.times), Number(before?.failed ?? 0) + count(u.failed), JSON.stringify(hidden));
     }
+  }
+
+  /** What a question took, for comparing AIs later. Numbers only. */
+  private addTook(t: Row, helperId: number, sent: SaveItem | FinishJob | GiveBack, ended: string, n = 0, version = 0): void {
+    const { took } = sent;
+    if (!took || typeof took !== "object") return;
+    const num = (v: unknown, most: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(v, most) : null), whole = (v: unknown) => { const x = num(v, 1e12); return x === null ? null : Math.round(x); };
+    const model = "model" in sent && isModel(sent.model) ? sent.model : String(t.model), effort = "effort" in sent && isEffort(sent.effort) ? sent.effort : String(t.effort);
+    this.sql(`INSERT INTO took (task_id, k, n, version, handover, helper_id, ai, model, effort, ended, ms, input, cached, output, cost, at)
+      SELECT ?, COALESCE(MAX(k), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM took WHERE task_id = ?`,
+      t.id, n, version, sent.handover, helperId, this.aiName(helperId, sent.ai, t), model, effort, ended, whole(took.ms), whole(took.input), whole(took.cached), whole(took.output), num(took.cost, 1e6), this.now(), t.id);
   }
 
   private late(t: Row | undefined, helperId: number, what: string): SaveAnswer {

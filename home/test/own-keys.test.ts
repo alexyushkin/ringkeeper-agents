@@ -118,6 +118,8 @@ describe("the limit", () => {
     assert.notEqual(page(run).status, "done");
     assert.match(waits(run), /The OpenAI key of your home is used up or has to wait/);
     assert.ok(core.ownSpent(OPENAI)!.dollars < 0.25);
+    const [took] = home.sql("SELECT ai, ended, input, output, cost, ms FROM took");
+    assert.deepEqual([took.ai, took.ended, took.input, took.output, Number(took.cost) > 0, took.ms === null], [OPENAI, "ok", 1000, 8000, true, false]);
     await own.set({ do: "on", ai: OPENAI, key: "", model: "", limit: 5 });
     await works();
     assert.equal(page(run).status, "done");
