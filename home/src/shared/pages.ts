@@ -226,6 +226,12 @@ export class Pages {
     };
   }
 
+  /** What a search returned, as its provider says, never as the AI does. Long addresses of these can be opened too. A
+   * reviewer has no search. */
+  found(addresses: string[]): void {
+    if (this.tool.web === "any") for (const a of addresses) if (hideSecrets(a) === a) this.known.add(sameWay(a));
+  }
+
   private mayOpen(url: string, review: boolean): void {
     if (this.known.has(url)) return;
     if (review) throw new ToolSays("You can only open the links of the results you check, exactly as they are written there.");
@@ -236,7 +242,7 @@ export class Pages {
     } catch {
       // Said when it is opened.
     }
-    if (url.length > MAX_OWN || query.length > MAX_OWN_QUERY) throw new ToolSays("This address is too long. Long ones are opened only if they stand in your job or on a page you opened. Open a shorter one, such as the site's front page, and go on from there.");
+    if (url.length > MAX_OWN || query.length > MAX_OWN_QUERY) throw new ToolSays("This address is too long. Long ones are opened only if they stand in your job, on a page you opened or in what your search returned. Copy one exactly as it is there, or open a shorter one, such as the site's front page, and go on from there.");
   }
 
   private async open(url: string, signal: AbortSignal, reach: Way): Promise<Opened> {

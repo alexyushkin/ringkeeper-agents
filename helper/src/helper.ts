@@ -372,7 +372,7 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
-      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort));
+      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort, web ? (all) => web.found(all) : undefined));
       // One that is made again may keep its picture, if only the words were wrong.
       if (a.status === "ok" && job.picture && !a.picture && !job.fix?.some((f) => f.n === job.left[0] && f.picture)) {
         a = { status: "failed", message: `${ai.name} made no picture.${ai.name === PAINTER ? " ChatGPT's free plan can't make any, and other plans only while they have room left for pictures." : ""}` };

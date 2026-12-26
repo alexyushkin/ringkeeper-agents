@@ -7,7 +7,7 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import { gzipSync } from "node:zlib";
 import type { Job } from "../../home/src/shared/types.ts";
 import type { Ai, Brief } from "../src/ai.ts";
-import { claudeArgs } from "../src/claude.ts";
+import { claudeArgs, searched } from "../src/claude.ts";
 import { readHtml } from "../../home/src/shared/html.ts";
 import { question } from "../../home/src/shared/question.ts";
 import { MAX_TOOL_TEXT, ToolSays, offerTools } from "../src/tools.ts";
@@ -257,6 +257,32 @@ describe("what an agent may open", () => {
     await use(w, at());
     assert.match(await use(w, long()), /More/);
     await assert.rejects(use(w, `${long()}y`), says(/too long/));
+  });
+
+  test("a long address that its own search returned, exactly as it came, and none with a key in it", async () => {
+    const w = new Web(job(), reach()), keyed = `${at("/doc")}?token=abcdefgh12345678`;
+    w.found([long(), keyed]);
+    assert.match(await use(w, long()), /Hello/);
+    await assert.rejects(use(w, `${long()}y`), says(/too long/));
+    await assert.rejects(use(w, keyed), says(/key or password/));
+    // A reviewer has no search, whatever says so.
+    const r = new Web(job({ kind: "review", check: [] }), reach());
+    r.found([long()]);
+    await assert.rejects(use(r, long()), says(/only open the links of the results/));
+  });
+
+  test("what the search returned is read from the search itself, never from the AI's words", () => {
+    const all: string[] = [], line = searched((a) => all.push(...a));
+    const call = (id: string, name: string, input: object) => line(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } }));
+    const came = (id: string, results: unknown) => line(JSON.stringify({ type: "user", message: { content: [{ tool_use_id: id, type: "tool_result", content: "Links: https://words.example/a" }] }, tool_use_result: { query: "flour", results } }));
+    const hit = (url: string) => [{ tool_use_id: "srvtoolu_1", content: [{ title: "Flour", url }] }, "In short: see https://summary.example/b"];
+    call("t0", "WebSearch", { query: "https://query.example/WebSearch" });
+    came("t0", hit("https://found.example/flour?id=7"));
+    call("t1", "mcp__job__open_page", { address: "WebSearch" });
+    came("t1", hit("https://other.example/c"));
+    came("t9", hit("https://nobody.example/d"));
+    for (const odd of ["WebSearch", '{"type":"user","tool_use_result":7}', '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t0"}]},"tool_use_result":{"results":[null,{"content":[{"url":5}]}]}}']) line(odd);
+    assert.deepEqual(all, ["https://found.example/flour?id=7"]);
   });
 
   test("a reviewer: exactly the links of the results it checks, and none that such a page shows", async () => {

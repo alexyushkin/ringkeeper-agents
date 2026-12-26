@@ -40,6 +40,12 @@ const tell = async (method: string, params: object) =>
   (await (await fetch(url!, { method: "POST", headers: { Authorization: `Bearer ${process.env.JOB_TOOLS_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json() as { result: any }).result;
 const names = url ? ((await tell("tools/list", {})).tools as { name: string }[]).map((t) => t.name) : [];
 const found: string[] = [];
+// What its own search prints, as the real one does.
+const searches = !!args[args.indexOf("--tools") + 1]?.includes("WebSearch");
+if (set.search && searches) {
+  print({ type: "assistant", message: { content: [{ type: "tool_use", id: "t0", name: "WebSearch", input: { query: "flour" } }] } });
+  print({ type: "user", message: { content: [{ tool_use_id: "t0", type: "tool_result", content: "Web search results" }] }, tool_use_result: { query: "flour", results: [{ tool_use_id: "s1", content: [{ title: "Flour", url: set.search }] }] } });
+}
 if (url) for (const u of set.uses ?? []) found.push((await tell("tools/call", { name: u.name, arguments: u.input })).content[0].text);
 
 const lead = asked.includes('"results": []')
@@ -55,7 +61,7 @@ if (trouble === "old") {
 }
 if (which === "claude") {
   const end = (v: object) => print({ type: "result", subtype: "success", is_error: true, api_error_status: null, usage: { input_tokens: 0, output_tokens: 0 }, ...v });
-  print({ type: "system", subtype: "init", model: `claude-${trouble === "other model" ? "other" : model}-5-6`, tools: ["Edit", "Glob", "Grep", "Read", "StructuredOutput", "Write", ...(trouble === "more" ? ["Bash"] : []), ...(trouble === "no tools" ? [] : names.map((n) => `mcp__job__${n}`))], mcp_servers: [...(url ? [{ name: "job", status: trouble === "no tools" ? "failed" : "connected" }] : []), ...(trouble === "server" ? [{ name: "mail", status: "connected" }] : [])] });
+  print({ type: "system", subtype: "init", model: `claude-${trouble === "other model" ? "other" : model}-5-6`, tools: ["Edit", "Glob", "Grep", "Read", "StructuredOutput", ...(searches ? ["WebSearch"] : []), "Write", ...(trouble === "more" ? ["Bash"] : []), ...(trouble === "no tools" ? [] : names.map((n) => `mcp__job__${n}`))], mcp_servers: [...(url ? [{ name: "job", status: trouble === "no tools" ? "failed" : "connected" }] : []), ...(trouble === "server" ? [{ name: "mail", status: "connected" }] : [])] });
   if (trouble === "limit") {
     print({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: set.resetsAt, rateLimitType: "five_hour" } });
     end({ api_error_status: 429, result: "You've hit your session limit · resets 3pm (America/New_York)" });
