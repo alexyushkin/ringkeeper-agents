@@ -1356,8 +1356,15 @@ let parts = null;
 
 const fullDay = (ms) => new Date(ms).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
 
+/** Locks and opens the file, here on the device. Loaded only when it is needed. */
+async function lockPart() {
+  try { return await import("/lock/lock.mjs"); } catch { throw new Error("The part that locks files didn't load. Check your connection and reload the page."); }
+}
+
 /** The home gives and takes the file in parts, so a big one works too. tell: hears how far it is. */
-async function saveHome(tell) {
+async function saveHome(password, tell) {
+  const lock = password ? await lockPart() : null;
+  if (lock && password.length < lock.SHORTEST) throw new Error("Choose a password with at least " + lock.SHORTEST + " letters, numbers or signs. Or leave it empty.");
   const all = [];
   let head = null, at = "";
   do {
@@ -1368,15 +1375,19 @@ async function saveHome(tell) {
     tell(r.done / r.of);
   } while (at);
   const d = new Date(head.savedAt), two = (n) => String(n).padStart(2, "0");
-  const url = URL.createObjectURL(new Blob(['{"head":' + JSON.stringify(head) + ',"parts":[\n', all.join(",\n"), "\n]}\n"], { type: "application/json" }));
-  el("a", { href: url, download: "Ringkeeper Agents home " + d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + ".json" }).click();
+  const text = lock ? [await lock.lockHome([JSON.stringify(head), ...all], password)] : ['{"head":' + JSON.stringify(head) + ',"parts":[\n', all.join(",\n"), "\n]}\n"];
+  const url = URL.createObjectURL(new Blob(text, { type: "application/json" }));
+  el("a", { href: url, download: "Ringkeeper Agents home " + d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + (lock ? " locked" : "") + ".json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function restoreHome(file, tell) {
-  let f = null;
-  try { f = JSON.parse(await file.text()); } catch {}
-  if (!f || !f.head || !Array.isArray(f.parts)) throw new Error("This file is damaged, or it isn't a saved home. Nothing was changed.");
+async function readHome(file) {
+  try { return JSON.parse(await file.text()) || {}; } catch { return {}; }
+}
+
+async function restoreHome(f, password, tell) {
+  if (f.locked) f = await (await lockPart()).openHome(f, password);
+  if ( !f.head || !Array.isArray(f.parts)) throw new Error("This file is damaged, or it isn't a saved home. Nothing was changed.");
   const id = f.head.id, step = (what) => api("home/restore", { id, ...what });
   let { next } = await step({ do: "start", head: f.head, parts: f.parts.length });
   try {
@@ -1392,40 +1403,56 @@ async function restoreHome(file, tell) {
 function withBar(work) {
   const bar = el("progress", { max: 1, value: 0, "aria-label": "How far it is" }), line = el("p", { role: "status" });
   const box = el("div", { hidden: true }, bar, line);
-  return { box, run: async (text, ...args) => {
-    box.hidden = false; line.textContent = text;
-    try { say(""); return await work(...args, (part) => { bar.value = part; }); }
+  let began = false;
+  return { box, began: () => began, run: async (text, ...args) => {
+    box.hidden = began = false; line.textContent = text;
+    try { say(""); return await work(...args, (part) => { began = true; bar.value = part; }); }
     catch (e) { say(e.message); window.scrollTo(0, 0); return null; }
     finally { box.hidden = true; }
   } };
 }
 
+/** Shown while it is typed, so a slip is seen, and the browser doesn't mix it up with the password of this home. */
+const passwordBox = (id) => el("input", { id, type: "text", autocomplete: "off", autocapitalize: "none", autocorrect: "off", spellcheck: "false" });
+
 function restoreBox(o) {
   const r = o.restoring, load = withBar(restoreHome);
+  let read = {};
+  const password = passwordBox("open-password"), unlock = el("button", { class: "main", onclick: () => go() }, "Unlock and restore");
+  const locked = el("div", { hidden: true }, el("p", {}, "This file is locked."), el("label", { for: "open-password" }, "Its password"), password, el("div", { class: "buttons" }, unlock));
+  const go = async () => {
+    if (!r && !confirm("Restore this home from the file? The teams in this home now are replaced.")) { file.value = ""; locked.hidden = true; return; }
+    file.disabled = unlock.disabled = true;
+    const done = await load.run("Restoring. Keep this page open.", read, password.value.trim());
+    file.disabled = unlock.disabled = false;
+    // A wrong password can be typed again. Nothing has reached the home then.
+    if (!done && read.locked && !load.began()) return;
+    file.value = "";
+    if (done) restoredPage(done); else { openForm = ""; show(); }
+  };
   const file = el("input", { id: "home-file", type: "file", accept: ".json,application/json", onchange: async () => {
     if (!file.files[0]) return;
-    if (!r && !confirm("Restore this home from the file? The teams in this home now are replaced.")) { file.value = ""; return; }
-    file.disabled = true;
-    const done = await load.run("Restoring. Keep this page open.", file.files[0]);
-    file.disabled = false; file.value = "";
-    if (done) restoredPage(done); else { openForm = ""; show(); }
+    read = await readHome(file.files[0]);
+    locked.hidden = !read.locked;
+    if (read.locked) password.focus(); else await go();
   } });
   return el("section", {}, el("h2", {}, r ? "This home is being restored" : "Restore a home"),
     r ? el("p", {}, r.done + " of " + plural(r.parts, "part") + " are here, from the home saved on " + fullDay(r.savedAt) + ". Choose the same file again to go on. Until then this home does nothing else.")
       : el("p", {}, "Only for a new home: without work, and without computers. Use only a file that you saved yourself."),
-    el("label", { for: "home-file" }, "The file of the saved home"), file, load.box,
+    el("label", { for: "home-file" }, "The file of the saved home"), file, locked, load.box,
     r ? el("div", { class: "buttons" }, el("button", { class: "quiet", onclick: ask("Stop restoring? This home is then empty again. The file stays as it is.", async () => { await api("home/restore", { do: "stop" }); location.hash = "#/"; }) }, "Stop and start empty")) : null);
 }
 
 function homeFilePage(o) {
   main.className = "form";
   if (o.restoring) { main.replaceChildren(restoreBox(o)); return; }
-  const open = o.work.open, save = withBar(saveHome);
-  const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open."); go.disabled = false; } }, "Save this home");
+  const open = o.work.open, save = withBar(saveHome), password = passwordBox("lock-password");
+  const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open.", password.value.trim()); go.disabled = false; } }, "Save this home");
   main.replaceChildren(el("section", {}, el("h1", {}, "Save or restore this home"), el("h2", {}, "Save this home"),
     el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, private links without their addresses, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
     el("p", {}, "Left out: passwords and keys, your computers and phones, and what was read from Google with everything written from it, because Google's rules let nobody keep that for longer than 30 days."),
-    el("p", {}, el("strong", {}, "The file isn't locked. "), "Whoever has it can read everything about your clients. Keep it somewhere safe."),
+    el("label", { for: "lock-password" }, "Password for the file, if you want it locked"), password,
+    el("p", { class: "soft" }, "Without a password, whoever has the file can read everything about your clients. With one, not even you can open it without the password, so write it down. Your home doesn't keep it."),
     open ? el("p", {}, plural(open, "piece") + " of work " + (open === 1 ? "isn't" : "aren't") + " finished. In a restored home " + (open === 1 ? "it is" : "they are") + " stopped, with everything finished so far. If you are moving, wait until " + (open === 1 ? "it is" : "they are") + " done.") : null,
     save.box, el("div", { class: "buttons" }, go, button("#/", "Back"))), restoreBox(o));
 }

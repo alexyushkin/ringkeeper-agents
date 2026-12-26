@@ -2,6 +2,15 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.15
+
+- **Lock a saved home with a password.** Type one under **Save or restore** before you save. Nobody can open the file without it, not even you, so write it down. Leave it empty and the file is saved as before.
+- **Adding a computer now says where more AIs are.** OpenAI, Gemini, Grok and others are added after that step, under **Add or change an AI**.
+- **There can be fewer approvals with Ringkeeper Connect 0.2.30.** It now says whether an action only looks or changes something. Update Ringkeeper Connect on your computer for that.
+- **On Linux, the check after an update of Claude or Codex now runs to its end.** Before, it could stop halfway there and say nothing.
+
+Update both your home and the app on your computers. Update your home first.
+
 ## 0.1.14
 
 - **Agents can read the web while every computer is off.** A member with **The web** now opens public pages from your home too, once your home has a key of its own under **When no computer is on**. There is nothing new to set.
