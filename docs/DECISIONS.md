@@ -98,7 +98,7 @@ With these choices:
 1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in. It passed the same day, with 4 questions.
 2. **A real pilot with what 0.1.16 has**, in the owner's own home. What it looks for and its rules stay in that team's instructions, never in this repo. A lead, a researcher with the web on Claude, and a reviewer: at most 30 questions, public sources only, nobody is contacted, nothing goes into another tool, and the owner checks every result by hand. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
    It ran the same day: 16 questions, and 8 of 9 results held. What went wrong: better proof that was found later didn't reach its result, long addresses that a search returned couldn't be opened, the number that was asked for was filled up with weak results, and many loose notes were written that belong in a table.
-3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same things again, and leaves a text instead of rows.
+3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same things again, and leaves a text instead of rows. Built in 0.1.18.
 4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
 5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
 
