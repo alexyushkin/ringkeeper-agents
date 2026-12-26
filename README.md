@@ -12,9 +12,9 @@ Build a team of AI agents and use it from any device. It runs in your own free C
   <img alt="The home: a change that waits for approval, a box to ask a team, the teams of each client, and the computers" src="docs/pictures/home-light.png">
 </picture>
 
-**Status: early. The [first version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest) is out, and isn't signed yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. On a real Cloudflare account it has done one small piece of work so far.
+**Status: early. The [first version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest) is out, and isn't signed yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. On a real Cloudflare account it has done little so far. [What has been tried for real](docs/GUIDE.md#2-what-has-been-tried-for-real), and what only with made-up AIs and services.
 
-**[How to set it up](docs/SETUP.md)**, with no terminal. Or **[let your AI app lead you](docs/SETUP-WITH-AI.md)**: Claude, ChatGPT, Grok or another. [What is new](CHANGELOG.md).
+**[How to set it up](docs/SETUP.md)**, with no terminal. Or **[let your AI app lead you](docs/SETUP-WITH-AI.md)**: Claude, ChatGPT, Grok or another. **[How everything works](docs/GUIDE.md)**, in the home and in the app. [What is new](CHANGELOG.md).
 
 ## Two parts
 
@@ -53,7 +53,7 @@ Each member has a level: Light, Standard or Strong. It decides which model works
 
 ## Claude and Codex
 
-Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
+Tried in several real runs, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
 After you install or update one of them, the helper first checks that it stays in its folder: the real program tries to get out, led by a made-up AI on your computer. That takes about 10 seconds and uses nothing of your plan. If something gets out, that AI isn't used there. To run the check yourself, use `npm run check-locks -- claude` or `-- codex` in `helper/`.
 
@@ -81,7 +81,7 @@ Give a team work, see how it goes and read results in a chat with Claude, in the
 
 Claude can't approve anything, answer a lead's question, make a rule or change a team. What a team read from Google stays in your home. You choose how many pieces of work it may give in 24 hours, and **Disconnect** ends it at once. What it reads goes to Anthropic, like everything in a chat with Claude.
 
-Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. Claude in the browser hasn't been tried yet.
+Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. From Claude in the browser, a home on Cloudflare was given one small piece of work on December 25, 2026.
 
 ## When no computer is on
 
@@ -97,7 +97,7 @@ Open a team, press **What it can use** on a member and choose **The web**. It ca
 
 ## Files and pictures
 
-On a team's page you can add notes, text files, PDFs and pictures. The lead gives each job the ones it needs. A PDF is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
+On a team's page you can add notes, text files, PDFs, Word and Excel files and pictures. The lead gives each job the ones it needs. A PDF or Office file is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
 
 A team can also make pictures, with Codex and a paid ChatGPT plan, or with an OpenRouter key for about 3 cents each. Open the team, change a member and tick **Can make pictures**.
 
@@ -123,6 +123,6 @@ Tools that open a web address can't be used. `npm run helper -- unlink "Harbor B
 
 `starter/` is the nearly empty copy that people get in their own GitHub. Each build there fetches the newest released home. The home, the helper and the app always have the same version. To make one: `node home/release/version.mjs 0.2.0`, write in [CHANGELOG.md](CHANGELOG.md) what is new, merge it, then push the tag `v0.2.0`. GitHub builds, tests and publishes the rest.
 
-The plan is in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
+How everything works is in [docs/GUIDE.md](docs/GUIDE.md), the plan in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 MIT license. `home/public/pdf` holds Mozilla's PDF.js, under the Apache License 2.0.

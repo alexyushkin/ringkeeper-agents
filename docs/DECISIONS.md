@@ -514,14 +514,14 @@ Tested with made-up services, also on Cloudflare's simulator. No real key of the
 
 - **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
 - **The home looks for a new version at most twice a day by itself**, and only while somebody has its page open. **Look for a newer version** makes it look at once, at most once a minute. It asks GitHub for one small file and says nothing about itself.
-- **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Not tried on a real account yet.
+- **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Tried on a real account on December 25, 2026: the home went from 0.1.2 to 0.1.6 with nothing changed in its copy on GitHub.
 - **Without a link, any change to the user's own copy on GitHub does the same**, such as a word in its README, since every build fetches the newest version. Tried on a real account on 25 December 2026: 0.1.0 became 0.1.2, and everything was still there. "Retry build" in Cloudflare is refused for the first build, the one the Deploy button made ("Cannot retry a build that was created with a seed_repo override"). The other files of the copy must stay: Cloudflare wrote the home's name and the id of its store into them. This replaces the "Run update" button on GitHub from step 0: a copy with such a button would need more rights in the user's GitHub.
 - **An older home never touches newer data.** Cloudflare can go back to an earlier version. That one now says so and does nothing, until it is updated.
 - **The home, the helper and the app always have the same version**, and are published together by one tag, after all tests. A draft first, public only when every file is there.
 
 - **Traces stay off in Cloudflare, by name.** They keep the full address of everything the home calls, and the build link and the addresses of phones are as good as keys. They are off today, but Cloudflare says that a later date setting will turn them on together with the logs. The test of the whole of M5 found this in the simulator's own traces.
 
-Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. Not tested: the deploy button and the build link on a real account, and publishing.
+Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. The deploy button, the build link and publishing were used for real on December 25, 2026. The app was installed on one Windows computer that day and updated from there.
 
 ## Set up with the user's own AI app
 
