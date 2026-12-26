@@ -220,7 +220,14 @@ describe("when something stops", () => {
     app.child.disconnect();
     assert.equal(await app.ended, 0);
     assert.ok(!existsSync(join(folder, "helper.lock")));
-    assert.throws(() => process.kill(pid, 0), "the AI is stopped too");
+    // Windows may need a moment to end a program that was told to.
+    await until("the AI to be stopped too", () => {
+      try {
+        return !process.kill(pid, 0);
+      } catch {
+        return true;
+      }
+    }, 5);
     await until("the app to come back", () => existsSync(sign) && readFileSync(sign, "utf8") === "--background");
   });
 
