@@ -1,5 +1,6 @@
 # Publishes a version when its tag is pushed, such as v0.2.0: the installers of the app, and the home that every user's own
-# copy fetches. Everything is put into a draft first, and made public only when all of it is there and was tried.
+# copy fetches. Both are put into a draft first, and made public only when all of it is there and was tried. The files for a
+# Mac are added afterwards: GitHub's Mac machines can take hours to be free, and nobody else should wait for them.
 #
 # To make a version: node home/release/version.mjs 0.2.0, write in CHANGELOG.md what is new, merge that, then push the tag.
 #
@@ -41,21 +42,16 @@ jobs:
           path: out/*
 
   app:
-    name: The app (${{ matrix.name }})
+    name: The app (Windows)
     needs: test
-    strategy:
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest, node: win32-x64, args: "--win --x64" }
-          # Both kinds of Mac in one go, so the list of updates has both.
-          - { name: Mac, os: macos-15, node: "darwin-arm64 darwin-x64", args: "--mac --arm64 --x64" }
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
+    env: { APP_FOR: Windows, APP_NODE: win32-x64, APP_ARGS: "--win --x64" }
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
         working-directory: app
-    steps:
+    steps: &app
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -63,7 +59,7 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: helper
-      - run: npm run check && node --test test/parts.test.ts && npm run build && npm run node -- ${{ matrix.node }}
+      - run: npm run check && node --test test/parts.test.ts && npm run build && npm run node -- $APP_NODE
       - name: Make the installers
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -84,18 +80,31 @@ jobs:
           # An empty secret must count as none.
           for v in WIN_CSC_LINK WIN_CSC_KEY_PASSWORD CSC_LINK CSC_KEY_PASSWORD; do [ -n "${!v}" ] || unset $v; done
           if [ -z "$AZURE_CLIENT_ID$WIN_CSC_LINK$CSC_LINK" ]; then echo "::warning::No certificate: this app isn't signed."; fi
-          npx electron-builder --config electron-builder.config.cjs ${{ matrix.args }} --publish never
+          npx electron-builder --config electron-builder.config.cjs $APP_ARGS --publish never
       - name: The packaged app on a made-up home
         run: |
           if [ "$RUNNER_OS" = Windows ]; then export RINGKEEPER_AGENTS_APP="$(cygpath -w "$PWD/release/win-unpacked/Ringkeeper Agents.exe")"; else export RINGKEEPER_AGENTS_APP="$PWD/release/mac-arm64/Ringkeeper Agents.app/Contents/MacOS/Ringkeeper Agents"; fi
           node --test test/app.test.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: files-${{ matrix.name }}
+          name: files-${{ env.APP_FOR }}
           if-no-files-found: error
           path: |
             app/release/Ringkeeper-Agents-*
             app/release/latest*.yml
+
+  mac:
+    name: The app (Mac)
+    needs: test
+    runs-on: macos-15
+    # Both kinds of Mac in one go, so the list of updates has both.
+    env: { APP_FOR: Mac, APP_NODE: "darwin-arm64 darwin-x64", APP_ARGS: "--mac --arm64 --x64" }
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps: *app
 
   publish:
     name: Publish
@@ -109,15 +118,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: files-*
-          merge-multiple: true
+          name: files-home
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-Windows
           path: files
       - name: Everything is there
         run: |
           v="${GITHUB_REF_NAME#v}"; ls -la files
-          for f in home.json "home-$v.tar.gz" latest.yml latest-mac.yml "Ringkeeper-Agents-Setup-$v.exe" "Ringkeeper-Agents-$v-arm64.dmg" "Ringkeeper-Agents-$v-x64.dmg" "Ringkeeper-Agents-$v-arm64-mac.zip" "Ringkeeper-Agents-$v-x64-mac.zip"; do test -s "files/$f" || { echo "$f is missing"; exit 1; }; done
+          for f in home.json "home-$v.tar.gz" latest.yml "Ringkeeper-Agents-Setup-$v.exe"; do test -s "files/$f" || { echo "$f is missing"; exit 1; }; done
       - name: Draft first, public when all of it is there
         run: |
           node home/release/news.mjs "$GITHUB_REF_NAME" > news.md
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file news.md files/*
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  publish-mac:
+    name: Add the files for a Mac
+    needs: [publish, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-Mac
+          path: files
+      - run: |
+          v="${GITHUB_REF_NAME#v}"; ls -la files
+          for f in latest-mac.yml "Ringkeeper-Agents-$v-arm64.dmg" "Ringkeeper-Agents-$v-x64.dmg" "Ringkeeper-Agents-$v-arm64-mac.zip" "Ringkeeper-Agents-$v-x64-mac.zip"; do test -s "files/$f" || { echo "$f is missing"; exit 1; }; done
+          # The list of updates comes last, so it never names a file that isn't there yet.
+          ls files/* | grep -v 'latest-mac.yml$' | xargs gh release upload "$GITHUB_REF_NAME" --clobber
+          gh release upload "$GITHUB_REF_NAME" files/latest-mac.yml --clobber
