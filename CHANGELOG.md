@@ -4,6 +4,7 @@ The section of a version is shown in your home when that version is ready, so it
 
 ## 0.1.8
 
+- **An open page shows the new version by itself.** Until now, a page that stayed open while your home was updated went on as the old one, without what was new: bold text in answers, or the button to delete work. It now loads again after an update, but not while you are typing.
 - **MiniMax and Gemini, with your own key.** Add one in the app under **Add or change an AI**, once the computer is in your home. Neither has been tried with the real service yet.
 - **A spending limit for them.** You choose how much a key may spend. The app counts every question and stops before that. If the cost of a question isn't known, the app says so and counts the most it can have cost.
 - **Not for your clients, where it isn't safe.** MiniMax and a free Gemini key may learn from what they get, so they only do your own work. None of them gets what was read from Google Workspace. A paid Gemini key works for a client only after you tick it.

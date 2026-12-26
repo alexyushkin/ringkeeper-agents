@@ -1,6 +1,6 @@
 {
   "name": "ringkeeper-agents-helper",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "license": "MIT",
   "description": "Ringkeeper Agents: the helper. It asks your home for work, runs the AI on this computer and sends back results.",
