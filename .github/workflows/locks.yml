@@ -1,0 +1,43 @@
+# Whether the real Claude Code and Codex stay in their job's folder, on every system a helper runs on.
+# The AI behind them is made up and runs on the same machine: no account, no secret, no plan. See helper/src/locks.ts.
+name: Folder locks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - helper/src/locks.ts
+      - helper/src/claude.ts
+      - helper/src/codex.ts
+      - helper/src/program.ts
+      - helper/src/guard.ts
+      - helper/src/find.ts
+      - .github/workflows/locks.yml
+
+permissions:
+  contents: read
+
+jobs:
+  locks:
+    name: ${{ matrix.ai }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+        ai: [claude, codex]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install the official program
+        run: npm install --global ${{ matrix.ai == 'claude' && '@anthropic-ai/claude-code' || '@openai/codex' }}
+        working-directory: .
+      - run: ${{ matrix.ai }} --version
+      - name: Try to get out of the folder
+        run: node src/locks.ts ${{ matrix.ai }}
