@@ -2,7 +2,7 @@
 // Options checked on December 25, 2026 against https://code.claude.com/docs/en/cli-reference and version 2.1.325, and what it
 // says when something is wrong against https://code.claude.com/docs/en/errors.
 import { stepName } from "./ai.ts";
-import type { Ai, Answer, Brief } from "./ai.ts";
+import type { Ai, Answer, Brief, Found } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
 import { CLAUDE_MODELS, CLAUDE_STANDARD, isEffort, isModel } from "../../home/src/shared/models.ts";
@@ -79,18 +79,35 @@ export function claudeAi({ settings, program, letsOut }: RealAiParts): Ai {
   };
   return {
     name: CLAUDE, searches: true, ready,
-    async ask(brief, folder, signal, offer, chosen, wanted) {
+    async ask(brief, folder, signal, offer, chosen, wanted, found) {
       const effort = isEffort(wanted) ? wanted : undefined;
       const model = chosen || CLAUDE_STANDARD;
       // Another one could be paid for on top of the plan.
       if (!CLAUDE_MODELS.some((m) => m.id === model)) return noModel(`Claude isn't used with the model ${model} here. Choose another one, or update Ringkeeper Agents on this computer.`);
       const wrong = await ready();
       if (wrong) return wrong;
-      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model, effort)], question(brief), folder, signal, { more: claudeSettings(offer) });
+      const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model, effort)], question(brief), folder, signal, { more: claudeSettings(offer), ...(found && brief.web.search ? { line: searched(found) } : {}) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
       const a = readClaude(ran.out, settings, brief, model, offer);
       return a.status === "ok" && effort ? { ...a, effort } : a;
     },
+  };
+}
+
+/** Reads what the program prints while it works, for the addresses its search returned. The question to the search and the
+ * summary with it are an AI's words, so an address in those doesn't count. */
+export function searched(found: Found): (line: string) => void {
+  const asked = new Set<unknown>();
+  return (line) => {
+    if (!line.includes(SEARCH) && !line.includes('"tool_use_result"')) return;
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") as Record<string, any>[] : []);
+    for (const e of readLines(line)) {
+      const parts = list(e.message?.content);
+      if (e.type === "assistant") for (const p of parts) if (p.type === "tool_use" && p.name === SEARCH) asked.add(p.id);
+      if (e.type !== "user" || !parts.some((p) => p.type === "tool_result" && asked.has(p.tool_use_id))) continue;
+      const all = list(e.tool_use_result?.results).flatMap((r) => list(r.content)).map((c) => c.url).filter((u) => typeof u === "string");
+      if (all.length) found(all);
+    }
   };
 }
 

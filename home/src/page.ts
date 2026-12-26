@@ -2,6 +2,7 @@
 // wrote can run here or draw a button.
 
 import { ON_PHONE, PHONE_FOR_AI } from "./shared/on-phone.ts";
+import { COUNTRIES } from "./shared/rows.ts";
 import { VERSION } from "./shared/version.ts";
 import { AI_GUIDE, textForAi } from "./shared/with-ai.ts";
 
@@ -120,7 +121,7 @@ self.addEventListener("push", (e) => {
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const to = self.location.origin + (/^\/#\/work\/\d+$/.test(e.notification.data.to) ? e.notification.data.to : "/");
+  const to = self.location.origin + (/^\/#\/(?:work\/\d+|team\/\d+\/list\/\d+)$/.test(e.notification.data.to) ? e.notification.data.to : "/");
   e.waitUntil((async () => {
     const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     try { if (open) { await open.focus(); await open.navigate(to); return; } } catch {}
@@ -303,11 +304,12 @@ function needsBox(o) {
     const same = n.kind === "change" && groups.find((g) => g[0].kind === "change" && g[0].team === n.team && g[0].client === n.client && g[0].change.what === n.change.what && g[0].change.state === n.change.state);
     if (same) same.push(n); else groups.push([n]);
   }
-  moved(o.needs.map((n) => n.kind + (n.change ? n.change.id : n.run + "/" + (n.job || "") + "/" + (n.item ? n.item.n : n.n))));
+  moved(o.needs.map((n) => n.kind + (n.change ? n.change.id : n.run + "/" + (n.job || "") + "/" + (n.item ? n.item.n : n.n) + (n.pair ? pairKey(n.pair) : ""))));
   const about = (n) => [el("p", { class: "soft" }, n.team + ", for " + n.client + " · since " + time(n.at) + " · ", el("a", { href: "#/work/" + n.run }, "Open the work")),
     n.holds ? el("p", {}, el("strong", {}, "Holds up other work. "), n.holds) : null];
   const one = (n) => {
     if (n.kind === "change") return changeBox(n.change, about(n));
+    if (n.kind === "same") return pairBox(n.pair, el("p", { class: "soft" }, n.team + ", for " + n.client + " · since " + time(n.at) + " · ", el("a", { href: "#/team/" + n.pair.team.id + "/list/" + n.pair.list.id }, "Open the list")));
     if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), formatted(n.question),
       el("div", { class: "buttons" }, button("#/work/" + n.run + "/reply", "Answer"), el("button", { class: "quiet", onclick: decide(() => api("runs/" + n.run + "/reply", { n: n.n, decide: true })) }, "Let the lead decide")));
     return el("div", { class: "item" }, about(n), el("ul", {}, result({ id: n.run }, { id: n.job, status: "asking", tools: n.item.sources.filter((s) => !s.url).map((s) => s.title).filter((t) => t.includes("__")) }, n.item)));
@@ -563,6 +565,7 @@ function teamPage(t) {
   main.replaceChildren(
     el("div", { class: "col" },
       el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "Client or project: " + t.client.name),
+        t.mixed ? el("p", {}, el("strong", {}, "Good to know: "), list(t.mixed.web) + (t.mixed.web.length > 1 ? " read" : " reads") + " the web, and " + (t.mixed.client.length ? list(t.mixed.client) + " can look into the client's tools." : "a list of this team holds the client's data.") + " Your home never gives results, notes or rows with the client's data to who reads the web. But the lead sees both and writes the jobs in its own words, so it could still pass something on. Two teams keep it fully apart.") : null,
         el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"), button(at + "/name", "Rename team"))),
       el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
@@ -580,7 +583,7 @@ function teamPage(t) {
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
           t.agents.some((a) => a.role === "reviewer") ? null : el("button", { onclick: act(() => api("edit/add-reviewer", { team: t.id })) }, "Add a reviewer")),
         t.agents.some((a) => a.role === "reviewer") ? null : el("p", { class: "soft" }, "A reviewer checks each result before you get the answer, without knowing who made it. " + moreQuestions)),
-      documentsBox(t, at), connectBox(t)),
+      listsBox(t, at), documentsBox(t, at), connectBox(t)),
     el("div", { class: "col" }, schedulesBox(t, at), startsBox(t, at),
       learnedBox(t.asked, "Is this a rule?") || "",
       el("section", {}, el("h2", {}, "Rules for everyone in the team"), el("p", { class: "soft" }, "Style, preferences and facts about the client. They go along with every new job. If two go against each other, the lower one counts."),
@@ -709,9 +712,139 @@ function connectBox(t) {
     t.connections.length ? [el("h3", {}, "Where each one is used"), soft("For all teams of " + t.client.name + "."), el("ul", {}, t.connections.map((c) => el("li", {}, el("div", { class: "row" },
       el("span", {}, c.name + ": " + (c.tied ? "only on " + tiedWords(c.tied) : "any computer that has it")), el("a", { href: "#/team/" + t.id + "/connection/" + encodeURIComponent(c.id) + "/where", "aria-label": "Choose computers for " + c.name }, "Choose")))))] : null,
     el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
-      el("p", {}, "On the computer with Ringkeeper Connect, open the Ringkeeper Agents app, press Choose clients and type what " + t.client.name + " is called in Connect. Without the app, type this in the helper's folder:"),
+      el("p", {}, "On the computer with Ringkeeper Connect, open the Ringkeeper Agents app, press Choose clients and choose what " + t.client.name + " is called in Connect. Without the app, type this in the helper's folder:"),
       el("pre", {}, 'npm run helper -- link "' + t.client.name + '" "' + (t.links.length ? t.links[0].as : t.client.name) + '"'),
       soft("It can only be chosen there, so nothing on the web can point a team at another client. New tools in Connect show up here within an hour, or when the helper is started again.")));
+}
+
+// ---------- Lists ----------
+
+const MARKS = { source: ["done", "From a source"], assumed: ["waiting", "Assumed"], unknown: ["", "Unknown"], you: ["done", "Checked by you"] };
+const ROW_KINDS = [["website", "A website"], ["phone", "A phone number"], ["name", "A name"], ["other", "Something else, such as a number"]].map(([value, text]) => ({ value, text }));
+const COUNTRIES = ${JSON.stringify(COUNTRIES)}.map((value) => ({ value, text: new Intl.DisplayNames(["en"], { type: "region" }).of(value) })).sort((a, b) => a.text < b.text ? -1 : 1);
+const pairKey = (p) => ["", p.team.id, p.list.id, p.a.id, p.b.id].join("/");
+const rowSource = (c) => c.url ? el("a", { href: c.url, target: "_blank", rel: "noopener noreferrer" }, c.title || c.url) : c.title ? link({ url: "", title: c.title }, c.title.includes("__") ? [c.title] : []) : null;
+const dayOnly = (s) => new Date(s).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+
+function listsBox(t, at) {
+  return el("section", {}, el("h2", {}, "Lists"), el("p", { class: "soft" }, "One row for each thing your team finds, such as a supplier. Your home adds nothing twice, and the rows stay for the next work."),
+    t.lists.length ? el("ul", {}, t.lists.map((l) => el("li", {}, el("a", { href: at + "/list/" + l.id }, l.name), el("p", { class: "soft" }, plural(l.rows, "row") + (l.client ? " · holds the client's data" : ""))))) : el("p", {}, "None yet."),
+    el("div", { class: "buttons" }, button(at + "/list/new", "Add a list")));
+}
+
+/** Two rows with the same name. Only the user knows whether they are one thing. */
+function pairBox(p, about) {
+  const say = (same) => decide(() => api("edit/same-rows", { team: p.team.id, list: p.list.id, a: p.a.id, b: p.b.id, same }));
+  const side = (title, r) => [el("p", {}, el("strong", {}, title)), el("dl", { class: "details" }, r.values.flatMap((v) => [el("dt", {}, v.column), el("dd", {}, v.text)]))];
+  return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "Are these two the same?"), tag("asking")), about || null, el("p", { class: "soft" }, "Both are in the list \u201c" + p.list.name + "\u201d. Your answer is remembered."),
+    side("In the list before", p.a), side("Came later", p.b), el("div", { class: "buttons" }, el("button", { onclick: say(true) }, "Yes, make them one row"), el("button", { onclick: say(false) }, "No, keep both")));
+}
+
+let rowsLook = { of: "", only: "all", has: "", page: 1 };
+const rowsQuery = (key) => { if (rowsLook.of !== key) rowsLook = { of: key, only: "all", has: "", page: 1 }; return "?only=" + rowsLook.only + "&page=" + rowsLook.page + "&has=" + encodeURIComponent(rowsLook.has); };
+
+function rowItem(l, r) {
+  const key = "row:" + l.team.id + "/" + l.id + "/" + r.id, at = "#/team/" + l.team.id + "/list/" + l.id, send = (what, more) => api("edit/" + what, { team: l.team.id, list: l.id, id: r.id, version: r.version, ...more });
+  const name = (r.cells[l.columns[0].id] || {}).text || "(no name)", also = r.values.filter((v) => v.what === "also"), was = r.values.filter((v) => v.what === "was");
+  const cell = (c) => [rowSource(c), c.date ? ", from " + dayOnly(c.date) : c.readAt && c.url ? ", read " + dayOnly(c.readAt) : ""];
+  const other = (v, buttons) => el("div", {}, el("p", {}, v.cell.text, " ", tag(...MARKS[v.cell.mark])), el("p", { class: "soft" }, cell(v.cell)), el("div", { class: "buttons" }, buttons));
+  return el("li", {}, el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } },
+    el("summary", {}, el("strong", {}, name), " ", r.asked ? tag("asking", "Maybe there twice") : null, also.length ? tag("waiting", " Another value was found") : null, r.reviewed ? null : tag("waiting", " Not reviewed"),
+      el("p", { class: "soft" }, l.columns.slice(1).map((c) => (r.cells[c.id] || {}).text).filter(Boolean).slice(0, 3).join(" · "))),
+    el("dl", { class: "details" }, l.columns.flatMap((c) => {
+      const v = r.cells[c.id], known = v && v.text;
+      return [el("dt", {}, c.name), el("dd", {}, known ? v.text + " " : "", tag(...MARKS[known ? v.mark : "unknown"]), known ? el("p", { class: "soft" }, cell(v)) : null,
+        also.filter((x) => x.column === c.id).map((x) => el("div", { class: "decide" }, el("p", { class: "soft" }, "Also found:"), other(x, [el("button", { onclick: act(() => send("choose-value", { n: x.n, use: true })) }, "Use this one"), el("button", { class: "quiet", onclick: act(() => send("choose-value", { n: x.n, use: false })) }, "Keep what is there")]))),
+        was.some((x) => x.column === c.id) ? el("details", {}, el("summary", {}, "Earlier values"), was.filter((x) => x.column === c.id).map((x) => other(x, [el("button", { class: "quiet", onclick: act(() => send("choose-value", { n: x.n, use: true })) }, "Take this one back")]))) : null)];
+    })),
+    el("p", { class: "soft" }, "Changed " + time(r.changedAt), r.run ? [" · ", el("a", { href: "#/work/" + r.run }, "The work it comes from")] : null),
+    el("div", { class: "buttons" }, button(at + "/row/" + r.id, "Change"), l.columns.some((c) => (r.cells[c.id] || {}).text && r.cells[c.id].mark !== "you") || !r.reviewed ? el("button", { onclick: act(() => send("check-row", {})) }, "I checked this row") : null,
+      el("button", { class: "quiet", "aria-label": "Delete the row " + name, onclick: ask("Delete the row \u201c" + name + "\u201d? It can't be undone, and your team won't add it again.", () => send("remove-row", {})) }, "Delete"))));
+}
+
+function listPage(l) {
+  const back = "#/team/" + l.team.id, at = back + "/list/" + l.id, pagesOf = Math.max(1, Math.ceil(l.matching / 50));
+  moved(l.pairs.map(pairKey));
+  const go = (more) => async () => { Object.assign(rowsLook, more()); await show(); };
+  const typing = document.activeElement && document.activeElement.id === "rows-has", typed = typing ? document.activeElement.value : rowsLook.has;
+  const box = el("input", { id: "rows-has", maxlength: 200, value: rowsLook.has, onchange: go(() => ({ has: box.value.trim(), page: 1 })) });
+  box.value = typed;
+  const which = el("select", { id: "rows-only" }, [["all", "All rows"], ["new", "Not reviewed"], ["also", "With another value found"], ["asked", "Maybe there twice"], ["assumed", "With something assumed"]].map(([value, text]) => el("option", { value, selected: value === rowsLook.only }, text + " (" + l.counts[value] + ")")));
+  which.addEventListener("change", go(() => ({ only: which.value, page: 1 })));
+  main.className = "form";
+  main.replaceChildren(
+    el("section", {}, el("h1", {}, l.name), el("p", { class: "soft" }, "List of " + l.team.name + ", for " + l.team.client + " · " + plural(l.rows, "row") + (l.client ? " · holds the client's data, so members who read the web never see its rows" : "")),
+      el("div", { class: "buttons" }, button(at + "/row/new", "Add a row"), button(at + "/change", "Change the list"), l.rows ? el("a", { class: "button", href: "/api/teams/" + l.team.id + "/lists/" + l.id + "/file", download: "" }, "Save as a table (CSV)") : null, button(back, "Back to the team"))),
+    l.pairs.length ? el("section", {}, el("h2", {}, "Needs you (" + l.pairs.length + ")"), l.pairs.map((p) => pairBox(p))) : "",
+    el("section", {}, el("h2", {}, "Rows"),
+      l.rows ? [el("label", { for: "rows-has" }, "Find"), box, el("label", { for: "rows-only" }, "Show"), which] : null,
+      l.shown.length ? el("ul", {}, l.shown.map((r) => rowItem(l, r))) : el("p", {}, l.rows ? "Nothing fits." : "None yet. Ask the team to find something for this list, or add a row yourself."),
+      pagesOf > 1 ? el("div", { class: "row" }, el("button", { disabled: l.page === 1, onclick: go(() => ({ page: l.page - 1 })) }, "Newer"), el("span", { class: "soft" }, "Page " + l.page + " of " + pagesOf), el("button", { disabled: l.page === pagesOf, onclick: go(() => ({ page: l.page + 1 })) }, "Older")) : null));
+  if (typing) box.focus();
+}
+
+let listWish = { of: 0, request: "", once: newOnce() };
+/** A new list: described, or written by hand. Both end in the form where the user looks it over. */
+function newListPage(t) {
+  const back = "#/team/" + t.id;
+  if (listWish.of !== t.id) listWish = { of: t.id, request: "", once: newOnce() };
+  const box = el("textarea", { id: "described", maxlength: 10000, placeholder: "For example: suppliers of flour near us, with their website, phone number and prices" });
+  box.value = listWish.request;
+  box.addEventListener("input", () => { listWish.request = box.value; });
+  const go = el("button", { class: "main", onclick: async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    try { say(""); const r = await api("new-team", { request: box.value, list: t.id, once: listWish.once }); listWish = { of: 0, request: "", once: newOnce() }; location.hash = "#/work/" + r.id; }
+    catch (e) { say(e.message); window.scrollTo(0, 0); }
+    go.disabled = false;
+  } }, "Propose the columns");
+  main.className = "form";
+  main.replaceChildren(el("section", {}, el("h1", {}, "New list"), el("label", { for: "described" }, "What should be in it?"), box, el("p", { class: "hint" }, "An AI is asked once and proposes the columns. You change what you like and save it."), el("div", { class: "buttons" }, go)),
+    el("section", {}, el("h2", {}, "Or write the columns yourself"), el("div", { class: "buttons" }, button(back + "/list/empty", "Write them"), button(back, "Cancel"))));
+}
+
+/** l: the list to change. p: a proposed one, from the work with the number run. */
+function listForm(t, l, p, run) {
+  const at = "#/team/" + t.id, was = l || p, old = l ? l.columns : [], theirs = t.agents.some((a) => a.accounts.length || a.asks.length || a.tools.some((x) => x !== "web"));
+  const typed = () => [...old.map((c) => ({ key: "c" + c.id, id: c.id, name: document.getElementById("f-c" + c.id).value.trim() })),
+    ...document.getElementById("f-more").value.split("\n").map((s) => s.trim()).filter(Boolean).map((name, i) => ({ key: "n" + i, name }))].filter((c) => c.name);
+  let chosen = null;
+  form(l ? "Change the list" : "New list", l ? at + "/list/" + l.id : at, "Save", [
+    { name: "name", label: "Name of the list", max: 60, value: was && was.name },
+    ...old.map((c, i) => ({ name: "c" + c.id, label: i ? "Column " + (i + 1) : "First column: what a row is called by", max: 60, optional: i > 0, value: c.name, hint: i === 1 ? "Empty a column to delete it and all its values." : null })),
+    { name: "more", label: l ? "More columns, one on each line" : "Columns, one on each line", long: true, optional: !!l, max: 2000, value: p ? p.columns.join("\n") : "", hint: l ? null : "The first one is what a row is called by, such as the name." },
+    { name: "by", label: "Which column tells that two rows are the same thing?", options: [], hint: "Your home compares it and adds nothing twice. For companies, the website is best. If only the name is the same, you are asked." },
+    { name: "kind", label: "What is in that column?", options: ROW_KINDS, value: was ? was.kind : "website" },
+    { name: "country", label: "Country of phone numbers without a country code", options: COUNTRIES, value: was ? was.country : "US", after: "kind", when: (i) => i.kind.value === "phone" },
+    { name: "client", type: "checkbox", value: l ? l.client : theirs, label: "It can hold the client's own data", hint: "Then members who read the web never see its rows. They can still add to it." },
+  ], async (v) => {
+    const columns = typed(), gone = old.filter((c) => !columns.some((x) => x.id === c.id)).map((c) => c.name);
+    if (gone.length && l.rows && !confirm("Delete " + list(gone) + " with all the values in it? It can't be undone.")) throw new Error("Nothing was changed.");
+    const by = columns.findIndex((c) => c.key === v.by);
+    const { id } = await api("edit/save-list", { team: t.id, name: v.name, columns: columns.map((c) => c.id ? { id: c.id, name: c.name } : { name: c.name }), by, kind: v.kind, country: v.country, client: v.client, ...(l ? { id: l.id, version: l.version } : {}), ...(run ? { run } : {}) });
+    return at + "/list/" + id;
+  }, l ? [el("section", {}, el("button", { class: "quiet", onclick: ask("Delete the list \u201c" + l.name + "\u201d with " + plural(l.rows, "row") + "? It can't be undone.", async () => { await api("edit/remove-list", { team: t.id, id: l.id }); location.hash = at; }) }, "Delete this list"))] : []);
+  const by = document.getElementById("f-by");
+  // The lines move while the user types, so the choice goes by the name. A name that is being changed keeps its place.
+  const refill = () => {
+    const all = typed(), now = chosen && (all.find((c) => c.id ? c.key === chosen.key : c.name === chosen.name) || (all.length === chosen.of ? all.find((c) => c.key === chosen.key) : null));
+    chosen = now ? { key: now.key, name: now.name, of: all.length } : null;
+    by.replaceChildren(now ? "" : el("option", { value: "" }, "Choose a column"), ...all.map((c) => el("option", { value: c.key, selected: c === now }, c.name)));
+  };
+  const start = typed(), at0 = start.find((c) => c.key === (l ? "c" + l.by : p ? "n" + p.by : ""));
+  if (at0) chosen = { key: at0.key, name: at0.name, of: start.length };
+  by.addEventListener("change", () => { const all = typed(), c = all.find((x) => x.key === by.value); chosen = c ? { key: c.key, name: c.name, of: all.length } : null; });
+  for (const id of ["f-more", ...old.map((c) => "f-c" + c.id)]) document.getElementById(id).addEventListener("input", refill);
+  refill();
+}
+
+function rowForm(l, id) {
+  const r = id === null ? null : l.shown[0], at = "#/team/" + l.team.id + "/list/" + l.id;
+  if (id !== null && !r) throw new Error("That row isn't here any more.");
+  form(r ? "Change the row" : "Add a row", at, "Save", [
+    { note: "What you type counts as checked by you. Your team never replaces it." },
+    ...l.columns.map((c, i) => { const now = r && r.cells[c.id] ? r.cells[c.id].text : ""; return { name: "c" + c.id, label: c.name, max: 1000, optional: i > 0, long: now.length > 100, value: now }; }),
+  ], (v) => api("edit/save-row", { team: l.team.id, list: l.id, cells: Object.fromEntries(l.columns.map((c) => [c.id, v["c" + c.id]])), ...(r ? { id: r.id, version: r.version } : {}) }));
 }
 
 const KINDS = { note: "Note", file: "File", picture: "Picture" };
@@ -969,6 +1102,7 @@ const emptyTeamForm = (o) => form("New team", "#/new-team", "Make the team", [
 let looked = null, thought = { request: "", once: newOnce() };
 const agentText = (a, more) => el("li", {}, el("h3", {}, a.name + more), el("p", { class: "answer" }, a.instructions), a.web ? el("p", { class: "soft" }, "Reads the web") : null, a.skills.map((s) => el("details", {}, el("summary", {}, "Skill: " + s.title), el("p", { class: "answer" }, s.text))));
 const planText = (p) => [p.about ? el("p", {}, p.about) : null, el("ul", {}, agentText(p.lead, p.lead.name === "Lead" ? "" : " (lead)"), p.members.map((m) => agentText(m, "")), p.reviewer ? agentText(p.reviewer, " (reviewer)") : null),
+  p.lists.length ? el("div", {}, el("h3", {}, "Lists"), p.lists.map((l) => el("p", {}, l.name + ": " + l.columns.join(", ")))) : null,
   p.schedules.length ? el("div", {}, el("h3", {}, "Schedules"), p.schedules.map((s) => el("p", { class: "answer" }, whenWords({ ...s.picked, tz: HERE }) + ": " + s.request))) : null,
   el("p", { class: "soft" }, "Up to " + plural(p.limits.jobs, "job") + " and " + plural(p.limits.minutes, "minute") + " of work for one request")];
 
@@ -1016,11 +1150,12 @@ function planForm(o, p, from) {
       ...(k[0] === "m" ? [{ name: k + "-web", type: "checkbox", value: a.web && !from.file, label: "Can search the web and open public pages", hint: a.web && from.file ? "The file says that " + a.name + " needs it. Tick it only if you want that." : "Whoever reads the web can't use the client's tools." }] : [])]),
     ...(p.schedules.length ? [{ heading: "Schedules" }, { note: "They are paused at first. Turn them on, on the team's page, when you have seen its work." }] : []),
     ...p.schedules.flatMap((s, i) => [{ name: "s" + i + "-in", type: "checkbox", value: true, label: whenWords({ ...s.picked, tz: HERE }) }, { name: "s" + i, label: "What to ask each time", long: true, max: 10000, optional: true, value: s.request }]),
+    ...(p.lists.length ? [{ heading: "Lists" }, ...p.lists.map((l) => ({ note: l.name + ": " + l.columns.join(", ") + ". You can change it on the team's page." }))] : []),
     { heading: "Limits for each request" },
     { name: "jobs", label: "Most jobs", type: "number", min: 1, most: 200, value: p.limits.jobs }, { name: "minutes", label: "Most minutes of work", type: "number", min: 1, most: 1440, value: p.limits.minutes },
   ], async (v) => {
     const plan = { name: v.name, lead: read(v, "lead", p.lead), members: p.members.map((m, i) => ({ ...read(v, "m" + i, m), web: v["m" + i + "-web"], in: v["m" + i + "-in"] !== false })).filter((m) => m.in),
-      reviewer: p.reviewer && v["reviewer-in"] ? read(v, "reviewer", p.reviewer) : null, schedules: p.schedules.map((s, i) => ({ ...s, request: v["s" + i], in: v["s" + i + "-in"] })).filter((s) => s.in), limits: { ...p.limits, jobs: v.jobs, minutes: v.minutes } };
+      reviewer: p.reviewer && v["reviewer-in"] ? read(v, "reviewer", p.reviewer) : null, schedules: p.schedules.map((s, i) => ({ ...s, request: v["s" + i], in: v["s" + i + "-in"] })).filter((s) => s.in), lists: p.lists, limits: { ...p.limits, jobs: v.jobs, minutes: v.minutes } };
     const { id } = await api("edit/make-team", { plan, tz: HERE, ...(from.client ? { client: from.client, run: from.run } : forClient(v)) });
     // A first request to try waits in the box on the first page. Nothing is asked until the user presses the button.
     if (p.request && !draft) { draft = p.request; teamId = id; parts = null; }
@@ -1031,6 +1166,11 @@ function planForm(o, p, from) {
 
 function proposalBox(r) {
   const p = r.proposal;
+  if (p && p.list && p.list.plan) {
+    const l = p.list.plan, at = "#/team/" + p.list.team;
+    return el("section", {}, el("h2", {}, "The proposed list: " + l.name), el("p", { class: "soft" }, "For the team " + p.list.name), el("ul", {}, l.columns.map((c, i) => el("li", {}, c, i === l.by ? el("p", { class: "soft" }, "By this one, your home sees that something is there already.") : null))),
+      el("div", { class: "buttons" }, p.saved ? button(at, "Open the team") : button(at + "/list/from/" + r.id, "Change it and save")));
+  }
   if (!p || !p.team) return null;
   return el("section", {}, el("h2", {}, p.saved ? "The team that was proposed" : "The proposed team: " + p.team.name), planText(p.team),
     el("div", { class: "buttons" }, p.saved ? button("#/team/" + p.saved, "Open the team") : el("a", { class: "button", href: "#/new-team/work/" + r.id }, "Change it and save")));
@@ -1039,7 +1179,7 @@ function proposalBox(r) {
 function filePage(id, plan) {
   main.className = "form";
   main.replaceChildren(el("section", {}, el("h1", {}, "Save as a file"), el("p", {}, "This is everything the file holds. Anyone who has it can make the same team in their own home."),
-    el("p", {}, "Left out: the client, the connections and tools, the rules, notes, files and work, and which AI each one uses. Your clients' names, links and email addresses in the text below were replaced. Read it once before you give it to someone: your home can't know every detail that points at a client."),
+    el("p", {}, "Left out: the client, the connections and tools, the rules, notes, files, the rows of lists and work, and which AI each one uses. Your clients' names, links and email addresses in the text below were replaced. Read it once before you give it to someone: your home can't know every detail that points at a client."),
     el("h2", {}, plan.name), planText(plan), el("div", { class: "buttons" }, el("a", { class: "button", href: "/api/teams/" + id + "/save", download: "" }, "Save the file"), button("#/team/" + id, "Back"))));
 }
 
@@ -1237,6 +1377,7 @@ function result(r, j, d) {
   const more = el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } },
     el("summary", {}, "Details and sources"), formatted(d.text),
     el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
+    (d.rows || []).map((row) => el("dl", { class: "details" }, row.filter((v) => v.value).flatMap((v) => [el("dt", {}, v.column), el("dd", {}, v.value + " ", tag(...MARKS[v.basis === "checked" ? "source" : "assumed"]))]))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
   return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
     el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d), madeBox(r.id, d),
@@ -1341,6 +1482,8 @@ function workPage(r) {
         el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
         j.reads.length ? el("p", { class: "soft" }, "Given to read: " + j.reads.join(", ")) : null,
+        j.list ? el("p", { class: "soft" }, "For the list: ", el("a", { href: "#/team/" + r.teamId + "/list/" + j.list.id }, j.list.name)) : null,
+        j.looks.length ? el("p", { class: "soft" }, "Can look into: " + j.looks.join(", ")) : null,
         j.tools.length ? el("p", { class: "soft" }, lookUpWords(j.tools)) : null,
         j.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + j.asks.map(toolWords).join(", ")) : null,
         j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
@@ -1512,6 +1655,20 @@ function pageFor(hash) {
     draw: (all) => m[4] ? decideForm(Number(m[1]), Number(m[2]), Number(m[3]), m[4], all) : versionsPage(Number(m[1]), all) };
   if ((m = of(/^#\/team\/(\d+)\/writing$/))) return { form: true, load: () => team(m[1]), draw: writingForm };
   if ((m = of(/^#\/team\/(\d+)$/))) return { load: () => team(m[1]), draw: teamPage };
+  const rows = (t, l, q) => api("teams/" + t + "/lists/" + l + (q || ""));
+  if ((m = of(/^#\/team\/(\d+)\/list\/(\d+)$/))) return { load: async () => {
+    const l = await rows(m[1], m[2], rowsQuery(m[1] + "/" + m[2]));
+    rowsLook.page = l.page;
+    return l;
+  }, draw: listPage };
+  if ((m = of(/^#\/team\/(\d+)\/list\/new$/))) return { form: true, load: () => team(m[1]), draw: newListPage };
+  if ((m = of(/^#\/team\/(\d+)\/list\/empty$/))) return { form: true, load: () => team(m[1]), draw: (t) => listForm(t, null, null) };
+  if ((m = of(/^#\/team\/(\d+)\/list\/from\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), api("runs/" + m[2])]), draw: ([t, r]) => {
+    const p = r.proposal && r.proposal.list;
+    if (p && p.plan && !r.proposal.saved) listForm(t, null, p.plan, r.id); else location.hash = "#/work/" + m[2];
+  } };
+  if ((m = of(/^#\/team\/(\d+)\/list\/(\d+)\/change$/))) return { form: true, load: () => Promise.all([team(m[1]), rows(m[1], m[2])]), draw: (d) => listForm(...d, null) };
+  if ((m = of(/^#\/team\/(\d+)\/list\/(\d+)\/row\/(\d+|new)$/))) return { form: true, load: () => rows(m[1], m[2], m[3] === "new" ? "" : "?row=" + m[3]), draw: (l) => rowForm(l, n(m[3])) };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
   if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };

@@ -111,6 +111,8 @@ export interface Opened {
   text: string;
   links: string[];
   cut: boolean;
+  /** The day the page says it is from. */
+  date?: string;
 }
 
 /** `named`: the user gave this address, so it is opened as a browser would. */
@@ -194,8 +196,8 @@ export class Pages {
   readonly tool: Tool;
   /** What was read in this step, and when. */
   private readonly read = new Map<string, string>();
-  /** The sources of finished results: someone in this work read them. */
-  private readonly before: Set<string>;
+  /** The sources of finished results: someone in this work read them, at that time. */
+  private readonly before: Map<string, { readAt: string; date?: string }>;
   private readonly known: Set<string>;
   /** Addresses in the user's own request. */
   private readonly named: Set<string>;
@@ -204,8 +206,8 @@ export class Pages {
   constructor(job: Job, reach: Way) {
     const review = job.kind === "review";
     const links = (job.check ?? []).flatMap((c) => c.sources.map((s) => sameWay(s.url)).filter(Boolean));
-    this.before = new Set([...job.done, ...job.results.flatMap((r) => r.items), ...(job.fix ?? [])].flatMap((i) => i.sources.map((s) => sameWay(s.url)).filter(Boolean)));
-    this.known = review ? new Set(links) : new Set([...this.before, ...inText([job.goal, job.event, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
+    this.before = new Map([...(job.fix ?? []), ...job.results.flatMap((r) => r.items), ...job.done].flatMap((i) => i.sources.filter((s) => s.url).map((s) => [sameWay(s.url), { readAt: s.readAt, ...(s.date ? { date: s.date } : {}) }] as const)));
+    this.known = review ? new Set(links) : new Set([...this.before.keys(), ...inText([job.goal, job.event, job.instructions, job.title, job.member, job.skills, job.rules, job.fix, job.reads, job.done, job.results])]);
     this.named = new Set(inText(job.goal));
     this.tool = {
       name: OPEN, web: review ? "links" : "any",
@@ -226,6 +228,12 @@ export class Pages {
     };
   }
 
+  /** What a search returned, as its provider says, or a list of the team's, as the home says: never as the AI does. Long
+   * addresses of these can be opened too. A reviewer has neither. */
+  found(addresses: string[]): void {
+    if (this.tool.web === "any") for (const a of addresses) if (hideSecrets(a) === a) this.known.add(sameWay(a));
+  }
+
   private mayOpen(url: string, review: boolean): void {
     if (this.known.has(url)) return;
     if (review) throw new ToolSays("You can only open the links of the results you check, exactly as they are written there.");
@@ -236,7 +244,7 @@ export class Pages {
     } catch {
       // Said when it is opened.
     }
-    if (url.length > MAX_OWN || query.length > MAX_OWN_QUERY) throw new ToolSays("This address is too long. Long ones are opened only if they stand in your job or on a page you opened. Open a shorter one, such as the site's front page, and go on from there.");
+    if (url.length > MAX_OWN || query.length > MAX_OWN_QUERY) throw new ToolSays("This address is too long. Long ones are opened only if they stand in your job, on a page you opened or in what your search returned. Copy one exactly as it is there, or open a shorter one, such as the site's front page, and go on from there.");
   }
 
   private async open(url: string, signal: AbortSignal, reach: Way): Promise<Opened> {
@@ -252,10 +260,17 @@ export class Pages {
     return page;
   }
 
-  /** When a source was read: now, at the time it says, or never. Only a page somebody opened can back up a point. */
-  readAt(url: string, says: string): string | null {
+  /** When a source was read: now, for an earlier result, or never. Only a page somebody opened can back up a point, and
+   * what the AI says about the time doesn't count. */
+  readAt(url: string): string | null {
     const u = sameWay(url);
-    return this.read.get(u) ?? (this.before.has(u) ? says : null);
+    return this.read.get(u) ?? this.before.get(u)?.readAt ?? null;
+  }
+
+  /** The day a page that was opened here says it is from. */
+  dateOf(url: string): string | undefined {
+    const u = sameWay(url);
+    return this.read.has(u) ? this.pages.get(u)?.date : this.before.get(u)?.date;
   }
 }
 

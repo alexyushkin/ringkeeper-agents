@@ -36,9 +36,10 @@ export function stopTree(pid: number): void {
   }
 }
 
-export function runProgram(command: string, args: string[], input: string, folder: string, signal: AbortSignal, { more = {}, minutes = 20, most = 5_000_000 }: { more?: Record<string, string>; minutes?: number; most?: number } = {}): Promise<Ran> {
+export function runProgram(command: string, args: string[], input: string, folder: string, signal: AbortSignal, { more = {}, minutes = 20, most = 5_000_000, line }: { more?: Record<string, string>; minutes?: number; most?: number; /** Hears each line as soon as it is printed. */ line?: (l: string) => void } = {}): Promise<Ran> {
   return new Promise((done, failed) => {
     let out = "";
+    let heard = 0;
     let stopped: Ran["stopped"] = "";
     if (signal.aborted) return done({ code: null, out, stopped: "asked" });
     const child = spawn(process.execPath, [GUARD, command, ...args], {
@@ -60,6 +61,7 @@ export function runProgram(command: string, args: string[], input: string, folde
     };
     child.stdout!.setEncoding("utf8").on("data", (d: string) => {
       out += d;
+      if (line) for (let at; (at = out.indexOf("\n", heard)) >= 0; heard = at + 1) line(out.slice(heard, at));
       if (out.length > most) stop("too much");
     });
     child.stdin!.on("error", () => {});

@@ -1,6 +1,7 @@
 // What the home and the helper say to each other. Nothing here belongs to one AI provider.
 
 import type { TeamPlan } from "./plan.ts";
+import type { ListPlan } from "./rows.ts";
 import type { Effort } from "./models.ts";
 import type { Trouble } from "./trouble.ts";
 
@@ -11,6 +12,8 @@ export interface Source {
   title: string;
   /** When it was read, as an ISO date. */
   readAt: string;
+  /** The day the page itself says it is from. Read by code, never said by an AI. Most pages name none. */
+  date?: string;
 }
 
 /** One claim in a result: checked against a source, or assumed. */
@@ -33,7 +36,57 @@ export interface Item {
   notes?: NewNote[];
   /** The picture that belongs to it, as job/result/version. Only the home writes this. */
   picture?: string;
+  /** For a job that fills a list: the row this result is. Any after the first only add to rows that are there already. */
+  rows?: RowValue[][];
+  /** For a job that fills a list: there is nothing more to find, so this makes no row and the job is over. */
+  nothing?: true;
 }
+
+/** One value of a row, as an agent brings it. */
+export interface RowValue {
+  column: string;
+  value: string;
+  basis: "checked" | "assumed" | "unknown";
+  /** Which of the result's sources it was read in, counted from 0. */
+  source?: number;
+}
+
+/** A list an agent may ask for rows. */
+export interface JobList {
+  /** Its number, which stays. */
+  n: number;
+  name: string;
+  columns: string[];
+  rows: number;
+  /** By which column the same thing is known again. */
+  by: string;
+  /** It can hold the client's own data, so no member with the web gets any of it. */
+  client?: true;
+}
+
+/** The list whose rows a job makes: one for each result. */
+export interface FillList {
+  name: string;
+  columns: string[];
+  by: string;
+  /** What is in that column already, as far as it fits this job, and in how many more rows. */
+  already: string[];
+  more: number;
+}
+
+/** An agent asks for rows. Only for the job it is at, and only lists on that job. */
+export interface RowsAsk {
+  job: number;
+  handover: number;
+  list: number;
+  /** Every one of these has to hold. An empty text: nothing is in that column. */
+  where: { column: string; has: string }[];
+  from?: number;
+}
+export type RowsAnswer =
+  | { status: "ok"; rows: Record<string, unknown>[]; from: number; of: number; more: number }
+  /** no: not this list, or not this job. moved: the job is somebody else's now. */
+  | { status: "no" | "moved"; message: string };
 
 export interface NewNote {
   title: string;
@@ -167,6 +220,8 @@ export interface Fix {
   /** The changes it asked for. They are gone unless the new one asks again. */
   changes?: Proposal[];
   picture?: string;
+  /** For a job that fills a list. */
+  rows?: RowValue[][];
 }
 
 /** A result as the reviewer gets it. Who made it, where, on which AI, the maker's notes and which points were marked as
@@ -179,6 +234,8 @@ export interface ToCheck {
   sources: Source[];
   /** The changes the user will be asked for, if this result passes. */
   changes?: { what: string; details: Record<string, unknown>; why: string }[];
+  /** The rows for the user's list, by column. How sure the maker was isn't said, as with the points. */
+  rows?: Record<string, string>[];
   /** What this reviewer said about the version before. */
   before: string;
   /** What the user said about it. */
@@ -206,6 +263,10 @@ export interface GivenJob {
   reads?: number[];
   /** Each of its results is a picture. */
   picture?: true;
+  /** Each of its results is a row of this list. */
+  list?: number;
+  /** The lists its member may ask for rows. */
+  looks?: number[];
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
@@ -227,7 +288,7 @@ export interface Lesson {
 }
 export const MAX_LESSONS = 3;
 
-export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string } | { /** Only for a job with "design". */ do: "propose"; team: TeamPlan };
+export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string } | { /** Only for a job with "design". */ do: "propose"; team: TeamPlan; list?: undefined } | { do: "propose"; list: ListPlan; team?: undefined };
 
 /** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
 export interface Job {
@@ -288,8 +349,14 @@ export interface Job {
   fix?: Fix[];
   /** For the lead: what was done with the results. Left out for work that reads from Google, which suggests nothing. */
   feedback?: Feedback[];
-  /** For the lead: propose a new team for what the user wrote, instead of doing it. */
-  design?: boolean;
+  /** For the lead: propose a new team for what the user wrote, or the columns of a list, instead of doing it. */
+  design?: boolean | "list";
+  /** The lists it may ask for rows. For the lead: all of the team's. */
+  lists?: JobList[];
+  /** Each of its results is a row of this list. */
+  list?: FillList;
+  /** Why the lead's last turn couldn't be used. */
+  wrong?: string;
   /** For the reviewer: what to check, and the titles of the job's other results. */
   check?: ToCheck[];
   others?: string[];

@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 11;
+export const DATA = 12;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -33,11 +33,15 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
     "hold_until", "ended_at"], few: 50 },
   { table: "looks", key: ["action_id"], rest: ["tool", "input", "before", "before_at", "tries", "next_at", "helper_id", "found", "found_by"], few: 50 },
   { table: "google", key: ["run_id"], rest: ["client_id", "since", "gone_at"] },
-  { table: "proposals", key: ["run_id"], rest: ["data", "team_id"] },
+  { table: "proposals", key: ["run_id"], rest: ["data", "team_id", "list_of"] },
   { table: "rules", key: ["team_id", "id"], rest: ["agent_id", "text", "source", "status", "replaces", "made_at", "code", "run_id", "about"] },
-  { table: "documents", key: ["team_id", "id"], rest: ["kind", "title", "text", "version", "removed", "agent_id", "run_id", "changed_at"], few: 5 },
+  { table: "documents", key: ["team_id", "id"], rest: ["kind", "title", "text", "version", "removed", "agent_id", "run_id", "changed_at", "client"], few: 5 },
   { table: "pictures", key: ["team_id", "id"], rest: ["data"], few: 1 },
   { table: "shares", key: ["to_team", "from_team", "id"], rest: ["made_at"] },
+  { table: "list_pairs", key: ["team_id", "list_id", "a", "b"], rest: ["answer", "at"] },
+  { table: "list_values", key: ["team_id", "list_id", "row_id", "n"], rest: ["column_id", "what", "cell", "run_id", "at"] },
+  { table: "list_rows", key: ["team_id", "list_id", "id"], rest: ["cells", "same_key", "name_key", "reviewed", "into_row", "removed", "run_id", "version", "changed_at"], few: 50 },
+  { table: "lists", key: ["team_id", "id"], rest: ["name", "columns", "by_column", "kind", "country", "client", "removed", "version", "made_at"] },
   { table: "schedules", key: ["id"], rest: ["team_id", "request", "picked", "last_run", "skipped", "made_at"] },
   { table: "arrivals", key: ["start_id", "n"], rest: ["mark", "details", "at", "run_id", "began_at"], few: 20 },
   // Without the link's key: the old home's link must not start work here too.
@@ -64,7 +68,7 @@ const SET: Record<string, (now: number, r: Row) => Row> = {
 };
 /** These hold lists or fields. A broken one would stop the whole home from opening. */
 const PARSED = new Set(["runs.limits", "teams.limits", "tasks.failed_on", "tasks.gets", "tasks.waits_for", "progress.item", "results.data", "actions.details", "looks.input", "proposals.data",
-  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden", "agent_accounts.off", "accounts.actions", "accounts.news", "agents.backups", "teams.ais"]);
+  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden", "agent_accounts.off", "accounts.actions", "accounts.news", "agents.backups", "teams.ais", "lists.columns", "list_rows.cells", "list_values.cell"]);
 
 /** About how much goes into one part. */
 const PART = 400_000;
@@ -155,7 +159,8 @@ export class SavedHome {
     this.raw(`DELETE FROM ${gone("looks", "action_id", "actions")}`);
     this.raw(`DELETE FROM ${gone("teams", "id", "agents", "team_id")}`);
     this.raw(`DELETE FROM ${gone("pictures", "team_id", "teams")}`);
-    for (const t of ["rules", "documents"]) this.raw(`UPDATE ${t} SET run_id = NULL WHERE run_id NOT IN (SELECT id FROM runs)`);
+    for (const t of ["list_rows", "list_values", "list_pairs"]) this.raw(`DELETE FROM ${t} WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.team_id = ${t}.team_id AND l.id = ${t}.list_id AND l.removed = 0)`);
+    for (const t of ["rules", "documents", "list_rows", "list_values"]) this.raw(`UPDATE ${t} SET run_id = NULL WHERE run_id NOT IN (SELECT id FROM runs)`);
     // What still waited in line: the other home may have begun it since.
     this.raw("DELETE FROM arrivals WHERE run_id IS NULL OR run_id NOT IN (SELECT id FROM runs) OR start_id NOT IN (SELECT id FROM starts)");
     this.raw("UPDATE schedules SET last_run = NULL WHERE last_run NOT IN (SELECT id FROM runs)");

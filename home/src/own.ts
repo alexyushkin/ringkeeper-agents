@@ -13,6 +13,7 @@ import type { Effort } from "./shared/models.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
 import { Pages, readsWeb, sameWay } from "./shared/pages.ts";
 import type { Way } from "./shared/pages.ts";
+import { rowsTool } from "./shared/rows.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
 import { desk } from "./shared/tool.ts";
@@ -54,7 +55,7 @@ export class OwnWork {
   private readonly parts: OwnParts;
   private readonly send: Send;
   /** What it is at. A job has many steps, and each one is started by itself. */
-  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort; /** What its last step read on the web. */ web?: Pages; used?: UsedAction } | null = null;
+  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort; /** What its last step read on the web. */ web?: Pages; /** The links in the rows it was given. */ links?: Set<string>; used?: UsedAction } | null = null;
   private opened: { sealed: string; key: string }[] = [];
   /** Stops the question that is open now. */
   private stop: AbortController | null = null;
@@ -241,7 +242,13 @@ export class OwnWork {
       this.at!.web = web;
       brief.web.open = web.tool.web!;
     }
-    const use = desk(web ? [web.tool] : [], signal, this.opened.map((o) => o.key), (_, worked, hidden) => {
+    if (web && job.lists?.some((l) => l.client)) return { status: "failed", message: "This job was given the web and a client's data together, which is never allowed." };
+    const links = (this.at!.links = new Set<string>());
+    const tools = [...(web ? [web.tool] : []), ...(job.kind !== "review" && job.lists?.length ? [rowsTool(job.lists, (q) => ring.call(core, "rows", () => core.rows(this.at!.id, { job: job.id, handover: job.handover, ...q })), (all) => {
+      web?.found(all);
+      for (const l of all) links.add(sameWay(l));
+    })] : [])];
+    const use = desk(tools, signal, this.opened.map((o) => o.key), (_, worked, hidden) => {
       const u = (this.at!.used ??= { action: WEB, times: 0, failed: 0, hidden: {} });
       u.times++;
       if (!worked) u.failed++;
@@ -249,7 +256,7 @@ export class OwnWork {
     });
     const { name, shape } = shapeFor(brief);
     const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, paint: !!brief.picture, enough,
-      tools: web ? [{ name: web.tool.name, about: web.tool.about, input: { type: "object", ...web.tool.input, additionalProperties: false } }] : [], use: async (name, input) => (await use(name, input)).text }, send, signal, (u: Used) => core.ownUsed(0, u));
+      tools: tools.map((t) => ({ name: t.name, about: t.about, input: { type: "object", ...t.input, additionalProperties: false } })), use: async (name, input) => (await use(name, input)).text }, send, signal, (u: Used) => core.ownUsed(0, u));
     return job.model && end.status !== "ok" ? chosenOnly(end) : end;
   }
 
@@ -284,7 +291,7 @@ export class OwnWork {
     try {
       const value = hideSecretsIn(end.value, this.opened.map((o) => o.key));
       if (job.kind === "lead") {
-        const move = readMove(job.design ? proposed(value) : value);
+        const move = readMove(job.design ? proposed(value, job.design) : value);
         return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), move, ...this.used() }), true);
       }
       if (job.kind === "review") {
@@ -296,7 +303,14 @@ export class OwnWork {
       // Only what the job was given, or a page that was opened here, can be a source.
       const passed = [...job.results.flatMap((r) => r.items), ...job.done, ...(job.fix ?? [])].flatMap((i) => i.sources);
       const item: Item = readItem(value, [...read, ...passed.filter((s) => !s.url).map((s) => s.title)]);
-      for (const s of item.sources) if (s.url) s.readAt = this.at!.web?.readAt(s.url, "") || passed.find((p) => p.url && sameWay(p.url) === sameWay(s.url))?.readAt || "";
+      const { web, links } = this.at!;
+      for (const s of item.sources) {
+        delete s.date;
+        if (!s.url) continue;
+        const date = web?.dateOf(s.url);
+        s.readAt = web?.readAt(s.url) || passed.find((p) => p.url && sameWay(p.url) === sameWay(s.url))?.readAt || (!web && links?.has(sameWay(s.url)) ? s.readAt : "");
+        if (date) s.date = date;
+      }
       keepSources(item, (s) => (s.url ? !!s.readAt : read.includes(s.title) || passed.some((p) => !p.url && p.title === s.title)));
       if (job.picture && !end.picture && !job.fix?.some((f) => f.n === n && f.picture)) return await this.giveBack(job, { why: "failed", message: `${job.ai} made no picture.` });
       // Whole numbers of three bytes, so each part is base64 by itself.
@@ -309,7 +323,7 @@ export class OwnWork {
           return true;
         }
       }
-      this.at!.left = this.at!.left.slice(1);
+      this.at!.left = this.at!.left.slice(1).filter((x) => !item.nothing || job.fix?.some((f) => f.n === x));
       job.done.push({ ...item, n, member: job.member.name, helper: "", ai: job.ai!, savedAt: 0 });
       job.decisions.push(...item.decisions);
       job.questions.push(...item.questions);

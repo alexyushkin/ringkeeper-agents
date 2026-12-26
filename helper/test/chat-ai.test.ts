@@ -19,7 +19,7 @@ import { World, everything, newFolder, removeFolder, runHelper, until } from "./
 
 const member: Brief = {
   kind: "member", n: 2, goal: "Find suppliers for a made-up bakery", member: { name: "Mia", instructions: "You look things up.", version: 1 }, skills: [], rules: [], lessons: [], feedback: [], title: "Find 3", instructions: "Flour only", items: 3,
-  done: [], decisions: [], questions: [], members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], tools: [], asks: [], web: { open: "", search: false },
+  done: [], decisions: [], questions: [], members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], lists: [], list: null, wrong: "", tools: [], asks: [], web: { open: "", search: false },
 };
 const never = new AbortController().signal;
 

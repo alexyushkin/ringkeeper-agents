@@ -95,8 +95,9 @@ With these choices:
 
 **The order after 0.1.16, decided on December 26, 2026.** It takes the place of what was left of the order above. Before each real test the owner hears the number of questions and says yes.
 
-1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in.
+1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in. It passed the same day, with 4 questions.
 2. **A real pilot with what 0.1.16 has**, in the owner's own home. What it looks for and its rules stay in that team's instructions, never in this repo. A lead, a researcher with the web on Claude, and a reviewer: at most 30 questions, public sources only, nobody is contacted, nothing goes into another tool, and the owner checks every result by hand. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
+   It ran the same day: 16 questions, and 8 of 9 results held. What went wrong: better proof that was found later didn't reach its result, long addresses that a search returned couldn't be opened, the number that was asked for was filled up with weak results, and many loose notes were written that belong in a table.
 3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same things again, and leaves a text instead of rows.
 4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
 5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
@@ -131,6 +132,22 @@ Work that read from Google saves nothing to a list. Text in a row is information
 - **A team without a reviewer** has nobody to pass a row. The home's own checks count, as for results today, and the row is marked "Not reviewed", so the owner can filter for it.
 - **Notes are saved when a whole job is done.** Rows can't wait for that, or a stop would hold back the ones that passed. Each row is saved when it passes.
 - **The history says which action was used and how often, not on what.** So nobody can see there which page of a client's tool was opened. In Notion the helper holds an agent to pages that were named or found, since 0.1.17.
+
+**Chosen while building them:**
+
+- **For work without the web, a source has no day.** The helper never opened that page, so what the AI says about it can't settle which value is newer.
+- **A job that has been told to fill a list makes one row with each result.** It can name more rows, but those only update what is there. So the number of results stays what the reviewer checks.
+- **If a row or its first column is missing, the result goes back by itself**, before the reviewer sees it.
+- **When two rows become one, the first one stays.** What only the second one had is added. Where both have something, what the user typed or checked counts most, and otherwise the rules for news decide. The value that doesn't count stays visible in the row. Both are known again later, by the website and the name of either.
+- **The lead's plan is refused as a whole** if one job would mix the web with the client's data, and the lead hears why with its next try.
+- **A list that holds the client's data stays closed to the web once it had a row**, also if all rows were deleted. The names and websites of deleted rows are kept, so they aren't added again, and agents with the web would hear them. The user makes a new list instead.
+- **If the user closes a list while work is under way**, every job that gets something of it from then on counts as having the client's data, and so do the jobs after it.
+- **The same website isn't always the same company.** A site that lists many, such as a directory, isn't one company's website. For one the home doesn't know, two rows with different names and addresses inside the site stay two, and the user is asked.
+- **A deleted row that had only a name** doesn't keep out one of the same name that has a website: nobody can tell that it's the same.
+- **Without a reviewer, a row is saved as soon as the home's own checks pass**, not when the whole job is done.
+- **"Nothing more to find" can be sent back** like any result. The job is then as long again as it was.
+- **A link is passed on from a list only if code opened that page.** Otherwise an address an AI made up could be opened by way of a list.
+- **A row is saved in the same moment as the reviewer's yes**, so a stop can't fall between the two.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
@@ -273,7 +290,7 @@ Work that read from Google saves nothing to a list. Text in a row is information
 - **You choose for each member: nothing, the web, or the client's tools.** The home refuses both together, and the helper refuses such a job even if a home sent one. The lead can't have the web, because it sees everything the team finds.
 - **The helper opens the pages itself**, not the AI's program. It only reads: no sign-in, no cookies, no forms, and it doesn't run what a page brings along. It tells each site that a program called RingkeeperAgents asks, not who you are.
 - **Only public web pages.** Nothing on this computer or in its network, however the address is written. A name is looked up once, the address found is checked, and exactly that one is opened. Every page it is sent on to is checked again. At most 5 of those, 25 seconds and 5 MB once unpacked.
-- **An address the AI makes up has to be short**: 200 characters, with 60 after the question mark, and nothing that looks like a key. Longer ones are opened only if they stood in the job or on a page it opened. So a page can't easily talk the AI into carrying out what it knows in an address.
+- **An address the AI makes up has to be short**: 200 characters, with 60 after the question mark, and nothing that looks like a key. Longer ones are opened only if they stood in the job, on a page it opened, or in what its own search returned. The helper reads those from the search itself, not from what the AI writes, and leaves out any that looks like it holds a key. So a page can't easily talk the AI into carrying out what it knows in an address.
 - **Only Claude searches for now.** Its search runs at Anthropic and gives titles and addresses, which the helper then opens. Codex reaches its search only through its code runner, which stays off. So Codex opens addresses it is given and follows links from there.
 - **A source with a link counts only if that page was really opened**, in this step or for an earlier result of the job. The helper sets when it was read. Otherwise it drops the source and marks the point as assumed.
 - **The reviewer may open the links of the results it checks**, exactly those, and only if the one who made them had the web.
@@ -358,7 +375,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 
 - **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. There is none yet.
 - One backup has taken over in a real run by the rules of 0.1.6, on December 25, 2026: Codex was signed out in the middle of a job, and Claude carried on (below). A limit was seen in M2. The other reasons for switching were tested with made-up AIs only.
-- Connect 0.2.30 hands on whether an action looks or changes. Its own code and the helper's were run next to each other on 56 made-up actions on December 26, 2026: 51 were judged as without it, and 5 that only look no longer need approval. With an older Connect the helper works it out alone. Neither has been tried with a real service.
+- Connect 0.2.30 hands on whether an action looks or changes. Its own code and the helper's were run next to each other on 56 made-up actions on December 26, 2026: 51 were judged as without it, and 5 that only look no longer need approval. With an older Connect the helper works it out alone. A real service was only read from so far.
 - Two separate computers, with one turned off in the middle of a job, and a save restored into a new home on Cloudflare, haven't been tried for real.
 
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.
@@ -368,7 +385,9 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - A helper that is never started again can't delete its copies. At most the jobs it was working on when it stopped are left there.
 - The home's place for keys is made by the first deploy. That ran on Cloudflare's simulator only.
 
-- Reading the web was tested with made-up sites on this computer, and with made-up AIs. The real code opened one real page, example.com. No real AI has searched or read a page yet. Whether a search costs more of a plan than another question isn't known.
+- A real Claude searched and read the web for a team on December 26, 2026, and a real Codex opened the links to check them. The home's own way of reading the web, with every computer off, was tested with made-up sites and AIs only. Whether a search costs more of a plan than another question isn't known.
+- Lists were tested with made-up AIs, a made-up site and made-up suppliers. No real AI has filled one yet. Many pages don't say which day they are from, and how often isn't known.
+- A team with a member that reads the web and one that sees the client's data relies on its lead not to pass that data on in a job's text. The home can't check that. The team's page says so.
 - A page can hide text from people in ways the helper doesn't see, such as with a style sheet, and the AI would read it. It is still only information: it can't approve anything or add access.
 - PDFs and pictures were tested with made-up ones. The real Claude Code and Codex passed a picture on to a made-up AI, but no real AI has looked at one. How much of a plan a picture uses isn't measured.
 - A PDF in Chinese, Japanese or Korean may come out with missing text, if it doesn't bring its own table of letters. You see the text after saving. Tables lose their columns.
@@ -384,9 +403,9 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - A tool can answer that all is well when it isn't. The log can't tell.
 - Alerts were tested with a made-up phone, on Cloudflare's simulator too. On December 25, 2026 the first real one arrived, on an iPhone, from a home on Cloudflare. No Android phone has shown one yet. The page's button was tried in a browser with made-up parts, because the one here blocks notifications.
 
-- The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
+- The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. Since December 26, 2026 also against an installed Connect: a real Claude searched and read one page in a real Notion. No other service has been tried.
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, and `.github/workflows/locks.yml` does the same on GitHub's machines whenever that code changes. On December 26, 2026 nothing got out for either program on Linux, a Mac or Windows. On GitHub's Windows servers Codex refused every file, its own too, because its newest lock isn't there. With the same version it works on a computer with Windows 11. So on an older Windows Codex may not be able to change a picture it made. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
-- The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. The real AIs haven't used a tool yet, and Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
+- The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
 - Claude and Codex may change between versions. Since 0.1.13 the helper runs the lock check by itself, once for each version, before it gives that version any work. It takes about 10 seconds, asks no real AI and uses nothing of a plan. If something gets out, that AI isn't used there and you are told. If the check itself can't run, the AI is used as before. Both installed programs passed it on one Windows computer on December 25, 2026.
 - How much of a plan long files use isn't measured. A job with 10 results sends its files 10 times.
 - The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.

@@ -2,13 +2,16 @@
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
 import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_PAINTED } from "./types.ts";
 import { readPlan } from "./plan.ts";
-import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
+import { MAX_COLUMN, MAX_COLUMNS, MAX_VALUE, noValue, readListPlan } from "./rows.ts";
+import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, RowValue, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
 const MAX_TEXT = 20_000;
 const MAX_LIST = 50;
 /** Notes stay few and short: they come along in later work. */
 const MAX_NOTES = 3;
+/** The result's own row, and a few that something new was found about on the way. */
+const MAX_ROWS = 5;
 
 export class Problem extends Error {}
 
@@ -55,7 +58,8 @@ function readSource(v: unknown, given: string[]): Source | null {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
   const at = new Date(typeof v.readAt === "string" ? v.readAt : "");
   if (Number.isNaN(at.getTime())) return null;
-  return { url: parsed.href, title: text(v.title, "A source's title", 500), readAt: at.toISOString() };
+  const day = new Date(typeof v.date === "string" ? v.date : "");
+  return { url: parsed.href, title: text(v.title, "A source's title", 500), readAt: at.toISOString(), ...(Number.isNaN(day.getTime()) ? {} : { date: day.toISOString() }) };
 }
 
 /** places: where each source of the answer is now. -1: left out. */
@@ -74,6 +78,19 @@ function readNote(v: unknown): NewNote {
   return { title: text(v.title, "A note's name", 100).replace(/\s+/g, " "), text: text(v.text, "A note", 2_000) };
 }
 
+/** A value that isn't clearly from a source counts as assumed, like a point. */
+function readRow(v: unknown, places: number[]): RowValue[] {
+  const all = Array.isArray(v) ? v : isObject(v) ? v.values : undefined;
+  if (!Array.isArray(all) || all.length > MAX_COLUMNS * 2) throw new Problem("A row isn't readable.");
+  return all.map((c) => {
+    if (!isObject(c)) throw new Problem("A row isn't readable.");
+    const column = text(c.column, "A column's name", MAX_COLUMN), value = text(c.value ?? "", `"${column}"`, MAX_VALUE, true).replace(/\s+/g, " ");
+    if (c.basis === "unknown" || noValue(value)) return { column, value: "", basis: "unknown" };
+    const at = typeof c.source === "number" ? places[c.source] ?? -1 : -1;
+    return c.basis === "checked" && at >= 0 ? { column, value, basis: "checked", source: at } : { column, value, basis: "assumed" };
+  });
+}
+
 /** given: the names of the notes and files the job was given. Only those can be a source without a link. A source that is
  * none is left out, and what leaned on it is a guess. The answer itself is kept: asking again would only use up more. */
 export function readItem(v: unknown, given: string[] = []): Item {
@@ -83,26 +100,29 @@ export function readItem(v: unknown, given: string[] = []): Item {
   // Kept in their places until the points are read: a point names its source by its place.
   const all = list(v.sources, "Sources").map((s) => readSource(s, given));
   const sources = all.filter((s) => s !== null);
+  const places = all.map((s) => (s ? sources.indexOf(s) : -1));
+  const nothing = v.nothing === true, rows = nothing ? [] : list(v.rows, "The rows");
+  if (rows.length > MAX_ROWS) throw new Problem(`One result can have at most ${MAX_ROWS} rows.`);
   return {
     title: text(v.title, "The result's title", 500),
     text: text(v.text, "The result's text"),
-    points: list(v.points, "Points").map((p) => readPoint(p, all.map((s) => (s ? sources.indexOf(s) : -1)))),
+    points: list(v.points, "Points").map((p) => readPoint(p, places)),
     sources,
     decisions: list(v.decisions, "Decisions").map((d) => text(d, "A decision", 2_000)),
     questions: list(v.questions, "Questions").map((q) => text(q, "A question", 2_000)),
-    ...(notes.length ? { notes } : {}),
+    ...(notes.length ? { notes } : {}), ...(rows.length ? { rows: rows.map((r) => readRow(r, places)) } : {}), ...(nothing ? { nothing } : {}),
   };
 }
 
 /** Leaves only the sources that are real. What leaned on another one is a guess. */
 export function keepSources(item: Item, real: (s: Source) => boolean): void {
   const kept = item.sources.filter(real);
-  for (const p of item.points) {
+  for (const p of [...item.points, ...(item.rows ?? []).flat()]) {
     const at = p.source === undefined ? -1 : kept.indexOf(item.sources[p.source]);
     if (at >= 0) p.source = at;
     else {
       delete p.source;
-      p.basis = "assumed";
+      if (p.basis === "checked") p.basis = "assumed";
     }
   }
   item.sources = kept;
@@ -136,7 +156,8 @@ function readGiven(v: unknown, before: number): GivenJob {
       return n;
     }))],
     reads: [...new Set(list(v.reads, "The notes and files for a job").map((n) => whole(n, "The number of a note or file", 1, 1_000)))],
-    ...(picture ? { picture } : {}),
+    ...(picture ? { picture } : {}), ...(v.list ? { list: whole(v.list, "The number of a list", 1, 1_000) } : {}),
+    ...(v.looks === undefined ? {} : { looks: [...new Set(list(v.looks, "The lists for a job").map((n) => whole(n, "The number of a list", 1, 1_000)))] }),
   };
 }
 
@@ -174,6 +195,6 @@ export function readMove(v: unknown): LeadMove {
     if (!jobs.length) throw new Problem("The lead gave out no jobs.");
     return { do: "give_work", jobs };
   }
-  if (v.do === "propose") return { do: "propose", team: readPlan(v.team, true) };
+  if (v.do === "propose") return v.list ? { do: "propose", list: readListPlan(v.list) } : { do: "propose", team: readPlan(v.team, true) };
   throw new Problem("The lead neither gave out work, asked nor answered.");
 }

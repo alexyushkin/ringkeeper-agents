@@ -23,6 +23,9 @@ export type Answer =
   /** model: the AI can't start the chosen model. The answer of an AI that didn't want to do the job is only failed. */
   | { status: "failed"; message: string; what?: "model" };
 
+/** The addresses a search returned, while the AI still works. Never one the AI wrote itself. */
+export type Found = (addresses: string[]) => void;
+
 export interface Ai {
   name: string;
   /** Its program can search the web, on its provider's computers and not on this one. */
@@ -31,8 +34,8 @@ export interface Ai {
   ready?(): Promise<Extract<Answer, { status: "trouble" }> | null>;
   /** `folder` is the job's own folder, the only place the AI works in. `offer`: how its program reaches the step's tools. */
   /** `model`: the one the user chose for this agent. It is that one or none, never quietly another. Empty: the standard one. */
-  /** `effort`: how hard it thinks, if the user or the agent's level says so. */
-  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer, model?: string, effort?: Effort): Promise<Answer>;
+  /** `effort`: how hard it thinks, if the user or the agent's level says so. `found`: hears of what its own search returned. */
+  ask(brief: Brief, folder: string, signal: AbortSignal, offer?: Offer, model?: string, effort?: Effort, found?: Found): Promise<Answer>;
   /** The models it has here, to choose from. This asks the AI nothing. */
   models?(): Promise<Model[]>;
 }
@@ -71,12 +74,12 @@ export function practiceAi(which: "one" | "two", settings: string): Ai {
 }
 
 /** Asks an AI. A program that can't be started is trouble with this computer. The tools are there only while it works. */
-export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = [], model = "", note?: Note, effort?: Effort): Promise<Answer> {
+export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortSignal, tools: Tool[] = [], hide: string[] = [], model = "", note?: Note, effort?: Effort, found?: Found): Promise<Answer> {
   let offer: Awaited<ReturnType<typeof offerTools>> | undefined;
   try {
     if (tools.length) offer = await offerTools(tools, signal, hide, note);
     const open = tools.find((t) => t.web)?.web ?? "";
-    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model, effort);
+    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web && !t.rows).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model, effort, found);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
   } finally {

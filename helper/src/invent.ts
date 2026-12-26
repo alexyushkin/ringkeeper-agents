@@ -3,6 +3,7 @@ import type { Brief } from "./ai.ts";
 
 /** `found`: the files that were in the folder before it started. */
 export function invent(which: string, brief: Brief, found: string[], trouble = ""): unknown {
+  if (brief.design === "list") return { do: "propose", name: "Made-up suppliers", columns: ["Name", "Website", "Phone", "Town"], by: 1, kind: "website", country: "US" };
   if (brief.design) {
     // "every Monday" in the description: a schedule. "read the web": its member should.
     return { do: "propose", name: "Made-up team", about: `For: ${brief.goal.slice(0, 100)}`, lead: { name: "Lead", instructions: "Lead the made-up team." }, members: [{ name: "Mia", instructions: "Find made-up things.", web: /read the web/i.test(brief.goal) }, { name: "Ben", instructions: "Write about them.", web: false }],
@@ -22,8 +23,10 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
       return { do: "give_work", jobs: [...jobs, { member: brief.members[jobs.length % brief.members.length].name, title: last, instructions: `Work on: ${brief.goal}${told}`, items: 1, after: jobs.map((_, i) => i + 1), reads }] };
     }
     if (!brief.results.length) {
+      // "for the list" in the request: its rows go into the first list there is.
+      const list = /for the list/i.test(brief.goal) && brief.lists.length ? { list: brief.lists[0].n } : {};
       const items = Math.min(50, Math.max(1, Number(/\b(\d{1,2})\b/.exec(brief.goal)?.[1] ?? 3)));
-      return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}${told}`, items, reads }] };
+      return { do: "give_work", jobs: [{ member: brief.members[0].name, title: `Find ${items} results`, instructions: `Work on: ${brief.goal}${told}`, items, reads, ...list }] };
     }
     const all = brief.results.flatMap((r) => r.items);
     return { do: "answer", text: `Here are ${all.length} made-up results.\n${all.map((i) => `${i.n}. ${i.title} (${i.links.join(", ") || "no source"})`).join("\n")}`,
@@ -45,6 +48,8 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
     sources: [{ url: `https://example.com/result/${brief.n}`, title: `Example page ${brief.n}`, readAt: new Date().toISOString() }, ...brief.reads.map((r) => ({ url: "", title: r.title, readAt: new Date().toISOString() }))],
     decisions: brief.n === 1 ? ["Only made-up results count."] : [],
     questions: [],
+    // For a list: "nothing after 2" in the request ends it there.
+    ...(!brief.list ? {} : Number(/nothing after (\d{1,2})/i.exec(brief.goal)?.[1] ?? 99) < brief.n ? { nothing: true, rows: [] } : { nothing: false, rows: [{ values: brief.list.columns.map((column, i) => ({ column, value: [`Made-up mill ${brief.n}`, `https://www.mill-${brief.n}.example`, `(555) 010-20${10 + brief.n}`, "Salem"][i] ?? "unknown", basis: i === 3 ? "assumed" : i > 3 ? "unknown" : "checked", source: i > 2 ? null : 0 })) }] }),
     // "keep a note" in the request: one for each result.
     notes: /keep a note/i.test(brief.goal) ? [{ title: `About result ${brief.n}`, text: `Made-up fact ${brief.n} for later work.` }] : [],
   };

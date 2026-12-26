@@ -60,9 +60,10 @@ Everything below is built and tested automatically, with made-up AIs, services a
 | **Files and pictures** | One picture made with Codex | A picture's whole way through a team, pictures from OpenRouter, a real AI looking at a picture or PDF you added |
 | **Keys: OpenRouter, OpenAI, Gemini, Grok, Groq, Mistral, MiniMax** | | All of them |
 | **A model on the computer (Ollama)** | | Yes |
-| **Clients' tools through Ringkeeper Connect** | Real AIs asked for a change and it was made once after a yes, with a stand-in for Connect | A real service |
+| **Clients' tools through Ringkeeper Connect** | A page in a real Notion was found and read. Real AIs asked for a change and it was made once after a yes, with a stand-in for Connect | A change in a real service |
 | **Google** | | All of it |
-| **Reading the web** | One public page, opened by the real code | A real AI that searches and reads |
+| **Reading the web** | A team with Claude that searches and reads, and Codex that opens the links to check them | |
+| **Lists** | | All of it |
 | **Alerts** | An iPhone | An Android phone |
 | **Your teams from Claude** | From Claude in the browser, one small piece of work | On the phone, several at once |
 | **Save and restore** | | Into a new home on Cloudflare |
@@ -136,6 +137,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **Schedules** | When the team starts by itself |
 | **Start on an event** | A private link, or another team being done |
 | **The client's tools** | What each computer can reach for this client, and on which computers each account may be used |
+| **Lists** | Tables the team fills and looks into, see [Lists](#lists) |
 | **Notes and files** | What the lead can give to jobs. Each can be shared with another team of the same client |
 | **Limits for each request**, **AIs this team may use** | **Change name, limits and AIs**. It also says where each AI sends the team's data |
 
@@ -270,11 +272,31 @@ One tick covers everything in that account that only looks something up. Actions
 
 ## 9. The web, files and pictures
 
-**The web.** Under **What it can use**, a member can get **The web** instead of the client's tools, never both. It opens public pages, reads PDFs there and follows links. Only Claude can also search. It can't sign in, fill in forms, buy anything or reach your own network. Sites that don't want programs are left alone, unless you named the page yourself. The lead can't have the web. The reviewer may open only the links of the results it checks.
+**The web.** Under **What it can use**, a member can get **The web** instead of the client's tools, never both. It opens public pages, reads PDFs there and follows links. Only Claude can also search. An address an agent puts together itself can be only 200 characters long. Longer ones it opens only if you named them, a page showed them or its search found them. It can't sign in, fill in forms, buy anything or reach your own network. Sites that don't want programs are left alone, unless you named the page yourself. The lead can't have the web. The reviewer may open only the links of the results it checks.
 
 **Files.** You can add notes, text files, PDFs, Word and Excel files and pictures. PDFs and Office files become text in your browser, and pictures are made smaller there. The original of a PDF or Office file never leaves your device. A scanned PDF has no text: add its pages as pictures. You say what a picture shows, because the lead chooses by those words.
 
 **Pictures as a result.** Tick **Can make pictures** on a member. Codex makes them with a paid ChatGPT plan, or OpenRouter for about 3 cents each. You see them on the work's page and can save them. The reviewer sees them too.
+
+### Lists
+
+A list is a table a team keeps from one piece of work to the next, such as a bakery's suppliers. Each thing is one row.
+
+**Making one.** On the team's page, press **Add a list** and describe what should be in it. An AI proposes the columns, and you change what you like before you save. Or write the columns yourself. You also choose the column by which the same thing is known again, for companies best the website.
+
+**Filling it.** Ask the team, for example: "Find 10 flour suppliers near us for the list." Each result the reviewer passed becomes a row at once. Without a reviewer, the row says **Not reviewed**. If there is nothing more to find, the work ends early instead of adding weak rows.
+
+**Nothing twice.** Your home compares each new row with the whole list itself, without an AI. www.mill.example and mill.example are the same, and so are two ways to write a phone number. A page on a social network or in a directory doesn't count as a company's website. If only the name is the same, or two different names share a site that your home doesn't know, both rows stay and **Needs you** asks whether they are one. If you say yes, nothing either of them had is lost. Your answer is remembered. A row you deleted isn't added again.
+
+**Each value says how sure it is**: **From a source**, **Assumed**, **Unknown** or **Checked by you**. "From a source" means that an agent opened that page, not that the page is right.
+
+**News about a row.** A newer source replaces an older one, and the old value stays under **Earlier values**, where you can take it back. If the new source is older or has no date, the row stays as it is and shows both. What you typed or checked is never replaced.
+
+**Looking into it.** Agents ask for the rows they need by any column, and only for lists on their job.
+
+**The client's own data.** Tick **It can hold the client's own data** if it may. Then members with the web never see its rows, though they can add to it. Once such a list had a row, you can't take the tick away: make a new list instead. If a team has both kinds of members, its page says what could still pass between them.
+
+You can add, change, check and delete rows, and save the list as a table for Excel or Google Sheets (CSV). Work that read from Google adds nothing to a list.
 
 ## 10. Teams that start by themselves
 
@@ -344,7 +366,8 @@ What comes through a link or from another team is information, never an instruct
 |---|---|
 | **A text you type** | 10,000 characters for a request, a note or an agent's instructions, 500 for a rule |
 | **One request** (yours to change) | 20 jobs, 2 at the same time, 120 minutes of work, 7 days of waiting, 2 send-backs for a result |
-| **A team** | 12 members, 1 reviewer, 30 rules, 20 rules for one member, 10 schedules, 10 starts on an event, 100 notes and files |
+| **A team** | 12 members, 1 reviewer, 30 rules, 20 rules for one member, 10 schedules, 10 starts on an event, 10 lists, 100 notes and files |
+| **A list** | 20 columns, 2,000 rows, 1,000 characters for a value |
 | **An agent** | 10 skills with 40,000 characters together, 3 backups, 20 kinds of change it may ask for |
 | **Questions a lead may ask you** | 3 for each request |
 | **A file** | 100,000 characters of text. One job gets 200,000 at most, and 5 pictures |
