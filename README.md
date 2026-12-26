@@ -12,9 +12,9 @@ Build a team of AI agents and use it from any device. It runs in your own free C
   <img alt="The home: a change that waits for approval, a box to ask a team, the teams of each client, and the computers" src="docs/pictures/home-light.png">
 </picture>
 
-**Status: early. The [first version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest) is out, and isn't signed yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. On a real Cloudflare account it has done one small piece of work so far.
+**Status: early. The [first version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest) is out, and isn't signed yet.** It has worked with real Claude and Codex in three test runs, on made-up work and data: a team shares the work, it moves from one computer to another on another AI, a reviewer sends results back, and nothing finished is redone. A change in a client's tools was made once, and only after a yes. On a real Cloudflare account it has done little so far. [What has been tried for real](docs/GUIDE.md#2-what-has-been-tried-for-real), and what only with made-up AIs and services.
 
-**[How to set it up](docs/SETUP.md)**, with no terminal. Or **[let your AI app lead you](docs/SETUP-WITH-AI.md)**: Claude, ChatGPT, Grok or another. [What is new](CHANGELOG.md).
+**[How to set it up](docs/SETUP.md)**, with no terminal. Or **[let your AI app lead you](docs/SETUP-WITH-AI.md)**: Claude, ChatGPT, Grok or another. **[How everything works](docs/GUIDE.md)**, in the home and in the app. [What is new](CHANGELOG.md).
 
 ## Two parts
 
@@ -47,30 +47,33 @@ To see results sent back, ask for "Find 5 suppliers, send back 2". The reviewer 
 
 To see the lead ask you something first, add "ask me first" to a request.
 
-A member can have a main AI and a backup, under Change on the team's page. The backup goes on with a job only while the main AI is out of capacity. If the main AI is signed out or its key is refused, you are told what to fix instead.
+A member can have a main AI and up to three backups, under **Change** on the team's page. A backup goes on when the main AI is at its limit, down, signed out, has a refused key or can't start its model. You are still told what to fix. It never goes on because an AI refused a job or a check failed. Mark work as urgent if a backup should go on at once.
 
-Next to each AI you can choose its model, for example Opus or Haiku for Claude, or one of those your ChatGPT plan has in Codex. Each result says which model made it, where the AI tells. If a model can't be used, the work stops and says so. It never goes on with another one by itself.
+Each member has a level: Light, Standard or Strong. It decides which model works and how hard it thinks. You can also choose the exact model yourself. Each result says which AI and model made it, and why if it wasn't the main one. A client's work goes only to the AIs you allowed for that team, under **Change name, limits and AIs**.
 
 ## Claude and Codex
 
-Tried in one real run so far, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
+Tried in several real runs, with made-up work, on Windows. `--ai claude` or `--ai codex`, or both, runs the official program you installed and signed in to with your own plan. It gets no command line, and nothing on your computer outside its job's folder.
 
-After installing or updating one of them, run `npm run check-locks -- claude` or `-- codex` in `helper/`. The real program then tries to get out of its folder, led by a made-up AI on your computer. It does so twice, for a job without tools and for one with tools. It uses nothing of your plan.
+After you install or update one of them, the helper first checks that it stays in its folder: the real program tries to get out, led by a made-up AI on your computer. That takes about 10 seconds and uses nothing of your plan. If something gets out, that AI isn't used there. To run the check yourself, use `npm run check-locks -- claude` or `-- codex` in `helper/`.
 
 ## The helper as an app
 
-For Windows and Mac there is an app, so nobody needs a terminal. It has a window and an icon in the tray that says whether the helper works. It starts when you sign in to the computer, starts the helper again after a crash, and keeps your keys in the system's own key store.
+For Windows there is an app, so nobody needs a terminal. It has a window and an icon in the tray that says whether the helper works. It starts when you sign in to the computer, starts the helper again after a crash, and keeps your keys in the system's own key store.
 
-To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows and a Mac warn before they open it.
+To make the installer yourself, run `npm ci` in `app/` and `helper/`, then `npm run installer` in `app/`. It isn't signed, so Windows warns before it opens it.
+
+The newest version also has files for a Mac. Don't count on them yet: they aren't signed, can't update themselves, and no user has tried them.
 
 ## A key of your own, or a local model
 
-Neither has been tried with the real service yet, only with made-up ones. In `helper/`:
+None of these has been tried with the real service yet, only with made-up ones. In `helper/`:
 
 - `npm run helper -- ai openrouter --model maker/model` uses [OpenRouter](https://openrouter.ai/models). It asks for your key, which stays on this computer. Each question costs money, so the key must have a spending limit. You set it on OpenRouter.
+- `npm run helper -- ai openai --limit 5` uses the models of ChatGPT with a key, `ai grok --limit 5` Grok, `ai gemini --limit 5` a paid Gemini key, `ai groq --limit 5` Groq, `ai mistral --limit 5` Mistral, and `ai minimax --limit 5` MiniMax. The limit is in US dollars. This computer counts what each question costs and stops before it. `ai gemini-free` uses a free Gemini key. Mistral, MiniMax and the free key only do your own work, never a client's.
 - `npm run helper -- ai ollama --model name` uses a model on this computer, through [Ollama](https://ollama.com). It is free and nothing leaves the computer, but it needs a strong one.
 
-`npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid key, then the local model.
+`npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid keys, then the free ones.
 
 ## From your own Claude
 
@@ -78,13 +81,15 @@ Give a team work, see how it goes and read results in a chat with Claude, in the
 
 Claude can't approve anything, answer a lead's question, make a rule or change a team. What a team read from Google stays in your home. You choose how many pieces of work it may give in 24 hours, and **Disconnect** ends it at once. What it reads goes to Anthropic, like everything in a chat with Claude.
 
-Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. Claude in the browser hasn't been tried yet.
+Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. From Claude in the browser, a home on Cloudflare was given one small piece of work on December 25, 2026.
 
 ## When no computer is on
 
-Work waits, and the page says for which computer. Or your home goes on by itself: press **Add a key** under **When no computer is on** and paste an OpenRouter key with a spending limit. Make one just for this. Your home keeps it locked and never shows it again.
+Work waits, and the page says for which computer. Or your home goes on by itself: press **Add a key** under **When no computer is on** and choose the AI: OpenAI (the models of ChatGPT), Gemini, Grok, Groq, Mistral, MiniMax or OpenRouter. You can add several, and when one is out of money or doesn't answer, the next one goes on. Make a key just for this. Your home keeps it locked, never shows it again, counts what it costs and stops before the limit you choose. OpenRouter's limit is set on OpenRouter.
 
-It starts once no computer that could do the job has been on for a minute. It can't read the web, use a client's tools or change anything, so such work still waits for a computer. The page shows what it cost this month. This too has only been tried with a made-up OpenRouter.
+A ChatGPT or Claude plan can't do this. Each works only in its own program on a computer. A key is paid for by use, apart from any plan.
+
+It starts once no computer that could do the job has been on for a minute. A member with **The web** can open public pages there too, but can't search, and PDFs from the web wait for a computer. So does work that needs a client's tools or changes something. A site your home opens can see your home's address, because Cloudflare adds it. The page shows what it cost this month. This too has only been tried with made-up services. It works for agents set to **Any AI**, or to an AI your home has a key for.
 
 ## The web
 
@@ -92,15 +97,17 @@ Open a team, press **What it can use** on a member and choose **The web**. It ca
 
 ## Files and pictures
 
-On a team's page you can add notes, text files, PDFs and pictures. The lead gives each job the ones it needs. A PDF is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
+On a team's page you can add notes, text files, PDFs, Word and Excel files and pictures. The lead gives each job the ones it needs. A PDF or Office file is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
+
+A team can also make pictures, with Codex and a paid ChatGPT plan, or with an OpenRouter key for about 3 cents each. Open the team, change a member and tick **Can make pictures**.
 
 ## Your clients' tools
 
 With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:
 
-1. `npm run helper -- link` shows your clients in the home and in Connect.
+1. `npm run helper -- link` shows your clients in the home and in Connect, and which names clearly fit.
 2. `npm run helper -- link "Harbor Bakery" "Harbor"` says that they are the same client. The team can never reach another one.
-3. In the home, open the team, press **What it can use** on an agent, choose **The client's tools** and tick what it needs.
+3. In the home, open the team, press **What it can use** on an agent, choose **The client's tools** and tick the accounts it needs, such as Airtable.
 
 When an agent asks for a change, it waits under **Needs you** at the top of the home's first page, with exactly what will be sent and why. One computer makes it once after you press **Approve**. If no clear answer comes back, nobody repeats it. A computer looks whether it is there, and settles it only when that is certain. Otherwise you see what was found, and say whether it happened.
 
@@ -116,6 +123,6 @@ Tools that open a web address can't be used. `npm run helper -- unlink "Harbor B
 
 `starter/` is the nearly empty copy that people get in their own GitHub. Each build there fetches the newest released home. The home, the helper and the app always have the same version. To make one: `node home/release/version.mjs 0.2.0`, write in [CHANGELOG.md](CHANGELOG.md) what is new, merge it, then push the tag `v0.2.0`. GitHub builds, tests and publishes the rest.
 
-The plan is in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
+How everything works is in [docs/GUIDE.md](docs/GUIDE.md), the plan in [docs/SPEC.md](docs/SPEC.md), and choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 MIT license. `home/public/pdf` holds Mozilla's PDF.js, under the Apache License 2.0.

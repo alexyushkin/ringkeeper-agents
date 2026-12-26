@@ -9,6 +9,7 @@ import { handle, pairingCode } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import * as page from "../src/page.ts";
 import { TOOLS } from "../src/connector.ts";
+import { VERSION } from "../src/shared/version.ts";
 import { PASSWORD, plainHome } from "./local-home.ts";
 import { Phone } from "./phone.ts";
 import { testHome } from "./memory.ts";
@@ -28,7 +29,7 @@ const send = (method: string, path: string, opts: { body?: unknown; headers?: Re
   handle(
     new Request(URL_ + path, {
       method,
-      headers: { ...(opts.from === null ? {} : { "Sec-Fetch-Site": opts.from ?? "same-origin" }), ...opts.headers },
+      headers: { ...(opts.from === null ? {} : { "Sec-Fetch-Site": opts.from ?? "same-origin", "X-Page": VERSION }), ...opts.headers },
       body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
     }),
     { password, now: () => t.clock.now }, home,
@@ -262,9 +263,71 @@ describe("alerts", () => {
 });
 
 describe("the page", () => {
+  test("what is new, answers and results show bold words, headings, lists and tables, and everything else as plain text", () => {
+    // Just enough of a page for these functions.
+    class Part {
+      tagName: string;
+      kids: (Part | string)[] = [];
+      extra = "";
+      constructor(tag: string) { this.tagName = tag; }
+      setAttribute(k: string, v: string) { this.extra += ` ${k}=${v}`; }
+      set className(v: string) { if (v === "deep") this.extra += " deep"; }
+      get lastChild() { return this.kids.at(-1); }
+      append(...k: (Part | string)[]) { this.kids.push(...k); }
+      toString(): string { return `<${this.tagName}${this.extra}>${this.kids.join("")}</${this.tagName}>`; }
+    }
+    const take = (name: string) => page.APP_JS.slice(page.APP_JS.indexOf(`function ${name}(`)).split("\n}\n")[0] + "\n}";
+    const line = page.APP_JS.split("\n").filter((l) => /^const (bold|slanted) =/.test(l)).join("\n");
+    const all = new Function("document", `${take("el")}\n${line}\n${take("formatted")}\nreturn (t) => formatted(t).kids.join("");`)({ createElement: (t: string) => new Part(t) }) as (t: string) => string;
+    for (const [text, shown] of [
+      ["- **Singing.** Teams can sing.\r\n- Press **Go** or **Stop**.\n\nUpdate both.", "<ul><li><b>Singing.</b> Teams can sing.</li><li>Press <b>Go</b> or <b>Stop</b>.</li></ul><p>Update both.</p>"],
+      ["2 ** 3 is 8. 2**3. <b>x</b> **open", "<p>2 ** 3 is 8. 2**3. <b>x</b> **open</p>"],
+      ["Hi Ann,\nthanks.\n\nBye,\nBen", "<p>Hi Ann,\nthanks.</p><p>Bye,\nBen</p>"],
+      ["## **Subject** lines\n1. One\n   - more\n2) Two\n   goes on\n\n3. Three", "<h4>Subject lines</h4><ol><li value=1>One</li><li deep>more</li><li value=2>Two\ngoes on</li><li value=3>Three</li></ol>"],
+      ["* a\n* b\n---\nend", "<ul><li>a</li><li>b</li></ul><hr></hr><p>end</p>"],
+      ["| Name | Price |\n|---|:-:|\n| **Oven** | 5 |\nafter", "<div><table><tr><th>Name</th><th>Price</th></tr><tr><td><b>Oven</b></td><td>5</td></tr></table></div><p>after</p>"],
+      ["```\n**a**\n- b\n```", "<pre>**a**\n- b</pre>"],
+      ["```\nnever closed", "<p>```\nnever closed</p>"],
+      ["*Warm* rolls, 5*3*2, 2 * 3 * 4", "<p><i>Warm</i> rolls, 5*3*2, 2 * 3 * 4</p>"],
+      ["a | b", "<p>a | b</p>"], ["-5 degrees\n#tag", "<p>-5 degrees\n#tag</p>"], ["", ""],
+    ]) assert.equal(all(text), shown);
+    const long = "**".repeat(10_000) + "a ".repeat(10_000) + "|-".repeat(5_000);
+    const from = Date.now();
+    all(`${long}\n${long}`);
+    assert.ok(Date.now() - from < 2_000, "a long odd text doesn't hold up the page");
+  });
+
   test("its script is valid and shows text only as text", () => {
     assert.doesNotThrow(() => new Function(page.APP_JS));
     assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(page.APP_JS));
+  });
+
+  test("a page that stayed open loads again after an update, but never loses what is typed or a code", async () => {
+    const me = await signIn();
+    assert.equal((await send("GET", "/api/overview", { headers: me })).headers.get("X-Home"), VERSION);
+    // A page from before 0.1.8 doesn't say its version. Told that it is signed out, it loads again.
+    const { id } = await (await send("POST", "/api/runs", { headers: me, body: { team: 1, request: "Find 2 suppliers", once: "open-page-1" } })).json() as { id: number };
+    const old = (path: string) => handle(new Request(URL_ + path, { headers: { ...me, "Sec-Fetch-Site": "same-origin" } }), { password, now: () => t.clock.now }, home);
+    for (const path of ["/api/overview?work=1", `/api/runs/${id}`]) assert.equal((await old(path)).status, 401);
+
+    // The page's own lines, with a made-up browser around them.
+    const code = page.APP_JS.replace(/\r/g, ""), from = code.indexOf("/** This page was made by an older"), lines = code.slice(from, code.indexOf("let workAt", from));
+    const box = { value: "", defaultValue: "", type: "text" }, kept = new Map<string, string>();
+    let loads = 0;
+    const p = new Function("main", "sessionStorage", "location", `let draft = "", pairing = null; ${lines}; return { set: (o, d, c) => { old = o; draft = d; pairing = c; }, renewed };`)(
+      { querySelectorAll: () => [box] }, { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: unknown) => kept.set(k, String(v)) }, { reload: () => loads++ },
+    ) as { set(old: boolean, draft: string, code: { until: number } | null): void; renewed(): boolean };
+    p.set(false, "", null);
+    assert.equal(p.renewed(), false);
+    p.set(true, "Find ten", null);
+    assert.equal(p.renewed(), false);
+    p.set(true, "", { until: Date.now() + 60_000 });
+    assert.equal(p.renewed(), false);
+    p.set(true, "", { until: Date.now() - 1 });
+    box.value = "half an answer";
+    assert.equal(p.renewed(), false);
+    box.value = "";
+    assert.deepEqual([p.renewed(), p.renewed(), loads], [true, false, 1], "once, not again and again");
   });
 
   test("its script uses only names that exist, and never changes a fixed one", () => {
@@ -286,6 +349,21 @@ describe("the page", () => {
   test("every link to a new name says whether it is the team's or the client's", () => {
     for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename the team "']) assert.ok(page.APP_JS.includes(t), t);
     assert.ok(!page.APP_JS.includes('"Rename"'));
+  });
+
+  test("clients fold up as soon as the list would get long, and stay as the user left them", () => {
+    type El = { tag: string; at: Record<string, any>; kids: unknown[] };
+    const from = page.APP_JS.indexOf("const folds = "), to = page.APP_JS.indexOf("// ---------- Setting up a team");
+    const el = (tag: string, at: object, ...kids: unknown[]): El => ({ tag, at, kids: kids.flat(9) });
+    const list = new Function("el", "button", "plural", page.APP_JS.slice(from, to) + "return teamList;")(el, () => null, (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`);
+    const home = (...teams: number[]) => ({ clients: teams.map((_, i) => ({ id: i + 1, name: `Client ${i + 1}` })), teams: teams.flatMap((n, i) => Array.from({ length: n }, (_, k) => ({ id: i * 100 + k, clientId: i + 1, name: `Team ${k}`, members: [] }))) });
+    const clients = (o: object): El[] => list(o).kids.filter((k: El | null) => k?.tag === "details"), open = (o: object) => clients(o).map((c) => c.at.open);
+    assert.deepEqual([open(home(1)), open(home(3)), open(home(4)), open(home(1, 0))], [[true], [true], [false], [false, false]]);
+    assert.match(JSON.stringify(clients(home(2, 1, 0)).map((c) => c.kids[0])), /2 teams.*1 team".*No team yet/);
+    clients(home(1, 1))[1].at.ontoggle({ target: { open: true } });
+    assert.deepEqual(open(home(1, 1)), [false, true]);
+    clients(home(1, 1))[1].at.ontoggle({ target: { open: false } });
+    assert.deepEqual(open(home(1, 1)), [false, false]);
   });
 
   test("uses plain words", () => {

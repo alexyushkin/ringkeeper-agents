@@ -60,6 +60,24 @@ describe("no internet", () => {
   });
 });
 
+describe("a helper that is stopped", () => {
+  test("hands its job back, so another goes on at once from the next result", async () => {
+    const run = w.ask(5);
+    const a = await w.pair("Laptop A", "one", { slow: 60 });
+    const b = await w.pair("Laptop B", "two");
+    const A = w.start(a.folder, "one");
+    await until("2 results", () => doneCount(run) >= 2);
+    A.helper.stop();
+    await A.done;
+    assert.equal(memberJob(run)!.status, "waiting");
+    assert.deepEqual(new Store(a.folder).state().jobs, []);
+    const byA = doneCount(run);
+    w.start(b.folder, "two");
+    await until("the answer", () => w.page(run).status === "done");
+    assert.deepEqual(memberJob(run)!.done.map((d) => d.helper), [...Array(byA).fill("Laptop A"), ...Array(5 - byA).fill("Laptop B")]);
+  });
+});
+
 describe("two helpers", () => {
   test("ask at the same moment, twenty times: each job goes to one of them", async () => {
     const a = new HomeClient((await w.pair("Laptop A", "one")).settings);

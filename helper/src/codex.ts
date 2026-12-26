@@ -1,16 +1,17 @@
 // Codex, through OpenAI's official program and the sign-in the user made in it. The helper never sees that sign-in.
 // Options checked on December 24, 2026 against https://learn.chatgpt.com/docs/config-file/config-reference and version 0.174.0.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { stepName } from "./ai.ts";
+import { filesOf, stepName } from "./ai.ts";
 import type { Ai, Answer, Brief } from "./ai.ts";
 import { findProgram } from "./find.ts";
 import { runProgram } from "./program.ts";
-import { isModel } from "../../home/src/shared/models.ts";
-import type { Model } from "../../home/src/shared/models.ts";
+import { isEffort, isModel } from "../../home/src/shared/models.ts";
+import type { Effort, Model } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
-import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
+import { MAX_MADE, PNG } from "../../home/src/shared/types.ts";
+import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, open, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
 import type { Offer } from "./tools.ts";
@@ -24,6 +25,10 @@ const OFF = [
   "computer_use", "in_app_browser", "goals", "hooks", "image_generation", "memories", "multi_agent", "plugins", "remote_plugin",
   "skill_mcp_dependency_install", "sleep_tool", "tool_suggest", "view_image", "workspace_dependencies",
 ];
+/** For a step that is a picture: only this comes back. The AI is told of it straight away, because the code runner through
+ * which it would otherwise find it is off. It can open pictures in the job's folder and none outside, as locks.ts shows. */
+const PAINT = "image_generation";
+const TOLD: Record<string, string> = { "features.code_mode.direct_only_tool_namespaces": '["image_gen"]' };
 
 const SETTINGS: Record<string, string> = {
   // Nothing on this computer can be read or written, except the job's folder and what the system needs to start a program.
@@ -54,11 +59,11 @@ const withTools = (offer: Offer): Record<string, string> => ({
   [`mcp_servers.${SERVICE}.omit_tools_from`]: '["code_mode"]',
 });
 
-export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = [], model = ""): string[] => [
+export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pictures: string[] = [], model = "", effort?: Effort, paints = false): string[] => [
   "exec", "--ignore-user-config", "--ignore-rules", "--strict-config", "--ephemeral", "--skip-git-repo-check", "--json",
   "--output-schema", shapeFile, "-C", folder, ...(model ? ["--model", model] : []),
-  ...OFF.flatMap((f) => ["--disable", f]),
-  ...Object.entries({ ...SETTINGS, ...(offer ? withTools(offer) : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
+  ...OFF.filter((f) => !paints || f !== PAINT).flatMap((f) => ["--disable", f]), ...(paints ? ["--enable", PAINT] : []),
+  ...Object.entries({ ...SETTINGS, ...(paints ? TOLD : {}), ...(offer ? withTools(offer) : {}), ...(effort ? { model_reasoning_effort: JSON.stringify(effort) } : {}) }).flatMap(([k, v]) => ["-c", `${k}=${v}`]),
   // It has no tool to open a picture, so each one goes along with the question. By its name
   // alone: Codex tells the AI the path, and the full one holds the name of the user's account.
   ...pictures.map((p) => `--image=${p}`),
@@ -66,9 +71,45 @@ export const codexArgs = (shapeFile: string, folder: string, offer?: Offer, pict
 
 export const findCodex = () => findProgram("codex", "@openai/codex/bin/codex.js");
 
+const codexHome = () => process.env.CODEX_HOME || join(homedir(), ".codex");
+
+/** Takes the picture of a step out of Codex's own folder, where its tool puts it, and leaves nothing of the step behind.
+ * The last one counts, if there are more. Null: there is none that can be used. */
+function takePicture(out: string): Buffer | null {
+  const id: unknown = readLines(out).find((e) => e.type === "thread.started")?.thread_id;
+  // It becomes part of a path that is deleted.
+  if (typeof id !== "string" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
+  const folder = join(codexHome(), "generated_images", id);
+  try {
+    const last = readdirSync(folder).filter((f) => /\.png$/i.test(f)).map((f) => ({ file: join(folder, f), at: statSync(join(folder, f)) })).toSorted((a, b) => a.at.mtimeMs - b.at.mtimeMs).at(-1);
+    if (!last || last.at.size > MAX_MADE) return null;
+    const bytes = readFileSync(last.file);
+    return bytes.toString("base64").startsWith(PNG) ? bytes : null;
+  } catch {
+    return null;
+  } finally {
+    try {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Held by another program. The step itself went well.
+    }
+  }
+}
+
+/** Codex tells the AI where the picture is, with the name of the user's account in it. It isn't there any more, and nobody
+ * else needs to know the name. */
+function withoutPlace(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutPlace);
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutPlace(x)]));
+  if (typeof v !== "string") return v;
+  let s = v;
+  for (const place of [codexHome(), homedir()]) for (const p of [place, place.replaceAll("\\", "/")]) s = s.replaceAll(p, "~");
+  return s.replace(/~?[^\s"'()<>]*generated_images[^\s"'()<>]*/g, "the picture");
+}
+
 /** Codex adds these to everything it does, and has no option against it. */
 function personalInstructions(): string | null {
-  const folder = process.env.CODEX_HOME || join(homedir(), ".codex");
+  const folder = codexHome();
   for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
     try {
       if (readFileSync(join(folder, name), "utf8").trim()) return join(folder, name);
@@ -79,16 +120,18 @@ function personalInstructions(): string | null {
   return null;
 }
 
-export function codexAi({ settings, program }: RealAiParts): Ai {
+export function codexAi({ settings, program, letsOut }: RealAiParts): Ai {
   const ready = async () => {
     const { ok, out, err } = await lookAtSignIn(program, ["login", "status"], {});
     if (!ok) return SIGNED_OUT;
     if (!/Logged in using ChatGPT/i.test(`${out}\n${err}`)) return unsafe("Codex isn't signed in with a ChatGPT plan here, so it could be charged per use. Run codex logout, then codex login, and choose Sign in with ChatGPT.");
     const file = personalInstructions();
-    return file ? unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`) : null;
+    if (file) return unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`);
+    const version = await letsOut?.();
+    return version ? open("Codex", version) : null;
   };
   /** Codex's own list, which it gets for the plan it is signed in with. Only names are read from it. A model of another
-   * kind isn't told about a job's tools the way the helper gives them, as check/locks.ts showed, so it isn't offered. */
+   * kind isn't told about a job's tools the way the helper gives them, as locks.ts showed, so it isn't offered. */
   const models = async (): Promise<Model[]> => {
     if (await ready()) return [];
     const { ok, out } = await lookAtSignIn(program, ["debug", "models"], {});
@@ -99,8 +142,9 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
   const written = new Set<string>();
   return {
     name: CODEX, ready, models,
-    async ask(brief, folder, signal, offer, model = "") {
-      if (model && !isModel(model)) return { status: "failed", message: "That isn't the name of a model." };
+    async ask(brief, folder, signal, offer, model = "", wanted) {
+      const effort = isEffort(wanted) ? wanted : undefined;
+      if (model && !isModel(model)) return { status: "failed", what: "model", message: "That isn't the name of a model." };
       const wrong = await ready();
       if (wrong) return wrong;
       // Written once: another job's Codex may be reading it.
@@ -108,9 +152,12 @@ export function codexAi({ settings, program }: RealAiParts): Ai {
       const shapeFile = join(settings, `codex-answer-${name}.json`);
       if (!written.has(shapeFile)) writeFileSync(shapeFile, JSON.stringify(shape));
       written.add(shapeFile);
-      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, brief.reads.flatMap((r) => r.file ?? []), model), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
+      const ran = await runProgram(program![0], [...program!.slice(1), ...codexArgs(shapeFile, folder, offer, filesOf(brief), model, effort, !!brief.picture), "-"], question(brief), folder, signal, offer ? { more: { [KEY_SETTING]: offer.key } } : {});
+      // Taken out first, also when the step went wrong or was stopped.
+      const picture = brief.picture ? takePicture(ran.out) : null;
       if (ran.stopped === "time") return { status: "failed", message: "Codex took too long." };
-      return readCodex(ran.out, settings, brief, model, offer);
+      const a = readCodex(ran.out, settings, brief, model, offer);
+      return a.status === "ok" ? { ...a, ...(brief.picture ? { value: withoutPlace(a.value) } : {}), ...(picture ? { picture } : {}), ...(effort ? { effort } : {}) } : a;
     },
   };
 }
@@ -138,7 +185,8 @@ function readCodex(out: string, settings: string, brief: Brief, model: string, o
   const said = String(end?.error?.message ?? "");
   if (/^(You['’]ve hit your usage limit|Quota exceeded)/.test(said)) return atLimit(CODEX, resetTime(said));
   if (/\b401 Unauthorized\b|^Your (access token|session)|log ?in again|sign in again/i.test(said)) return SIGNED_OUT;
-  if (model && /\bmodel\b[^\n]{0,120}\b(not supported|not available|not exist|not found|not have access|requires a newer version)/i.test(said)) return { status: "failed", message: `Codex says your plan or this version of it can't use the model ${model}. Choose another one for this agent.` };
-  if (/last status: (429|503)\b|high demand|at capacity/.test(said)) return busy(CODEX);
+  if (model && /\bmodel\b[^\n]{0,120}\b(not supported|not available|not exist|not found|not have access|requires a newer version)/i.test(said)) return noModel(`Codex says your plan or this version of it can't use the model ${model}. Choose another one for this agent.`);
+  // An answer that was cut off for what is in it isn't a service that is down.
+  if (/\bstatus:? (429|5\d\d)\b|high demand|at capacity|^(Connection failed|stream disconnected before completion: (?!Incomplete response))/.test(said)) return busy(CODEX);
   return { status: "failed", message: "Codex stopped with an error." };
 }

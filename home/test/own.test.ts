@@ -6,8 +6,9 @@ import { ALONE, OWN_DAY } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import type { OwnWork } from "../src/own.ts";
 import { Problem } from "../src/shared/check.ts";
+import { VERSION } from "../src/shared/version.ts";
 import type { Job } from "../src/shared/types.ts";
-import { FakeServices, KEY, answerFor } from "./fake-services.ts";
+import { FakeServices, KEY, answerFor, paints } from "./fake-services.ts";
 import { PASSWORD, ownWork, plainHome } from "./local-home.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
@@ -26,7 +27,7 @@ beforeEach(async () => {
 });
 afterEach(() => router.close());
 
-const add = (model = MODEL, key = KEY) => own.set({ do: "on", key, model });
+const add = (model = MODEL, key = KEY) => own.set({ do: "on", ai: "OpenRouter", key, model });
 const refused = (p: Promise<unknown>, why: RegExp) => assert.rejects(p, (e) => e instanceof Problem && why.test(e.message));
 const pair = (name: string, ...ais: string[]) => {
   core.addPairing(name);
@@ -52,7 +53,7 @@ describe("adding the key", () => {
   test("it is locked, what opens it is kept elsewhere, and it is never shown again", async () => {
     await add();
     const one = core.overview().own!;
-    assert.deepEqual([one.model, one.problem, one.questions], [MODEL, "", 0]);
+    assert.deepEqual([one.keys[0].model, one.problem, one.questions], [MODEL, "", 0]);
     assert.ok(!everything().includes(KEY) && !JSON.stringify([...home.keys]).includes(KEY));
     assert.equal(home.keys.size, 1);
     assert.ok(!JSON.stringify(core.overview()).includes(KEY.slice(8, 40)) && !JSON.stringify(core.overview()).includes("own-"));
@@ -70,29 +71,29 @@ describe("adding the key", () => {
     await refused(add(MODEL, `sk-or-v1-${"cd34".repeat(16)}`), /doesn't accept this key/);
     await refused(add("made-up/plain"), /Choose another one/);
     await refused(add("not there"), /model's name/);
-    await refused(own.set({ do: "on", key: "", model: MODEL }), /Paste your OpenRouter key/);
+    await refused(own.set({ do: "on", ai: "OpenRouter", key: "", model: MODEL }), /Paste your OpenRouter key/);
     router.limit = null;
     await refused(add(), /no spending limit/);
     assert.equal(core.overview().own, null);
     assert.equal(home.keys.size, 0);
     const nowhere = ownWork(home, { url: router.url, store: undefined });
-    await refused(nowhere.set({ do: "on", key: KEY, model: MODEL }), /nowhere to keep/);
+    await refused(nowhere.set({ do: "on", ai: "OpenRouter", key: KEY, model: MODEL }), /nowhere to keep/);
   });
 
   test("another model keeps the key, another key replaces it, and deleting it leaves nothing behind", async () => {
     await add();
     const [first] = home.keys.keys();
     router.models.push({ ...router.models[0], id: "made-up/other" });
-    await own.set({ do: "on", key: "", model: "made-up/other" });
-    assert.equal(core.overview().own!.model, "made-up/other");
+    await own.set({ do: "on", ai: "OpenRouter", key: "", model: "made-up/other" });
+    assert.equal(core.overview().own!.keys[0].model, "made-up/other");
     assert.deepEqual([...home.keys.keys()], [first]);
     await add();
     assert.equal(home.keys.size, 1);
     assert.notEqual([...home.keys.keys()][0], first);
-    await own.set({ do: "off" });
+    await own.set({ do: "off", ai: "OpenRouter" });
     assert.equal(home.keys.size, 0);
     assert.equal(core.overview().own, null);
-    assert.equal(core.ownKey(), null);
+    assert.equal(core.ownKey("OpenRouter"), null);
     const run = ask();
     assert.equal(await works(), 0);
     assert.match(waits(run), /^No computer is added yet\. Add one to start\.$/);
@@ -130,11 +131,11 @@ describe("adding the key", () => {
       at = got.next;
     } while (at);
     const text = JSON.stringify(parts);
-    assert.ok(!text.includes(core.ownKey()!) && !text.includes("own_use") && !text.includes([...home.keys.keys()][0]) && !text.includes(KEY));
+    assert.ok(!text.includes(core.ownKey("OpenRouter")!.sealed) && !text.includes("own_use") && !text.includes([...home.keys.keys()][0]) && !text.includes(KEY));
     assert.ok(text.includes("Your home"), "who did the work is still told");
     const empty = testHome(), other = ownWork(empty, { url: router.url });
-    await other.set({ do: "on", key: KEY, model: MODEL });
-    assert.throws(() => empty.core.restore({ do: "start", head: core.saveHome().head!, parts: 1 }), /Take the OpenRouter key away/);
+    await other.set({ do: "on", ai: "OpenRouter", key: KEY, model: MODEL });
+    assert.throws(() => empty.core.restore({ do: "start", head: core.saveHome().head!, parts: 1 }), /Delete the keys of this home first/);
     assert.equal(empty.core.overview().restoring, null);
   });
 
@@ -144,6 +145,7 @@ describe("adding the key", () => {
     const team = core.edit("add-team", { name: "Inbox", newClient: "Harbor Bakery", reviewer: true }).id;
     const { client, agents } = core.teamPage(team)!;
     const a = pair("Office PC", "Claude"), mia = agents.find((x) => x.role === "member")!;
+    core.edit("save-team", { team, name: "Inbox", jobs: 20, minutes: 120, waitingDays: 7, ais: ["Claude", "OpenRouter"] });
     core.linksFrom(a, { links: [{ client: client.id, as: "Harbor Bakery", problem: "", note: "", left: { google: 0, web: 0 }, tools: [{ name: MAIL, from: "Gmail", about: "Searches.", google: true }] }] });
     core.edit("save-tools", { team, agent: mia.id, before: { tools: [], asks: [] }, tools: [MAIL], asks: [] });
     const run = ask("Sort the inbox", team);
@@ -239,6 +241,18 @@ describe("what the home does by itself", () => {
     assert.deepEqual([one.sources, one.points[0].basis, one.points[0].source], [[], "assumed", undefined]);
   });
 
+  test("the notes in the job's own text named as a source don't cost the answer", async () => {
+    await add();
+    router.does = (body) => {
+      const a = answerFor(body);
+      return { text: JSON.stringify(a.do ? a : { ...a, points: [{ text: "18 rolls", basis: "checked", source: 0 }], sources: [{ title: "Order notes 1 and 4", url: "", readAt: "2027-01-04" }] }) };
+    };
+    const run = ask();
+    await works();
+    const [one] = page(run).jobs[1].done;
+    assert.deepEqual([page(run).status, one.sources, one.points[0].basis], ["done", [], "assumed"]);
+  });
+
   test("the key is taken out of whatever an answer says", async () => {
     await add();
     router.does = (body) => ({ text: JSON.stringify(answerFor(body)).replaceAll("ade-up results", `ade-up results ${KEY}`).replaceAll('"Made up"', JSON.stringify(`Made up ${KEY}`)) });
@@ -277,7 +291,7 @@ describe("what the home does by itself", () => {
     const run = ask();
     const step = own.step();
     while (!router.questions.length) await new Promise((r) => setTimeout(r, 5));
-    await own.set({ do: "off" });
+    await own.set({ do: "off", ai: "OpenRouter" });
     await step;
     assert.equal(page(run).status, "working");
     const a = pair("Office PC", "Claude");
@@ -338,8 +352,7 @@ describe("computers come first", () => {
     router.does = () => ({ code: 404 });
     const second = ask();
     await works();
-    assert.deepEqual([page(second).status, core.overview().own!.problem], ["stuck", ""]);
-    assert.match(page(second).note, /nobody for the model made-up\/other/);
+    assert.deepEqual([page(second).status, core.overview().own!.problem], ["working", "OpenRouter can't start the model made-up/other for your home. Choose another model for the agent on the team's page, then press Try again."]);
   });
 
   test("of two jobs it takes only the one that the computer can't do", async () => {
@@ -401,7 +414,7 @@ describe("computers come first", () => {
     const run = ask();
     home.clock.now += 2 * HOUR;
     assert.equal(await works(), 0);
-    assert.match(waits(run), /^Waiting for Office PC, which is offline\. Turn it on, or add another computer\. Your home can't do it by itself, because it only has OpenRouter\.$/);
+    assert.match(waits(run), /^Waiting for Office PC, which is offline\. Turn it on, or add another computer\. Your home can't do it by itself, because it only has OpenRouter\. To let it, choose "Any AI" for Lead on the team's page, under Change\.$/);
     void a;
   });
 
@@ -422,34 +435,6 @@ describe("computers come first", () => {
     home.clock.now += ALONE;
     await own.step();
     assert.equal(router.questions.length, 1);
-  });
-
-  test("a job that may need the web waits for a computer", async () => {
-    await add();
-    const mia = core.teamPage(1)!.agents.find((x) => x.role === "member")!;
-    core.edit("save-tools", { team: 1, agent: mia.id, before: { tools: mia.tools, asks: mia.asks }, tools: ["web"], asks: [] });
-    const run = ask();
-    await works();
-    assert.equal(router.questions.length, 1, "only the lead's plan");
-    assert.match(waits(run), /^No computer is added yet\. Add one to start\. Your home can't do it by itself, because it may need the web or a client's tools\.$/);
-    const a = pair("Office PC", "Claude");
-    on = [a];
-    assert.equal(core.next(a, false, [], on).status, "job");
-  });
-
-  test("a check of results with links waits for a computer, which can open them", async () => {
-    await add();
-    core.edit("add-reviewer", { team: 1 });
-    const a = pair("Office PC", "Claude");
-    on = [a];
-    const run = ask();
-    lead(a, 1);
-    const { job } = core.next(a, false, [], on) as { job: Job };
-    core.save(a, { job: job.id, handover: job.handover, ai: "Claude", n: 1, item: { title: "R1", text: "T", points: [], sources: [{ url: "https://shop.example/flour", title: "A shop", readAt: "2027-01-04T08:00:00Z" }], decisions: [], questions: [] } });
-    core.finish(a, { job: job.id, handover: job.handover, ai: "Claude" });
-    on = [];
-    assert.equal(await own.due(), null);
-    assert.match(waits(run), /Office PC, which is offline.*Your home can't do it by itself, because it can't open the links that have to be checked\.$/);
   });
 
   test("a member that is tied to a computer is never done by the home", async () => {
@@ -474,7 +459,7 @@ describe("computers come first", () => {
 
   test("it isn't one of the computers on the page, can't be removed as one, and nobody else gets its name", async () => {
     await add();
-    const { id } = core.ownIs()!;
+    const id = core.ownIs()!;
     assert.deepEqual(core.overview(on).helpers, []);
     assert.equal(core.removeHelper(id), false);
     assert.ok(core.overview(on).own);
@@ -508,7 +493,7 @@ describe("when the key is the problem", () => {
     await works();
     assert.notEqual(core.overview(on).own!.problem, "");
     router.limit = 10;
-    await own.set({ do: "on", key: "", model: MODEL });
+    await own.set({ do: "on", ai: "OpenRouter", key: "", model: MODEL });
     assert.equal(core.overview(on).own!.problem, "");
     assert.ok(await works() > 3);
   });
@@ -552,5 +537,69 @@ describe("when the key is the problem", () => {
     home.clock.now = tomorrow;
     await works();
     assert.equal(page(run).status, "done");
+  });
+});
+
+describe("a picture with every computer off", () => {
+  const mia = () => core.teamPage(1)!.agents.find((x) => x.name === "Mia")!;
+  const begin = async () => {
+    await add();
+    core.edit("save-agent", { team: 1, id: mia().id, version: mia().version, name: "Mia", instructions: "Draws.", pictures: true, mainAi: "any" });
+    router.does = paints;
+    return ask("A sign for a made-up bakery");
+  };
+  const sign = (run: number) => page(run).jobs.find((j) => j.kind === "member")!;
+
+  test("it is made, kept in parts and shown, and nobody on the way may keep it", async () => {
+    const run = await begin();
+    await works();
+    assert.equal(page(run).status, "done", waits(run));
+    const [d] = sign(run).done;
+    assert.equal(Buffer.from(core.madeShown(run, d.picture!)!.data).toString("base64"), router.draws({}));
+    assert.deepEqual(router.drawn, [{ model: "krea/krea-2-medium", prompt: "A loaf on a sign", aspect_ratio: "3:2", response_format: "b64_json", provider: { data_collection: "deny", zdr: true } }]);
+    assert.ok(router.questions.every((q) => !JSON.stringify(q).includes("iVBORw0KGgo") || q.messages.some((m: { role: string }) => m.role === "user")));
+  });
+
+  test("a JPEG is shown as one, and saved under its own ending", async () => {
+    router.draws = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)]).toString("base64");
+    const run = await begin();
+    await works();
+    const there = plainHome(home, own), site = { password: PASSWORD, now: () => home.clock.now }, same = { "Sec-Fetch-Site": "same-origin", "X-Page": VERSION };
+    const me = await handle(new Request("https://home.example.test/sign-in", { method: "POST", headers: same, body: `password=${PASSWORD}` }), site, there);
+    const got = await handle(new Request(`https://home.example.test/api/runs/${run}/pictures/${sign(run).done[0].picture}`, { headers: { ...same, Cookie: me.headers.get("Set-Cookie")!.split(";")[0] } }), site, there);
+    assert.deepEqual([got.headers.get("content-type"), got.headers.get("content-disposition")], ["image/jpeg", 'inline; filename="picture.jpg"']);
+  });
+
+  test("no picture is no result: refused, it is tried a few times and then said", async () => {
+    router.draws = () => 400;
+    const run = await begin();
+    await works(40);
+    assert.equal(sign(run).done.length, 0);
+    assert.match(events(run) + waits(run) + JSON.stringify(page(run)), /made no picture/);
+    assert.ok(router.drawn.length <= 6, `${router.drawn.length} asked for`);
+  });
+
+  test("something that is no picture isn't kept, and one result asks for two at most", async () => {
+    router.draws = () => Buffer.from("<html>not a picture</html>").toString("base64");
+    const run = await begin();
+    router.does = (body) => (JSON.stringify(body).includes("This result is a picture.") && body.messages.length < 9 ? { calls: [{ name: "make_picture", input: { description: "Again", shape: "1:1" } }] } : paints(body));
+    await own.step(), await own.step();
+    const heard = JSON.stringify(router.questions.at(-1));
+    assert.match(heard, /couldn't be used/);
+    assert.match(heard, /No more pictures can be made/);
+    assert.equal(router.drawn.length, 2);
+    assert.equal(sign(run).done.length, 0);
+  });
+
+  test("nobody there who makes it: it waits and is tried again, and the AI isn't blamed for it", async () => {
+    router.draws = () => 404;
+    const run = await begin();
+    await works();
+    assert.match(waits(run), /OpenRouter/);
+    assert.ok(!events(run).includes("made no picture"));
+    router.draws = () => "iVBORw0KGgoAAAAA";
+    home.clock.now += 20 * 60_000;
+    await works();
+    assert.equal(page(run).status, "done", waits(run));
   });
 });

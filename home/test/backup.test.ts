@@ -1,4 +1,4 @@
-// The backup AI: it steps in only while the main one is out of capacity, and what the user is told meanwhile.
+// The backup AI at the main one's limit, and what the user is told meanwhile. The other reasons are in switching.test.ts.
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Core } from "../src/core.ts";
@@ -47,7 +47,7 @@ const start = (helper: number, main: string, backup: string | null) => {
 const waits = (...online: number[]) => core.runPage(run, online)!.jobs[1].waitingFor;
 const events = () => core.runPage(run)!.events.map((e) => e.text).join("\n");
 
-describe("the backup steps in only when the main AI is out of capacity", () => {
+describe("the backup steps in when the main AI is out of capacity", () => {
   test("on the same computer, with what is finished; and the main AI gets the next job when it is back", () => {
     const a = pair("Laptop A", "Claude", "Codex");
     start(a, "Claude", "Codex");
@@ -67,13 +67,12 @@ describe("the backup steps in only when the main AI is out of capacity", () => {
   });
 
   for (const [what, how] of [
-    ["is signed out", { why: "trouble", what: "signed_out" }], ["is missing", { why: "trouble", what: "missing" }],
-    ["has a refused key", { why: "trouble", what: "key_refused" }], ["isn't safe", { why: "trouble", what: "unsafe" }], ["gave an answer that can't be used", { why: "failed" }],
+    ["isn't safe", { why: "trouble", what: "unsafe" }], ["gave an answer that can't be used", { why: "failed" }],
   ] as [string, Partial<GiveBack>][]) test(`never when it ${what}`, () => {
     const a = pair("Laptop A", "Claude", "Codex");
     start(a, "Claude", "Codex");
     giveBack(a, take(a), how);
-    home.clock.now += 5 * MINUTE;
+    home.clock.now += 11 * MINUTE;
     const again = next(a);
     if (how.why === "failed") assert.equal((again as { job: Job }).job.ai, "Claude");
     else assert.equal(again.status, "nothing");
@@ -86,12 +85,14 @@ describe("the backup steps in only when the main AI is out of capacity", () => {
     assert.match(waits(a), /a computer that has Claude/);
   });
 
-  test("out of capacity on one computer and signed out on the other: the backup may", () => {
+  test("out of capacity on one computer and signed out on the other: the backup may once that was tried again for 10 minutes", () => {
     const a = pair("Laptop A", "Claude", "Codex");
     const b = pair("Laptop B", "Claude");
     start(a, "Claude", "Codex");
     giveBack(b, take(b), { why: "trouble", what: "signed_out" });
     limit(a, take(a));
+    nothing(a);
+    home.clock.now += 10 * MINUTE;
     assert.equal(take(a).ai, "Codex");
   });
 
@@ -203,8 +204,11 @@ describe("what the user is told while the main AI is out of capacity", () => {
 });
 
 describe("an agent that may use any AI", () => {
+  const allow = (...ais: string[]) => core.edit("save-team", { team: 1, name: "First team", jobs: 20, minutes: 120, waitingDays: 7, ais });
+
   test("gets a plan first, then what costs money for each question, then the local model", () => {
     const a = pair("Laptop A", "Ollama", "OpenRouter", "Codex", "Claude");
+    allow("Ollama", "OpenRouter", "Codex", "Claude");
     core.ask(1, "Open a bakery", "request-12345");
     const used: string[] = [];
     for (let i = 0; i < 4; i++) {

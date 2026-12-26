@@ -231,11 +231,11 @@ describe("a release and a user's copy", () => {
     const folder = mkdtempSync(join(tmpdir(), "agents-release-"));
     const out = join(folder, "out"), copy = join(folder, "copy");
     cpSync(join(REPO, "starter"), copy, { recursive: true });
-    writeFileSync(join(folder, "news.md"), "Teams can now sing.\n");
+    writeFileSync(join(folder, "news.md"), "- **Singing.** Teams can now sing.\n\nUpdate your home.\n");
     const made = spawnSync(process.execPath, [join(REPO, "home/release/make.mjs"), out, join(folder, "news.md")], { encoding: "utf8" });
     assert.equal(made.status, 0, made.stderr);
-    const info = JSON.parse(readFileSync(join(out, "home.json"), "utf8")) as { version: string; about: string; file: string; sha256: string };
-    assert.deepEqual([info.version, info.about, info.sha256], [VERSION, "Teams can now sing.", createHash("sha256").update(readFileSync(join(out, info.file))).digest("hex")]);
+    const info = JSON.parse(readFileSync(join(out, "home.json"), "utf8")) as { version: string; about: string; news: string; file: string; sha256: string };
+    assert.deepEqual([info.version, info.about, info.news, info.sha256], [VERSION, "\u2022 Singing. Teams can now sing.\n\nUpdate your home.", "- **Singing.** Teams can now sing.\n\nUpdate your home.", createHash("sha256").update(readFileSync(join(out, info.file))).digest("hex")]);
     let damaged = false;
     const server = createServer((req, res) => {
       const f = join(out, (req.url ?? "").slice(1));

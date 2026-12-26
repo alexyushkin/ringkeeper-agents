@@ -1,5 +1,7 @@
 // The app's window. It shows what the helper says and asks for what the user wants. Everything is put in as plain text.
-import type { ClientHere, Plan } from "../../helper/src/desk.ts";
+import type { ClientsHere, Plan } from "../../helper/src/desk.ts";
+import { dataUse } from "../../home/src/shared/data-use.ts";
+import { GEMINI, GEMINI_FREE, GROK, GROQ, MINIMAX, MISTRAL, OPENAI } from "../../home/src/shared/models.ts";
 import { ON_PHONE } from "../../home/src/shared/on-phone.ts";
 import type { Agents, Shown } from "./preload.ts";
 import { versionWords } from "./words.ts";
@@ -45,16 +47,35 @@ const go = (label: string, where: string) => press(label, () => agents.go(where)
 
 let s: Shown;
 let plans: Plan[] | null = null;
-let clients: { clients: ClientHere[]; connect: string; problem: string } | null = null;
+let clients: ClientsHere | null = null;
 /** What the user has open. A form is never drawn again while it is being filled in. */
 let open: "" | "add" | "ai" | "clients" | "leave" = "";
 
 const PRACTICE = "Practice AI one";
-const AIS = [
+interface AiHere {
+  name: string;
+  say: string;
+  place?: string;
+  /** What to write above the field for its model. */
+  model?: string;
+  key?: boolean;
+  /** This app counts what it spends, up to a limit the user chooses. */
+  limit?: boolean;
+  /** Only once the computer is added, so adding it stays short. */
+  later?: boolean;
+}
+const AIS: AiHere[] = [
   { name: "Claude", say: "On your own Claude plan, through Claude Code.", place: "claude" },
   { name: "Codex", say: "On your own ChatGPT plan, through Codex.", place: "codex" },
   { name: "OpenRouter", say: "With a key of yours. Each question costs money, so the key needs a spending limit.", place: "openrouter", model: "Model, such as maker/model", key: true },
   { name: "Ollama", say: "A model on this computer. Free, and nothing leaves this computer.", place: "ollama", model: "Model" },
+  { name: OPENAI, say: `The models of ChatGPT, apart from your ChatGPT plan. With a key of yours. Each question costs money. ${dataUse(OPENAI)}`, place: "openai", key: true, limit: true, later: true },
+  { name: GEMINI, say: `With a paid key of yours. Each question costs money. ${dataUse(GEMINI)}`, place: "gemini", key: true, limit: true, later: true },
+  { name: GROK, say: `With a key of yours. Each question costs money. ${dataUse(GROK)}`, place: "grok", key: true, limit: true, later: true },
+  { name: GROQ, say: `Open models that answer fast. With a key of yours. Each question costs money. ${dataUse(GROQ)}`, place: "groq", key: true, limit: true, later: true },
+  { name: MISTRAL, say: `With a key of yours, only for your own work. Each question costs money. ${dataUse(MISTRAL)}`, place: "mistral", key: true, limit: true, later: true },
+  { name: MINIMAX, say: `With a key of yours, only for your own work. Each question costs money. ${dataUse(MINIMAX)}`, place: "minimax", key: true, limit: true, later: true },
+  { name: GEMINI_FREE, say: `Free, only for your own work and for trying things out. ${dataUse(GEMINI_FREE)}`, place: "gemini", key: true, later: true },
   { name: PRACTICE, say: "Made up and free. It only shows how things work." },
 ];
 
@@ -79,15 +100,18 @@ function planNote(name: string, place: string, again: () => void): HTMLElement |
 }
 
 /** The fields for one AI, and what was put in them. */
-function aiFields(a: (typeof AIS)[number]): { box: HTMLElement; read: () => { model: string; key: string } } {
-  const key = el("input", { type: "password", id: `key-${a.name}`, autocomplete: "off", placeholder: "sk-or-…" });
+function aiFields(a: AiHere): { box: HTMLElement; read: () => { model: string; key: string; limit: number | null } } {
+  const key = el("input", { type: "password", id: `key-${a.name}`, autocomplete: "off", placeholder: a.name === "OpenRouter" ? "sk-or-…" : "" });
+  const limit = el("input", { type: "number", id: `limit-${a.name}`, min: "0.1", max: "1000", step: "0.1", autocomplete: "off" });
   const model = el("input", { type: "text", id: `model-${a.name}`, autocomplete: "off", spellcheck: false });
   return {
     box: el("div", { className: "inside" },
-      el("p", { className: "soft" }, a.say, " ", !!a.model && go(a.key ? "Make a key" : "Get Ollama", a.place!)),
+      el("p", { className: "soft" }, a.say, " ", (!!a.model || a.key) && go(a.key ? "Make a key" : "Get Ollama", a.place!)),
+      a.key && el("p", { className: "soft" }, "Once it is saved here, allow it in your home, on the page of each team that may use it."),
       a.key && el("div", {}, el("label", { htmlFor: key.id }, "Key"), key),
+      a.limit && el("div", {}, el("label", { htmlFor: limit.id }, "It may spend at most, in US dollars"), limit, el("p", { className: "soft" }, "This app counts what each question costs and stops before that. A new limit starts the count again.")),
       !!a.model && el("div", {}, el("label", { htmlFor: model.id }, a.model), model, a.key && el("p", { className: "soft" }, go("Look for a model", "models")))),
-    read: () => ({ model: model.value.trim(), key: key.value.trim() }),
+    read: () => ({ model: model.value.trim(), key: key.value.trim(), limit: a.limit && limit.value ? Number(limit.value) : null }),
   };
 }
 
@@ -107,7 +131,7 @@ function addForm(): HTMLElement {
   const code = el("input", { type: "text", id: "code", autocomplete: "off", spellcheck: false });
   const name = el("input", { type: "text", id: "name", autocomplete: "off", value: s.system === "darwin" ? "My Mac" : "My computer" });
   const atOnce = el("select", { id: "at-once" }, ...[1, 2, 3, 4, 5].map((n) => el("option", { value: String(n), selected: n === 2 }, String(n))));
-  const chosen = AIS.map((a) => {
+  const chosen = AIS.filter((a) => !a.later).map((a) => {
     const fields = aiFields(a);
     const note = el("div", {});
     const draw = () => note.replaceChildren(planNote(a.name, a.place ?? "", drawAll) ?? "");
@@ -135,6 +159,7 @@ function addForm(): HTMLElement {
     el("label", { htmlFor: "code" }, "Code"), code,
     el("label", { htmlFor: "name" }, "What to call this computer"), name,
     el("h2", {}, "Which AIs may work here"), ...chosen.map((c) => c.all),
+    el("p", { className: "soft" }, "OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax and others: add them after this step, under Add or change an AI. Each needs a key of yours."),
     el("label", { htmlFor: "at-once" }, "Jobs at the same time"), atOnce,
     el("div", { className: "buttons" }, add));
 }
@@ -146,7 +171,7 @@ const close = (label = "Cancel") => press(label, async () => {
 
 function aiSection(): HTMLElement {
   const { ais } = s.now!;
-  const free = AIS.filter((a) => a.model || !ais.some((x) => x.name === a.name));
+  const free = AIS.filter((a) => a.model || a.key || !ais.some((x) => x.name === a.name));
   if (open === "ai") {
     const which = el("select", { id: "which" }, ...free.map((a) => el("option", { value: a.name }, a.name === PRACTICE ? "Practice AI" : a.name)));
     const place = el("div", {});
@@ -165,15 +190,15 @@ function aiSection(): HTMLElement {
     change();
     return el("section", {}, el("h2", {}, "Add or change an AI"), el("label", { htmlFor: "which" }, "AI"), which, place,
       el("div", { className: "buttons" }, press("Save", async () => {
-        const { model, key } = fields.read();
-        await agents.ask({ do: "use", ai: which.value, ...(model ? { model } : {}), ...(key ? { key } : {}) });
+        const { model, key, limit } = fields.read();
+        await agents.ask({ do: "use", ai: which.value, ...(model ? { model } : {}), ...(key ? { key } : {}), ...(limit === null ? {} : { limit }) });
         open = "";
         await reload();
       }, "main"), close()));
   }
   return el("section", {}, el("h2", {}, "AIs on this computer"),
     el("ul", {}, ...ais.map((a) => el("li", {},
-      el("div", { className: "row" }, el("div", {}, el("h3", {}, a.name === PRACTICE ? "Practice AI" : a.name), !!a.model && el("p", { className: "soft" }, a.model)),
+      el("div", { className: "row" }, el("div", {}, el("h3", {}, a.name === PRACTICE ? "Practice AI" : a.name), !!a.model && el("p", { className: "soft" }, a.model), !!a.spent && el("p", { className: "soft" }, a.spent)),
         ais.length > 1 && press("Remove", () => agents.ask({ do: "drop", ai: a.name }), "quiet")),
       !!a.wrong && el("p", { className: "look" }, a.wrong, " ", /signed out/.test(a.wrong) && press("Sign in", () => agents.ask({ do: "sign-in", ai: a.name }), "link"))))),
     el("div", { className: "buttons" }, press("Add or change an AI", async () => {
@@ -182,30 +207,67 @@ function aiSection(): HTMLElement {
     }), ais.some((a) => a.wrong) && press("Check again", () => agents.ask({ do: "check" }))));
 }
 
+/** What the user chose from the list but hasn't said yes to. Empty: choosing right now. */
+let picked: Record<number, string> = {};
+/** Whose accounts a client in Connect has, asked once while the list is open. */
+let whose: Record<string, Promise<{ account: string; names: string[] }[]>> = {};
+function whoseBox(as: string): HTMLElement {
+  const box = el("div", { className: "soft" }, "Looking whose accounts these are\u2026");
+  whose[as] ??= agents.ask({ do: "whose", as });
+  whose[as].then((all) => box.replaceChildren(...(all.length ? all.map((a) => el("p", {}, `${a.account}: ${a.names.length ? a.names.join(", ") : "this service doesn't say whose account it is"}`)) : [el("p", {}, "No accounts are connected there yet.")])),
+    (e) => {
+      delete whose[as];
+      box.replaceChildren(el("p", {}, e instanceof Error ? e.message : "This couldn't be looked up right now."));
+    });
+  return box;
+}
+
 function clientSection(): HTMLElement {
   if (open !== "clients") {
     return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
       el("p", { className: "soft" }, "Your teams can look things up for a client through Ringkeeper Connect on this computer, once you choose which client is which."),
       el("div", { className: "buttons" }, press("Choose clients", async () => {
         clients = await agents.ask({ do: "clients" });
+        [picked, whose] = [{}, {}];
         open = "clients";
         draw();
       })));
   }
   const look = async () => {
     clients = await agents.ask({ do: "clients" });
+    picked = {};
     draw();
   };
+  const { names, problem } = clients!, taken = (name: string) => clients!.clients.find((c) => c.as === name);
   return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
-    clients!.problem ? el("p", { className: "look" }, clients!.problem) : el("pre", {}, clients!.connect),
+    el("p", { className: "soft" }, "A team can only reach the client you choose here. Check the accounts before you say yes: with the wrong one, a team would see another client's data."),
+    !!problem && el("p", { className: "look" }, problem),
     el("ul", {}, ...clients!.clients.map((c) => {
-      const as = el("input", { type: "text", id: `as-${c.id}`, value: c.as, autocomplete: "off", spellcheck: false });
-      return el("li", {}, el("label", { htmlFor: as.id }, `${c.name} is called this in Connect`), as,
-        el("div", { className: "buttons" }, press("Save", async () => {
-          if (as.value.trim()) await agents.ask({ do: "link", client: c.id, name: c.name, as: as.value.trim() });
-          else await agents.ask({ do: "unlink", client: c.id });
+      // Chosen by hand, suggested or already saved, in this order.
+      const choosing = picked[c.id] === "", as = picked[c.id] || (choosing ? "" : c.as || c.suggest);
+      const again = press(c.as ? "Choose another one" : "No, choose another one", async () => {
+        picked[c.id] = "";
+        draw();
+      }, "quiet");
+      if (!as) {
+        const list = el("select", { id: `as-${c.id}` }, el("option", { value: "" }, "Choose"), ...names.map((n) => el("option", { value: n, disabled: !!taken(n) && taken(n) !== c }, taken(n) && taken(n) !== c ? `${n} (already ${taken(n)!.name})` : n)));
+        const why = choosing ? "" : c.why === "close" ? "More than one name is close, so nothing is suggested." : c.why === "none" && names.length ? "No name in Connect is like this one." : "";
+        return el("li", {}, el("h3", {}, c.name), !!why && el("p", { className: "soft" }, why),
+          names.length ? el("label", { htmlFor: list.id }, `Which client in Connect is ${c.name}?`) : el("p", { className: "soft" }, "Not chosen."), names.length > 0 && list,
+          names.length > 0 && el("div", { className: "buttons" }, press("Show its accounts", async () => {
+            if (!list.value) throw new Error("Choose a client from the list first.");
+            picked[c.id] = list.value;
+            draw();
+          })));
+      }
+      const saved = as === c.as;
+      return el("li", {}, el("h3", {}, c.name),
+        el("p", {}, saved ? `This is \u201c${as}\u201d in Connect.` : picked[c.id] ? `You chose \u201c${as}\u201d in Connect. Is it the same client?` : `This looks like \u201c${as}\u201d in Connect. Is it the same client?`),
+        whoseBox(as),
+        el("div", { className: "buttons" }, !saved && press("Yes, this is the one", async () => {
+          await agents.ask({ do: "link", client: c.id, name: c.name, as });
           await look();
-        }), !!c.as && press("Take back", async () => {
+        }, "main"), names.length > 0 && again, saved && press("Take back", async () => {
           await agents.ask({ do: "unlink", client: c.id });
           await look();
         }, "quiet")));

@@ -421,7 +421,7 @@ describe("limits and problems", () => {
       save(a, job, "ai-one", 1);
       assert.equal(back(a, job, "ai-one", "trouble", what), "saved");
       assert.equal(core.takeSignals().look, true, "the others are told at once");
-      assert.equal(core.next(a).status, "nothing", "A gets no more work for that AI");
+      assert.equal(core.next(a).status, "resting", "A gets no more work for that AI until it is tried again");
       assert.match(core.overview([a]).helpers[0].problem, words);
       assert.match(core.overview([a]).runs[0].waitingFor, words, "the user is told what to fix");
       const b = pair("Laptop B", "ai-two");
@@ -443,7 +443,7 @@ describe("limits and problems", () => {
     give(a, "ai-one", 3);
     for (let i = 0; i < 6; i++) {
       assert.equal(back(a, take(a), "ai-one", "trouble", "signed_out"), "saved");
-      assert.equal(core.next(a).status, "nothing");
+      assert.equal(core.next(a).status, "resting");
       if (i % 2) assert.equal(core.tryAgain(a), true);
       else assert.equal(core.next(a, true).status, "job");
     }
@@ -556,17 +556,17 @@ describe("what is stored", () => {
     assert.ok(all.includes("(hidden)"));
   });
 
-  test("a result with a broken or unsafe source is refused, and unknown fields are dropped", () => {
+  test("a broken or unsafe source is never kept, the result is, and unknown fields are dropped", () => {
     ask();
     const a = pair("Laptop A", "ai-one");
     give(a, "ai-one", 1);
     const job = take(a);
     const send = (extra: object) => core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { ...item(1), ...extra } as Item });
-    assert.equal(send({ sources: [{ url: "javascript:alert(1)", title: "x", readAt: "2027-01-04" }] }).status, "rejected");
-    assert.equal(send({ sources: [{ url: "https://example.com", title: "x", readAt: "yesterday" }] }).status, "rejected");
     assert.equal(send({ title: "" }).status, "rejected");
-    assert.equal(send({ sources: [], approved: true }).status, "saved");
+    const bad = [["javascript:alert(1)", "2027-01-04"], ["data:text/html,x", "2027-01-04"], ["the notes above", "2027-01-04"], ["https://example.com", "yesterday"]];
+    assert.equal(send({ sources: bad.map(([url, readAt]) => ({ url, title: "x", readAt })), approved: true }).status, "saved");
     const [saved] = core.runPage(1)!.jobs[1].done;
+    assert.deepEqual(saved.sources, []);
     assert.ok(!("approved" in saved));
     assert.equal(saved.points[0].basis, "assumed", "checked against nothing counts as assumed");
   });

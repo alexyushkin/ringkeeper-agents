@@ -23,17 +23,19 @@ Your home is a web page of your own that is always online. It runs in your free 
   <img alt="The app's first window: the home's address, a code, a name for this computer, and the AIs that may work here" src="pictures/app-light.png" width="300" align="right">
 </picture>
 
-1. On the computer, get the app from the [newest version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest): **Setup .exe** for Windows, **arm64 .dmg** for a Mac with an Apple chip, **x64 .dmg** for an older Mac.
-2. Open it. Until it is signed, Windows and a Mac warn first. On Windows press **More info**, then **Run anyway**. On a Mac open **System Settings**, **Privacy & Security**, and press **Open Anyway**.
+1. On a computer with Windows, get the app from the [newest version](https://github.com/alexyushkin/ringkeeper-agents/releases/latest): the file **Setup .exe**.
+2. Open it. Until it is signed, Windows warns first. Press **More info**, then **Run anyway**.
 3. In your home, press **Add a computer**. It shows an address and a code.
 4. Copy both into the app, tick the AIs that may work there, and press **Add this computer**.
 
-The app stays in the tray, or in the menu bar on a Mac, and starts when you sign in to the computer. A dot on its icon says that something needs you. You can add more computers the same way: when one is off, another one goes on with the work.
+The app is for Windows only for now. It stays in the tray and starts when you sign in to the computer. A dot on its icon says that something needs you. You can add more computers the same way: when one is off, another one goes on with the work.
 
 **Which AI?**
 
 - **Claude** or **Codex** use your own plan, through the official program. If it isn't on the computer, the app links to how to install it. If it is signed out, press **Sign in**: the program's own window opens, and nobody else sees your sign-in.
+  Before a team works for a client, look at one setting: ChatGPT Plus and Pro use what you send for training until you switch off **Improve the model for everyone** in ChatGPT, under **Settings**, **Data controls**. Claude has **Help Improve our AI models** in your account, under **Settings**, **Privacy**.
 - **OpenRouter** takes a key you pay for by use. Give the key a spending limit there. It stays in this computer's own key store.
+- **OpenAI**, **Gemini**, **Grok**, **Groq**, **Mistral** or **MiniMax** can be added later, under **Add or change an AI**, with a key of yours. You choose how much it may spend, and the app counts it and stops before that. Mistral, MiniMax and a free Gemini key only do your own work, never a client's, because they may learn from what they get. None of them has been tried with the real service yet.
 - **A model on this computer** is free and nothing leaves the computer. It needs [Ollama](https://ollama.com/download) and a strong computer.
 - **Practice AI** is made up and free. It only shows how things work.
 
@@ -45,8 +47,10 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
 ## 4. If you like
 
-- **Another AI or model for one agent.** On the team's page press **Change** next to the agent, then choose its AI and its model. A backup AI can have its own.
-- **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app and say which client is which. Then choose on the team's page what each agent may use. Every change waits for your yes.
+- **Another AI for one agent, or a stronger one.** On the team's page press **Change** next to the agent. Choose its level and its AI, and press **Suggest backups** for who goes on if that AI can't. The exact models are folded away under **Choose exact models**.
+- **Which AIs a team may use.** On the team's page press **Change name, limits and AIs** and tick them. A new AI stays off for a client's team until you do.
+- **Pictures.** On the team's page press **Change** next to a member and tick **Can make pictures**. Codex makes them, and that needs a paid ChatGPT plan. Or choose **OpenRouter** as this member's AI: about 3 cents each, also with every computer off.
+- **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app. It suggests which client is which if the names clearly fit, and shows whose accounts they are. Check that, then press **Yes, this is the one**. Then choose on the team's page what each agent may use. Every change waits for your yes.
 - **Your home and its alerts on your phone.** The steps are [below](#on-your-phone). Your home and the app show them too.
 - **Teams that start by themselves.** On the team's page, **Add a schedule** starts it at set times. **Add a private link** starts it when something happens: your website's form, Zapier, n8n or another service sends it to the link.
   1. Write what the team should do each time, and how often it may start in 24 hours. Press **Make the link**.
@@ -68,7 +72,13 @@ Your home has a team to start with. Write what it should do and press **Ask the 
   If Claude doesn't see your teams, press **+** in the chat, then **Connectors**, and turn on Ringkeeper Agents. On a Team or Enterprise plan an owner adds the connector first, in the organization's settings.
 
   Claude then gives your teams work and reads what they made. It can't approve or change anything in your home. Press **Allow** only if you have just started this in Claude yourself. Under **Claude** in your home you can change the clients or press **Disconnect**.
-- **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
+- **Work while no computer is on.** Your home can go on by itself with a key of yours. A ChatGPT or Claude plan can't do this.
+  1. Under **When no computer is on**, press **Add a key**.
+  2. Choose the AI: OpenAI (the models of ChatGPT), Gemini, Grok, Groq, Mistral, MiniMax or OpenRouter.
+  3. Press **Make a key**. Make one just for this on the page that opens, and copy it.
+  4. Paste it, write how many dollars it may spend, and press **Add the key**.
+
+  You can add several. Such work can open public web pages, but can't search the web, read PDFs from it or use a client's tools. It is for agents set to **Any AI**, or to an AI your home has a key for.
 
 ## On your phone
 
@@ -99,13 +109,13 @@ Give out work, answer your teams and get alerts on your phone. A computer still 
 
 Without a link: on GitHub open your own copy of the home, open **README.md**, press the pencil, add a word and press **Commit changes**. Cloudflare then builds your home again, with the newest version. Leave the other files as they are: the name of your home and its store are in them. Cloudflare's own **Retry build** doesn't work on the first build of a home.
 
-**The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**. An app on a Mac that isn't signed can't do that: it says so and links to the new one.
+**The app** updates itself while its window is closed and nothing is going on, or when you press **Update now**.
 
 Your teams, work, settings and keys stay as they are.
 
 ## Keep a copy, or move
 
-In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. In a new home, choose that file there, then add your computers again, and connect Claude again if you use it.
+In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. Type a password there first if you want the file locked, and write it down: nobody can open the file without it. In a new home, choose that file there, then add your computers again, and connect Claude again if you use it.
 
 ## If something doesn't work
 

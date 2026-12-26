@@ -154,6 +154,46 @@ describe("side by side", () => {
     assert.equal(take(a).teamId, other, "once free, it takes what has waited longest");
   });
 
+  test("two busy teams get turns: after a while a computer ends its jobs for one and goes on with the other", () => {
+    const a = pair("Laptop A"), MINUTE = 60_000;
+    const other = core.edit("add-team", { name: "Other", client: 1 }).id;
+    ask();
+    plan(a, ...four());
+    ask(other);
+    const one = take(a);
+    assert.equal(one.title, "One");
+    home.clock.now += 9 * MINUTE;
+    const second = take(a, one);
+    assert.equal(second.title, "Two", "not yet: both have to wait a while");
+    core.alive(a, one.id, one.handover);
+    home.clock.now += 2 * MINUTE;
+    finish(a, one);
+    nothing(a, second);
+    finish(a, second);
+    const theirs = take(a);
+    assert.equal(theirs.teamId, other, "the first team's older jobs wait now");
+    // And back, when that team had its time.
+    home.clock.now += 4 * MINUTE;
+    core.alive(a, theirs.id, theirs.handover);
+    assert.equal(send(a, theirs, [job("Theirs")]).status, "saved");
+    const next1 = take(a);
+    assert.equal(next1.teamId, 1, "the oldest job first, while nobody's time is over");
+    finish(a, next1);
+  });
+
+  test("a computer that is stopped hands its job back: another one goes on at once, and nothing counts as failed", () => {
+    const [a, b] = [pair("Laptop A"), pair("Laptop B")];
+    const run = ask();
+    plan(a, job("One"));
+    const one = take(a);
+    assert.equal(core.giveBack(a, { job: one.id, handover: one.handover, ai: "Claude", why: "limit", what: "stopped", until: home.clock.now + 60_000, message: "x" }).status, "saved");
+    assert.equal(titled(run, "One").note, "Laptop A was stopped. Any computer can carry on.");
+    assert.equal(take(b).title, "One");
+    core.edit("add-team", { name: "Other", client: 1 });
+    ask(2);
+    assert.equal(take(a).teamId, 2, "its AI isn't at a limit");
+  });
+
   test("a computer that says what it is at gets another job; one that lost track gets its own back", () => {
     const a = pair("Laptop A");
     ask();

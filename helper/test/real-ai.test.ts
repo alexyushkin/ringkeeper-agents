@@ -1,7 +1,7 @@
 // How the helper runs Claude and Codex and reads what they print, with stand-ins for both programs. Whether the real
-// programs keep to these limits is shown by check/locks.ts, on a computer where they are installed.
+// programs keep to these limits is shown by src/locks.ts, on a computer where they are installed.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,17 +12,23 @@ import { claudeAi } from "../src/claude.ts";
 import { codexAi } from "../src/codex.ts";
 import { findProgram } from "../src/find.ts";
 import { question } from "../../home/src/shared/question.ts";
+import { EFFORTS } from "../../home/src/shared/models.ts";
+import type { Effort } from "../../home/src/shared/models.ts";
 import { resetTime } from "../src/real-ai.ts";
+import { letsOut } from "../src/locked.ts";
+import type { Program } from "../src/find.ts";
 import { World, newFolder, removeFolder, until } from "./kit.ts";
 
 export interface FakeSetting {
   signIn?: "plan" | "key" | "none";
   resetsAt?: number;
-  at?: Record<string, "limit" | "limit in words" | "busy" | "refused" | "expired" | "error" | "talk" | "more" | "server" | "old" | "no tools" | "no model" | "other model">;
+  at?: Record<string, "limit" | "limit in words" | "busy" | "down" | "no way there" | "refused" | "expired" | "error" | "talk" | "more" | "server" | "old" | "no tools" | "no model" | "other model">;
   /** Codex's list of models can't be had. */
   models?: "broken";
   /** Which tools it uses, in every step. The answers become the text of its result. */
   uses?: { name: string; input: object }[];
+  /** The pictures it makes, one after the other, in base64. */
+  paints?: string[];
 }
 
 const FAKE = fileURLToPath(new URL("./fake-program.ts", import.meta.url));
@@ -105,12 +111,16 @@ for (const which of ["claude", "codex"] as const) {
       set(f, { at: { 2: "limit in words" } });
       const words = await ask(which, f);
       assert.ok(words.status === "limit" && words.until! > Date.now());
-      set(f, { at: { 2: "busy" } });
-      const b = await ask(which, f);
-      assert.ok(b.status === "limit" && /busy/.test(b.message) && b.until! <= Date.now() + 300_000);
+      assert.ok(!("what" in limit) && !("what" in words), "a used-up plan isn't a service that is down");
+      for (const at of ["busy", "down", "no way there"] as const) {
+        set(f, { at: { 2: at } });
+        const b = await ask(which, f);
+        assert.ok(b.status === "limit" && b.what === "down" && /doesn't answer/.test(b.message) && b.until! <= Date.now() + 300_000, at);
+      }
       for (const at of ["error", "talk"] as const) {
         set(f, { at: { 2: at } });
-        assert.equal((await ask(which, f)).status, "failed", at);
+        const a = await ask(which, f);
+        assert.ok(a.status === "failed" && !a.what, at);
       }
     });
 
@@ -158,18 +168,35 @@ for (const which of ["claude", "codex"] as const) {
       assert.deepEqual(used, which === "claude" ? ["opus", "sonnet"] : [model, ""]);
       set(f, { at: { 2: "no model" } });
       const no = await asks(model);
-      assert.ok(no.status === "failed", "the computer's other work goes on");
+      assert.ok(no.status === "failed" && no.what === "model", "the computer's other work goes on");
       assert.match(no.message, new RegExp(`can't use the model ${model}\\. Choose another one`));
       if (which === "claude") {
         set(f, { at: { 2: "other model" } });
         const other = await asks(model);
-        assert.ok(other.status === "failed" && /started claude-other-5-6 instead of the chosen opus/.test(other.message));
+        assert.ok(other.status === "failed" && other.what === "model" && /started claude-other-5-6 instead of the chosen opus/.test(other.message));
       }
       set(f, {});
       const before = log(f).length;
       // Fable can be paid for on top of a plan. The other could pass for an option.
       for (const m of which === "claude" ? ["fable", "claude-fable-5-2", "--help"] : ["--help", "a b"]) assert.equal((await asks(m)).status, "failed", m);
       assert.equal(log(f).length, before, "it wasn't even started");
+    });
+
+    test("how hard it thinks: said only if the user or a level chose it, and only in words the program knows", async () => {
+      const f = fresh();
+      const asks = (effort?: Effort) => askAi(aiIn(which, f), member, join(f, "job"), new AbortController().signal, [], [], "", undefined, effort);
+      const told = (args: string[]) => (which === "claude" ? args[args.indexOf("--effort") + 1] : args.find((a) => a.startsWith("model_reasoning_effort="))?.split("=")[1]);
+      for (const effort of EFFORTS) {
+        const a = await asks(effort);
+        assert.ok(a.status === "ok" && a.effort === effort, effort);
+        // Codex reads it as TOML, so it needs its quotes.
+        assert.equal(told(log(f).at(-1)!.args), which === "claude" ? effort : `"${effort}"`);
+      }
+      for (const effort of [undefined, "ultra", "--help"] as (Effort | undefined)[]) {
+        const a = await asks(effort);
+        assert.ok(a.status === "ok" && a.effort === undefined);
+        assert.ok(!log(f).at(-1)!.args.some((x) => /effort|ultra|--help/.test(x)), String(effort));
+      }
     });
 
     test("not installed: trouble with this computer", async () => {
@@ -190,6 +217,35 @@ test("codex isn't used while the user's own instructions would reach every job",
   assert.equal(log(f).length, 0);
   writeFileSync(own, "\n");
   assert.equal((await ask("codex", f)).status, "ok");
+});
+
+test("codex makes a picture only in a step that is one. It is taken out of Codex's own folder, and its place is not in the text", async () => {
+  const f = fresh(), made = join(process.env.CODEX_HOME!, "generated_images");
+  const png = (mark: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, mark]).toString("base64");
+  const paint: Brief = { ...member, picture: true };
+  mkdirSync(join(made, "another-chat"), { recursive: true });
+  set(f, { paints: [png(1), png(2)] });
+  const a = await ask("codex", f, paint);
+  assert.ok(a.status === "ok");
+  assert.equal(a.picture?.toString("base64"), png(2));
+  assert.equal(readItem(a.value).text, "Saved as the picture");
+  assert.deepEqual(readdirSync(made), ["another-chat"]);
+  const args = log(f)[0].args.join(" ");
+  assert.ok(args.includes("--enable image_generation") && !args.includes("--disable image_generation") && args.includes('direct_only_tool_namespaces=["image_gen"]'));
+  for (const must of ["--disable shell_tool", "--disable view_image", '":root" = "deny"', 'approval_policy="never"']) assert.ok(args.includes(must), must);
+  assert.match(log(f)[0].asked, /image tool/);
+  // Something else than a picture, or none at all.
+  set(f, { paints: [Buffer.from("<svg/>").toString("base64")] });
+  assert.ok(!("picture" in await ask("codex", f, paint)));
+  assert.deepEqual(readdirSync(made), ["another-chat"]);
+  // At its limit it leaves nothing behind either.
+  set(f, { paints: [png(3)], at: { 2: "limit" } });
+  assert.equal((await ask("codex", f, paint)).status, "limit");
+  assert.deepEqual(readdirSync(made), ["another-chat"]);
+  // A step that isn't a picture can't make one.
+  set(f, {});
+  await ask("codex", f);
+  assert.ok(log(f).at(-1)!.args.join(" ").includes("--disable image_generation") && !log(f).at(-1)!.args.includes("--enable"));
 });
 
 test("codex says which models the plan has: only those that can be chosen, the best first, and none without a plan's sign-in", async () => {
@@ -287,7 +343,7 @@ test("claude reaches its limit after one result, codex on another computer finis
     await until("the answer", () => w.page(run).status === "done");
     assert.deepEqual(log(a.folder).map((l) => l.step), ["lead", "1", "2"]);
     assert.deepEqual(log(b.folder).map((l) => l.step), ["2", "3", "lead"]);
-    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude (claude-sonnet-5-6)", "Codex", "Codex"]);
+    assert.deepEqual(w.page(run).jobs.find((j) => j.kind === "member")!.done.map((d) => d.ai), ["Claude (claude-sonnet-5-6, medium effort)", "Codex (medium effort)", "Codex (medium effort)"]);
   } finally {
     await w.close();
   }
@@ -314,4 +370,28 @@ test("claude and codex on one computer: claude reaches its limit, codex does the
   } finally {
     await w.close();
   }
+});
+
+describe("the look after an update", () => {
+  test("once for each version, and only one that was seen letting an AI out is refused", async () => {
+    const folder = newFolder();
+    try {
+      const program = (version: string): Program => [process.execPath, "-e", `console.log("${version} (made up)")`, "--"];
+      let result: "held" | "got out" | "not known" = "held", looks = 0;
+      const look = (version: string) => letsOut("claude", program(version), folder, async () => (looks++, result));
+      assert.deepEqual(await Promise.all([look("2.1.0"), look("2.1.0")]), [null, null]);
+      assert.equal(await look("2.1.0"), null);
+      assert.equal(looks, 1);
+      result = "got out";
+      assert.equal(await look("2.2.0"), "2.2.0");
+      assert.equal(await look("2.2.0"), "2.2.0");
+      result = "not known";
+      assert.equal(await look("2.3.0"), null);
+      assert.equal(await look("2.3.0"), null);
+      assert.equal(looks, 3);
+      assert.equal(await letsOut("claude", program("no number"), folder, async () => assert.fail("looked")), null);
+    } finally {
+      await removeFolder(folder);
+    }
+  });
 });

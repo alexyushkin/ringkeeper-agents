@@ -3,8 +3,10 @@
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
 import { checkable, close, MAX_RULE, opposite, sameRule } from "./learn.ts";
 import type { Row, Sql, Value } from "./core.ts";
-import { CLAUDE_MODELS, CLAUDE_STANDARD, isModel } from "./shared/models.ts";
-import type { Model } from "./shared/models.ts";
+import { CLAUDE_MODELS, LEVELS_CHECKED, MAX_BACKUPS, NEEDS_YES, OWN_ONLY, PAID, PAINTER, isEffort, isLevel, isModel, levelWords } from "./shared/models.ts";
+import type { Backup, Effort, Level, Model } from "./shared/models.ts";
+import { backupsOf } from "./switching.ts";
+import { OPENROUTER } from "./shared/chat.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
 import type { ShownSchedule } from "./schedules.ts";
 import { START_TABLES, Starts } from "./starts.ts";
@@ -14,8 +16,11 @@ import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { PLAN_LIMITS, planFile, withoutClients } from "./shared/plan.ts";
 import type { PlannedAgent, TeamPlan } from "./shared/plan.ts";
+import { DATA_CHECKED, dataUse } from "./shared/data-use.ts";
 import { hideSecrets } from "./shared/secrets.ts";
 import { linkText } from "./shared/trouble.ts";
+import { ACCOUNT_TABLES, Accounts, connectionOf } from "./accounts.ts";
+import type { AccountNews, Ticked } from "./accounts.ts";
 import { MAX_TOOLS_SHOWN, WEB } from "./shared/types.ts";
 import type { Lesson, Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
 import type { Writing } from "./shared/writing.ts";
@@ -30,6 +35,22 @@ const DESIGNER = "You think up a team of agents for what the user describes. You
 const OWN = "My own work";
 /** The AIs a helper can use. One that only an added computer has is offered too. */
 const KNOWN_AIS = ["Claude", "Codex"];
+
+/** How an agent's work is done. */
+interface ChosenAi {
+  level: Level;
+  main: string;
+  model: string;
+  effort: Effort | "";
+  backups: Backup[];
+  /** The user lets it make pictures, which is a yes to the AI that makes them. */
+  pictures: boolean;
+}
+const ANY_AI: ChosenAi = { level: "standard", main: "any", model: "", effort: "", backups: [], pictures: false };
+/** The AIs the user named for an agent, in one way or another. */
+const namedBy = (a: Row) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai), ...(a.pictures && a.main_ai !== OPENROUTER ? [PAINTER] : [])].filter((ai) => ai !== "any");
+const aiOf = (a: Row): ChosenAi => ({ level: isLevel(a.level) ? a.level : "standard", main: String(a.main_ai), model: String(a.main_model), effort: isEffort(a.main_effort) ? a.main_effort : "", backups: backupsOf(a), pictures: !!a.pictures });
+const shownAi = (a: Row) => { const { level, main, model, effort, backups, pictures } = aiOf(a); return { level, mainAi: main, mainModel: model, mainEffort: effort, backups, pictures }; };
 
 const MAX_NAME = 60;
 const MAX_INSTRUCTIONS = 10_000;
@@ -46,6 +67,7 @@ const MAX_SUGGESTED = 10;
 const MAX_AGENT_TOOLS = 20;
 
 export const TEAM_TABLES = [
+  ...ACCOUNT_TABLES,
   // A team thought up from a description: run_id is the work that does it, data its answer, team_id what the user made of it.
   `CREATE TABLE IF NOT EXISTS proposals (run_id INTEGER PRIMARY KEY, data TEXT, team_id INTEGER)`,
   // Each change is a new version. A removed skill has no current version, and jobs that used it keep theirs.
@@ -112,8 +134,6 @@ export interface Tie {
 /** As the page shows it. Null: any computer. */
 export type TiedTo = { id: number; name: string; removed: boolean }[] | null;
 
-/** "airtable__list_orders" belongs to the connection "airtable". */
-export const connectionOf = (tool: string) => tool.slice(0, Math.max(0, tool.indexOf("__")));
 
 /** What a job was given when it was made: skills with their version, rules, and notes and files. */
 interface Gets {
@@ -125,6 +145,8 @@ interface Gets {
   reads?: Listed[];
   tools?: string[];
   asks?: string[];
+  /** Each result of this job is a picture. */
+  picture?: true;
 }
 
 /** tools: what it looks up. asks: what it can only ask the user to change. */
@@ -145,7 +167,17 @@ export interface TeamPage extends TeamDocuments {
   name: string;
   client: { id: number; name: string };
   limits: Limits;
-  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; backupAi: string | null; mainModel: string; backupModel: string; skills: string[]; tools: string[]; asks: string[]; tied: TiedTo }[];
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; mainModel: string; mainEffort: Effort | ""; level: Level; backups: Backup[]; pictures: boolean; skills: string[];
+    /** tools and asks: ticked one by one, or "web". accounts: ticked as a whole, less what is off. */
+    tools: string[]; asks: string[]; accounts: (Ticked & { name: string })[]; tied: TiedTo }[];
+  /** Which AIs may work for this team. by: the agents the user chose it for. data: where it sends what it works with. */
+  ais: { ai: string; connected: boolean; paid: boolean; on: boolean; by: string[]; data: string }[];
+  /** AIs on the user's computers that never work for a client. Empty for the user's own team. */
+  notHere: string[];
+  /** When those words about the data were last checked. */
+  dataChecked: string;
+  /** What each level means for these AIs, and when that was last checked. */
+  levels: { words: Record<Level, string>; checked: string };
   /** The models to choose from, by AI. */
   models: Record<string, Model[]>;
   /** The computers there are to choose from. */
@@ -176,10 +208,13 @@ export interface AgentPage {
   version: number;
   instructions: string;
   mainAi: string;
-  backupAi: string | null;
-  /** Empty: the AI's standard one. */
+  /** Empty: what its level says. */
   mainModel: string;
-  backupModel: string;
+  mainEffort: Effort | "";
+  level: Level;
+  pictures: boolean;
+  /** Who goes on when the main AI can't, in this order. */
+  backups: Backup[];
   skills: { id: number; version: number; title: string; text: string }[];
 }
 
@@ -202,6 +237,7 @@ export class Teams {
   readonly documents: Documents;
   readonly schedules: Schedules;
   readonly starts: Starts;
+  readonly accounts: Accounts;
 
   constructor(sql: Sql, now: () => number) {
     this.sql = sql;
@@ -209,6 +245,7 @@ export class Teams {
     this.documents = new Documents(sql, now);
     this.schedules = new Schedules(sql, now);
     this.starts = new Starts(sql, now);
+    this.accounts = new Accounts(sql);
   }
 
   /** The first team, so a new home can be used at once. */
@@ -220,13 +257,13 @@ export class Teams {
   // ---------- What a job is given ----------
 
   /** Written on the job when it is made. The home sends nothing that isn't on this list. rulesOf: take the rules of that list. */
-  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value): string {
+  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value, picture?: true): string {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
       // A checker works from the team's rules alone.
       lessons: rulesOf === undefined ? this.lessons(teamId, agentId).map((r) => Number(r.id)) : [],
-      reads, tools: this.tools(agentId), asks: this.tools(agentId, "asks"),
+      reads, tools: this.toGive(agentId), asks: this.tools(agentId, "asks"), ...(picture ? { picture } : {}),
     };
     return JSON.stringify(gets);
   }
@@ -244,6 +281,11 @@ export class Teams {
     };
   }
 
+  /** Whether a job makes pictures. */
+  paints(list: Value): boolean {
+    return (JSON.parse(String(list)) as Gets).picture === true;
+  }
+
   /** The notes and files on a job's list. */
   reads(list: Value): Listed[] {
     return (JSON.parse(String(list)) as Gets).reads ?? [];
@@ -251,8 +293,45 @@ export class Teams {
 
   // ---------- Ringkeeper Connect ----------
 
-  /** What an agent may look up, or ask the user to change. */
+  /** What an agent may look up, or ask the user to change: what was ticked by itself, and all that its ticked accounts let
+   * it look up. One that was ticked for looking and may change something now is out, and the other way round. */
   tools(agentId: number, kind: Kind = "tools"): string[] {
+    const one = this.alone(agentId, kind);
+    if (one.includes(WEB)) return one;
+    const client = this.clientOf(agentId);
+    const known = new Map([...new Set(one.map(connectionOf))].map((c) => [c, this.accounts.actions(client, c)]));
+    const still = one.filter((n) => known.get(connectionOf(n))?.[n] !== (kind === "tools" ? "change" : "look"));
+    return kind === "asks" ? still : [...new Set([...still, ...this.accounts.looks(client, agentId)])].toSorted();
+  }
+
+  /** The same for a new job. Of a ticked account it gets what every computer with that account has. Otherwise one computer
+   * that knows a newer action would be the only one that can do the job. */
+  private toGive(agentId: number): string[] {
+    const all = this.tools(agentId), by = new Set(this.accounts.ticked(agentId).map((t) => t.account));
+    if (!by.size) return all;
+    const client = this.clientOf(agentId), one = new Set(this.alone(agentId, "tools")), mine = this.tie("agent", agentId);
+    const on = new Map([...by].map((account) => {
+      const only = this.tie("connection", client, account);
+      return [account, this.links(client).filter((l) => !l.link.problem && (!mine || mine.includes(l.helper)) && (!only || only.includes(l.helper)))
+        .map((l) => new Set(l.link.tools.filter((t) => !t.changes && connectionOf(t.name) === account).map((t) => t.name))).filter((has) => has.size)] as const;
+    }));
+    return all.filter((n) => one.has(n) || (on.get(connectionOf(n)) ?? []).every((has) => has.has(n)));
+  }
+
+  /** For the lead: what a member can look things up in. */
+  looksIn(agentId: number): string[] {
+    const client = this.clientOf(agentId);
+    const with_ = this.accounts.ticked(agentId).filter((t) => this.accounts.looks(client, agentId).some((n) => connectionOf(n) === t.account));
+    const by = new Set(with_.map((t) => t.account));
+    return [...with_.map((t) => this.accounts.name(client, t.account)), ...this.tools(agentId).filter((n) => !by.has(connectionOf(n)))];
+  }
+
+  private clientOf(agentId: number): number {
+    return Number(this.sql("SELECT t.client_id FROM agents a JOIN teams t ON t.id = a.team_id WHERE a.id = ? LIMIT 1", agentId)[0]?.client_id ?? 0);
+  }
+
+  /** What the user ticked one by one, or "web". */
+  private alone(agentId: number, kind: Kind): string[] {
     const r = this.sql(`SELECT tools FROM ${TICKED[kind]} WHERE agent_id = ?`, agentId)[0];
     return r ? (JSON.parse(String(r.tools)) as string[]) : [];
   }
@@ -350,11 +429,11 @@ export class Teams {
     for (const l of all) {
       if (!l || typeof l !== "object" || !clients.has(l.client)) continue;
       const tools = (Array.isArray(l.tools) ? l.tools : []).filter((t) => t && typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name)).slice(0, MAX_TOOLS_SHOWN)
-        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const } : {}), ...(t.google === true ? { google: true as const } : {}) }))
+        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const, ...(t.unsure === true ? { unsure: true as const } : {}) } : {}), ...(t.google === true ? { google: true as const } : {}) }))
         // Google's are only for reading.
         .filter((t) => !(t.google && t.changes));
       const link: ToolLink = {
-        client: l.client, as: told(l.as, 100), tools, left: { google: count(l.left?.google), web: count(l.left?.web) },
+        client: l.client, as: told(l.as, 100), tools, left: { google: count(l.left?.google), web: count(l.left?.web), ...(count(l.left?.keys) ? { keys: count(l.left?.keys) } : {}) },
         problem: l.problem === "closed" || l.problem === "client" ? l.problem : "", note: told(l.note, 300),
       };
       now.set(l.client, JSON.stringify(link));
@@ -377,7 +456,19 @@ export class Teams {
       this.known.delete(`${helper}/${client}`);
       changed = true;
     }
+    // Also when nothing changed: the home may be newer than what it knows.
+    for (const l of all) if (l && typeof l === "object" && clients.has(l.client)) this.hear(l.client);
     return changed;
+  }
+
+  private hear(client: number): void {
+    const links = this.links(client).map((l) => l.link);
+    this.accounts.hear(client, links.filter((l) => !l.problem), links.every((l) => !l.problem && !l.note));
+  }
+
+  /** After an update of the home: what its computers said before. */
+  hearAll(): void {
+    for (const c of this.sql("SELECT DISTINCT client_id FROM links")) this.hear(Number(c.client_id));
   }
 
   /** Every computer's link to one client, with what is wrong there in words. */
@@ -409,7 +500,7 @@ export class Teams {
 
   /** The models there are to choose from for each AI, from what the computers said. OpenRouter has too many to list. */
   models(): Record<string, Model[]> {
-    const all: Record<string, Model[]> = { Claude: CLAUDE_MODELS.filter((m) => m.id !== CLAUDE_STANDARD) };
+    const all: Record<string, Model[]> = { Claude: CLAUDE_MODELS.slice() };
     for (const h of this.sql("SELECT ais, models FROM helpers WHERE status = 'paired' ORDER BY id")) {
       const has = JSON.parse(String(h.ais)) as string[];
       for (const [ai, more] of Object.entries(JSON.parse(String(h.models)) as Record<string, Model[]>)) {
@@ -439,13 +530,14 @@ export class Teams {
     if (!t) return null;
     const links = this.links(Number(t.client_id));
     return {
-      links: links.map((l) => ({ computer: l.computer, as: l.link.as, tools: l.link.tools.filter((x) => !x.changes).length, changes: l.link.tools.filter((x) => x.changes).length, left: l.link.left, problem: l.problem, note: l.link.note })), offers: offers(links),
+      links: links.map((l) => ({ computer: l.computer, as: l.link.as, tools: l.link.tools.filter((x) => !x.changes).length, changes: l.link.tools.filter((x) => x.changes).length, left: l.link.left, problem: l.problem, note: l.link.note })), offers: this.offered(Number(t.client_id), links),
       id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
-        id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null, mainModel: String(a.main_model), backupModel: String(a.backup_model),
-        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks"), tied: this.tiedTo(this.tie("agent", Number(a.id))),
+        id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), ...shownAi(a),
+        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.alone(Number(a.id), "tools"), asks: this.alone(Number(a.id), "asks"),
+        accounts: this.accounts.ticked(Number(a.id)).map((x) => ({ ...x, name: this.accounts.name(Number(t.client_id), x.account) })), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
-      models: this.models(),
+      ais: this.teamAis(id), notHere: this.isOwn(id) ? [] : this.connected().filter((ai) => OWN_ONLY.includes(ai)), dataChecked: DATA_CHECKED, levels: { words: levelWords(this.ais()), checked: LEVELS_CHECKED }, models: this.models(),
       // Only computers have a key. The home itself, which may be among them, does no job that is tied.
       computers: this.sql("SELECT id, name FROM helpers WHERE status = 'paired' AND key_hash IS NOT NULL ORDER BY id").map((h) => ({ id: Number(h.id), name: String(h.name) })),
       connections: this.connections(Number(t.client_id)),
@@ -469,7 +561,7 @@ export class Teams {
   agentPage(teamId: number, agentId: number): AgentPage | null {
     const a = this.agents(teamId).find((x) => Number(x.id) === agentId);
     return a ? {
-      id: agentId, name: String(a.name), role: String(a.role), version: Number(a.version), instructions: String(a.instructions), mainAi: String(a.main_ai), backupAi: a.backup_ai as string | null, mainModel: String(a.main_model), backupModel: String(a.backup_model),
+      id: agentId, name: String(a.name), role: String(a.role), version: Number(a.version), instructions: String(a.instructions), ...shownAi(a),
       skills: this.skills(agentId).map((s) => ({ id: Number(s.id), version: Number(s.version), title: String(s.title), text: String(s.text) })),
     } : null;
   }
@@ -492,6 +584,7 @@ export class Teams {
       case "save-skill": return this.saveSkill(sent);
       case "remove-skill": return this.removeSkill(sent);
       case "save-tools": return this.saveTools(sent);
+      case "seen-actions": return this.seenActions(sent);
       case "save-tie": return this.saveTie(sent);
       case "save-rule": return this.saveRule(sent);
       case "remove-rule": return this.removeRule(sent);
@@ -532,6 +625,7 @@ export class Teams {
     if (this.sql("SELECT 1 FROM teams WHERE client_id = ? LIMIT 1", id).length) throw new Problem("This client has or had a team, so it stays with that team's work.");
     this.sql("DELETE FROM links WHERE client_id = ?", id);
     this.sql("DELETE FROM ties WHERE what = 'connection' AND id = ?", id);
+    this.sql("DELETE FROM accounts WHERE client_id = ?", id);
     this.sql("DELETE FROM clients WHERE id = ?", id);
     return { id };
   }
@@ -540,6 +634,8 @@ export class Teams {
     this.client(client);
     this.freeTeamName(client, name, null);
     const id = Number(this.sql("INSERT INTO teams (client_id, name, limits) VALUES (?, ?, ?) RETURNING id", client, name, JSON.stringify(DEFAULT_LIMITS))[0].id);
+    this.allowLikeOthers(id, client);
+    this.allowBefore();
     this.addAgent(id, "Lead", "lead", LEAD);
     this.addAgent(id, "Mia", "member", MEMBER);
     if (reviewer) this.addReviewer(id);
@@ -607,6 +703,7 @@ export class Teams {
   designer(client: unknown): Row {
     this.client(client);
     const team = this.sql("INSERT INTO teams (client_id, name, limits, removed) VALUES (?, 'New team', ?, 1) RETURNING *", Number(client), JSON.stringify({ jobs: 1, atOnce: 1, minutes: 20, waitingDays: 2, sendBacks: 0 }))[0];
+    this.allowLikeOthers(Number(team.id), Number(client));
     this.addAgent(Number(team.id), "Lead", "lead", DESIGNER);
     return team;
   }
@@ -631,7 +728,17 @@ export class Teams {
       waitingDays: whole(sent.waitingDays, "The most days of waiting", 1, 30),
     };
     this.sql("UPDATE teams SET name = ?, limits = ? WHERE id = ?", name, JSON.stringify(limits), team.id);
+    if (sent.ais !== undefined) this.allow(team, sent.ais);
     return { id: Number(team.id) };
+  }
+
+  private allow(team: Row, sent: unknown): void {
+    const all = this.teamAis(Number(team.id));
+    const on = Array.isArray(sent) ? sent.map(String) : [];
+    if (!on.every((ai) => all.some((x) => x.ai === ai))) throw new Problem("Choose the AIs from the list.");
+    const lost = all.find((x) => x.by.length && !on.includes(x.ai));
+    if (lost) throw new Problem(`${lost.by[0]} works with ${lost.ai}. Choose another AI there first.`);
+    this.sql("UPDATE teams SET ais = ? WHERE id = ?", JSON.stringify(on), team.id);
   }
 
   private removeTeam(sent: Sent): { id: number } {
@@ -651,22 +758,97 @@ export class Teams {
     const before = sent.id === undefined ? null : this.agent(team, sent.id);
     const others = this.agents(team).filter((a) => a.id !== before?.id);
     if (others.some((a) => same(a.name, name))) throw new Problem(`There is already someone called ${name} in this team.`);
-    const known = ["any", ...this.ais(), ...(before ? [String(before.main_ai), String(before.backup_ai)] : [])];
-    const main = String(sent.mainAi ?? "any");
-    const backup = sent.backupAi ? String(sent.backupAi) : null;
-    if (!known.includes(main) || (backup && !known.includes(backup))) throw new Problem("Choose an AI from the list.");
-    if (backup && main === "any") throw new Problem("With any AI there is no backup to choose: another one can always go on.");
-    if (backup === main) throw new Problem("The backup has to be another AI than the main one.");
-    const model = this.model(main, sent.mainModel, before && [before.main_ai, before.main_model]);
-    const second = this.model(backup, sent.backupModel, before && [before.backup_ai, before.backup_model]);
-    if (!before) return { id: this.addAgent(team, name, "member", how, main, backup, model, second) };
+    const ai = this.chosenAi(sent, before);
+    const not = this.isOwn(team) ? undefined : [ai.main, ...ai.backups.map((b) => b.ai)].find((x) => OWN_ONLY.includes(x));
+    if (not) throw new Problem(`${not} may learn from what it gets, so it never works for a client. Choose another AI.`);
+    if (!before) return { id: this.addAgent(team, name, "member", how, ai) };
     // The same again, for example because our answer was lost: nothing to do.
-    if (before.name === name && before.instructions === how && before.main_ai === main && before.backup_ai === backup && before.main_model === model && before.backup_model === second) return { id: Number(before.id) };
+    if (before.name === name && before.instructions === how && JSON.stringify(ai) === JSON.stringify(aiOf(before))) return { id: Number(before.id) };
     if (Number(before.version) !== sent.version) throw new Problem(CHANGED);
     this.sql("UPDATE agents SET current = 0 WHERE id = ? AND version = ?", before.id, before.version);
-    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai, main_model, backup_model) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
-      before.id, Number(before.version) + 1, team, name, before.role, how, main, backup, model, second);
+    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, main_model, main_effort, level, backups, pictures) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+      before.id, Number(before.version) + 1, team, name, before.role, how, ai.main, ai.model, ai.effort, ai.level, JSON.stringify(ai.backups), Number(ai.pictures));
     return { id: Number(before.id) };
+  }
+
+  /** Which AI does an agent's work, how well, and who goes on when it can't. Naming one here is the user's yes to it for this team. */
+  private chosenAi(sent: Sent, before: Row | null): ChosenAi {
+    const was = before && aiOf(before);
+    const known = [...this.ais(), ...(was ? [was.main, ...was.backups.map((b) => b.ai)] : [])];
+    const main = String(sent.mainAi ?? "any");
+    const wanted = (Array.isArray(sent.backups) ? sent.backups : sent.backupAi ? [{ ai: sent.backupAi, model: sent.backupModel }] : []) as Partial<Backup>[];
+    if (main !== "any" && !known.includes(main)) throw new Problem("Choose an AI from the list.");
+    if (wanted.length && main === "any") throw new Problem("With any AI there is no backup to choose: another one can always go on.");
+    if (wanted.length > MAX_BACKUPS) throw new Problem(`An agent can have at most ${MAX_BACKUPS} backups.`);
+    const level = sent.level ?? was?.level ?? "standard";
+    if (!isLevel(level)) throw new Problem("Choose a level from the list.");
+    const effort = (v: unknown) => {
+      if (v !== undefined && v !== "" && !isEffort(v)) throw new Problem("Choose how hard it thinks from the list.");
+      return isEffort(v) ? v : "";
+    };
+    const backups = wanted.map((b): Backup => {
+      const ai = String(b?.ai ?? "");
+      if (!known.includes(ai)) throw new Problem("Choose an AI from the list.");
+      const old = was?.backups.find((x) => x.ai === ai);
+      return { ai, model: this.model(ai, b.model, old ? [ai, old.model] : null), effort: effort(b.effort) };
+    });
+    if (new Set([main, ...backups.map((b) => b.ai)]).size <= backups.length) throw new Problem("Each backup has to be another AI than the main one and the other backups.");
+    return { level, main, model: this.model(main, sent.mainModel, was && [was.main, was.model]), effort: main === "any" ? "" : effort(sent.mainEffort), backups,
+      // Only a member makes anything.
+      pictures: (sent.pictures === undefined ? !!was?.pictures : sent.pictures === true) && (!before || before.role === "member") };
+  }
+
+  /** Which AIs an agent without a chosen one may use for this team. Until the user ticks them, those that cost nothing extra.
+   * One that costs money for each question needs a yes: a tick, or for the user's own work the key they gave the home.
+   * Choosing an AI for a member is a yes for the team too, and the form says so. */
+  mayUse(team: number): (ai: string) => boolean {
+    const [t] = this.sql("SELECT t.ais, t.removed, c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team);
+    const list = t.ais === null ? null : (JSON.parse(String(t.ais)) as string[]);
+    const keys = t.own || t.removed ? this.homeAis() : [];
+    const named = this.agents(team).flatMap(namedBy);
+    return (ai) => (!!t.own || !OWN_ONLY.includes(ai)) && (named.includes(ai) || (list ? list.includes(ai) : keys.includes(ai) || !NEEDS_YES.includes(ai)));
+  }
+
+  /** The AIs the user gave the home a key for. */
+  private homeAis(): string[] {
+    const own = JSON.parse(String(this.sql("SELECT value FROM settings WHERE key = 'own'")[0]?.value ?? "null"));
+    return own ? JSON.parse(String(this.sql("SELECT ais FROM helpers WHERE id = ?", own.id)[0].ais)) : [];
+  }
+
+  /** Whether a team does the user's own work, and no client's. */
+  isOwn(team: number): boolean {
+    return Number(this.sql("SELECT c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team)[0].own) === 1;
+  }
+
+  /** The AIs of the computers and of the home itself. */
+  connected(): string[] {
+    return [...new Set(this.sql("SELECT ais FROM helpers WHERE status = 'paired' ORDER BY id").flatMap((h) => JSON.parse(String(h.ais)) as string[]))];
+  }
+
+  /** The AIs of one team for its page: what it may use, and who has one of their own. */
+  private teamAis(team: number): TeamPage["ais"] {
+    const may = this.mayUse(team), connected = this.connected();
+    const named = this.agents(team).flatMap((a) => namedBy(a).map((ai) => ({ ai, name: String(a.name) })));
+    const own = this.isOwn(team);
+    return [...new Set([...this.ais(), ...named.map((n) => n.ai)])].filter((ai) => own || !OWN_ONLY.includes(ai)).map((ai) => ({ ai, connected: connected.includes(ai), paid: PAID.includes(ai), on: may(ai), by: [...new Set(named.filter((n) => n.ai === ai).map((n) => n.name))], data: dataUse(ai) }));
+  }
+
+  /** Another team for a client that has one already: it may use what the user allowed for that client before. An AI that
+   * came since isn't among it, although it is connected now. */
+  private allowLikeOthers(team: number, client: number): void {
+    const others = this.sql("SELECT t.id FROM teams t JOIN clients c ON c.id = t.client_id WHERE c.id = ? AND c.own = 0 AND t.id <> ? AND t.removed = 0 AND t.ais IS NOT NULL", client, team).map((t) => this.mayUse(Number(t.id)));
+    if (others.length) this.sql("UPDATE teams SET ais = ? WHERE id = ?", JSON.stringify(this.ais().filter((ai) => others.some((may) => may(ai)))), team);
+  }
+
+  /** For homes from before teams had such a list: a client's team goes on with what it could use, and nothing new is added
+   * by itself. Something that costs money isn't assumed for a client.
+   * paid: also keep what the user's own work used, for a home from before. */
+  allowBefore(paid = false): void {
+    const now = this.connected();
+    if (!now.length) return;
+    const free = now.filter((a) => !NEEDS_YES.includes(a));
+    if (free.length) this.sql("UPDATE teams SET ais = ? WHERE ais IS NULL AND removed = 0 AND client_id IN (SELECT id FROM clients WHERE own = 0)", JSON.stringify(free));
+    if (paid && now.some((a) => PAID.includes(a))) this.sql("UPDATE teams SET ais = ? WHERE ais IS NULL AND removed = 0", JSON.stringify(now));
   }
 
   private removeAgent(sent: Sent): { id: number } {
@@ -727,18 +909,29 @@ export class Teams {
     const a = this.agent(Number(team.id), sent.agent);
     const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((n): n is string => typeof n === "string"))].toSorted() : []);
     const both = (v: unknown): Record<Kind, string[]> => ({ tools: names((v as Sent | undefined)?.tools), asks: names((v as Sent | undefined)?.asks) });
-    const now = { tools: this.tools(Number(a.id)), asks: this.tools(Number(a.id), "asks") };
-    const want = both(sent);
+    const id = Number(a.id), client = Number(team.client_id);
+    const ticked = (v: unknown): Ticked[] => (Array.isArray(v) ? (v as Partial<Ticked>[]).filter((x) => x && typeof x.account === "string").map((x) => ({ account: x.account!, off: names(x.off) })).toSorted((x, y) => (x.account < y.account ? -1 : 1)) : []);
+    const had = this.accounts.ticked(id);
+    const now = { tools: this.alone(id, "tools"), asks: this.alone(id, "asks"), accounts: had };
+    // A page from before there were accounts says nothing about them, so they stay.
+    const all = (v: unknown) => ({ ...both(v), accounts: (v as Sent | undefined)?.accounts === undefined ? had : ticked((v as Sent).accounts) });
+    const want = all(sent);
     if (JSON.stringify(want) === JSON.stringify(now)) return { id: Number(a.id) };
-    if (JSON.stringify(both(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
-    if (a.role === "reviewer" && want.tools.length + want.asks.length) throw new Problem("A reviewer judges what is written, so it can't look things up or ask for changes.");
+    if (JSON.stringify(all(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
+    if (a.role === "reviewer" && want.tools.length + want.asks.length + want.accounts.length) throw new Problem("A reviewer judges what is written, so it can't look things up or ask for changes.");
     // A change belongs to a result, and the lead makes none.
     if (a.role === "lead" && want.asks.length) throw new Problem("The lead only gives out work, so it can't ask for changes. Tick these for a member.");
     if (want.tools.length + want.asks.length > MAX_AGENT_TOOLS) throw new Problem(`An agent can have at most ${MAX_AGENT_TOOLS} of these. What each one does goes along with every question to the AI.`);
     const web = want.tools.includes(WEB);
     // The lead sees what every member found, also in the client's tools.
     if (web && a.role === "lead") throw new Problem("The lead sees everything the team finds, so it can't read the web. Choose it for a member.");
-    if (web && want.tools.length + want.asks.length > 1) throw new Problem(`${a.name} can read the web or use the client's tools, never both. A web page could talk an agent into giving away what it found in the client's tools. Use two members.`);
+    if (web && want.tools.length + want.asks.length + want.accounts.length > 1) throw new Problem(`${a.name} can read the web or use the client's tools, never both. A web page could talk an agent into giving away what it found in the client's tools. Use two members.`);
+    const here = new Map(this.accounts.all(client).map((x) => [x.account, x.actions]));
+    if (new Set(want.accounts.map((x) => x.account)).size !== want.accounts.length) throw new Problem(CHANGED);
+    for (const x of want.accounts) {
+      const before = had.find((h) => h.account === x.account);
+      if ((!here.has(x.account) && !before) || x.off.some((n) => !here.get(x.account)?.[n] && !before?.off.includes(n))) throw new Problem("One of these isn't there any more. Reload the page.");
+    }
     // Only what this team's own client has. One that is ticked already may stay while its computer is away.
     const there = offers(this.links(Number(team.client_id)));
     for (const kind of ["tools", "asks"] as const) {
@@ -747,7 +940,25 @@ export class Teams {
       if (want[kind].length) this.sql(`INSERT OR REPLACE INTO ${TICKED[kind]} (agent_id, tools) VALUES (?, ?)`, a.id, JSON.stringify(want[kind]));
       else this.sql(`DELETE FROM ${TICKED[kind]} WHERE agent_id = ?`, a.id);
     }
+    this.accounts.tick(id, want.accounts);
     return { id: Number(a.id) };
+  }
+
+  /** The user read what is new in an account. */
+  private seenActions(sent: Sent): { id: number } {
+    const client = this.client(sent.client);
+    this.accounts.seen(client, String(sent.account), Array.isArray(sent.names) ? sent.names.map(String) : []);
+    return { id: client };
+  }
+
+  accountNews(): AccountNews[] {
+    return this.accounts.news();
+  }
+
+  /** What can be ticked, with what is known of an account whose computer is away. */
+  private offered(client: number, links: ReturnType<Teams["links"]>): (ToolOffer & { on: string[] })[] {
+    const now = offers(links), there = new Set(now.map((o) => o.name));
+    return [...now, ...this.accounts.all(client).flatMap((a) => Object.entries(a.actions).filter(([n]) => !there.has(n)).map(([name, kind]) => ({ name, from: a.name, about: "", ...(kind === "change" ? { changes: true as const } : {}), on: [] })))];
   }
 
   /** A changed rule is a new one that replaces the old one, so a job can always show the rule it was given. */
@@ -975,13 +1186,13 @@ export class Teams {
     return a;
   }
 
-  private addAgent(team: number, name: string, role: "lead" | "member" | "reviewer", how: string, main = "any", backup: string | null = null, model = "", second = ""): number {
+  private addAgent(team: number, name: string, role: "lead" | "member" | "reviewer", how: string, ai: ChosenAi = ANY_AI): number {
     if (role === "reviewer" && this.reviewer(team)) throw new Problem("This team already has a reviewer.");
     if (role === "member" && this.agents(team).filter((a) => a.role === "member").length >= MAX_MEMBERS) throw new Problem(`A team can have at most ${MAX_MEMBERS} members besides the lead.`);
     // "any": whichever AI the helper has. An agent set to one AI waits for a computer that has it.
     return Number(this.sql(
-      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, backup_ai, main_model, backup_model)
-       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, main, backup, model, second)[0].id);
+      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, main_model, main_effort, level, backups, pictures)
+       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, ai.main, ai.model, ai.effort, ai.level, JSON.stringify(ai.backups), Number(ai.pictures))[0].id);
   }
 
   private skills(agent: number): Row[] {

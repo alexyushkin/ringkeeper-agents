@@ -3,6 +3,8 @@
   "name": "ringkeeper-agents",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // The home reads web pages. With this, a site in the same account counts as any other one, with its own protection in front.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   // One address is enough. Otherwise every version gets another public one.
   "preview_urls": false,

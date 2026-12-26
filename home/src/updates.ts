@@ -109,7 +109,7 @@ export class Updates {
     try {
       const r = await this.send(`${this.place() ?? RELEASES}/home.json`, { method: "GET", headers: { Accept: "application/json" } }, AbortSignal.timeout(MINUTE / 4));
       const v = r.status === 200 && r.text.length < 100_000 ? (JSON.parse(r.text) as Record<string, unknown>) : null;
-      if (v && typeof v.version === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(v.version)) newest = { version: v.version, about: String(v.about ?? "").slice(0, 3_000) };
+      if (v && typeof v.version === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(v.version)) newest = { version: v.version, about: String(v.news ?? v.about ?? "").slice(0, 3_000) };
     } catch {
       // Not there, or not readable: it looks again later.
     }

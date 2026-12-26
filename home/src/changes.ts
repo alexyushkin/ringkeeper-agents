@@ -184,6 +184,13 @@ export class Changes {
       a.client_id, a.tool, a.mark, a.id, JSON.stringify(states))[0];
   }
 
+  /** Whether exactly the same was already made in this work, or is waiting to be made for another result. */
+  isIn(a: Row): "made" | "asked for" | null {
+    const [same] = this.sql("SELECT status FROM actions WHERE run_id = ? AND client_id = ? AND tool = ? AND mark = ? AND id <> ? AND (status = 'done' OR (status IN ('asked', 'approved', 'started', 'unsure') AND NOT (task_id = ? AND n = ?))) ORDER BY status = 'done' DESC LIMIT 1",
+      a.run_id, a.client_id, a.tool, a.mark, a.id, a.task_id, a.n);
+    return !same ? null : same.status === "done" ? "made" : "asked for";
+  }
+
   /** One that is exactly the same may have gone through and nobody has looked yet. */
   locked(a: Row): boolean {
     // One that came from a file without its details, because its work read from Google, could be the same.

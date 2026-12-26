@@ -78,10 +78,66 @@ With these choices:
 - **Work that read from Google suggests no lessons.** They would outlast the 30 days.
 - **Alerts can't be tried on a real phone** until the home is in the owner's Cloudflare account, which needs the owner's OK.
 
+**The order after 0.1.6, decided on December 25, 2026, and replaced below.** The switch, the change in Connect and the other AIs are done. Each real test still needs the owner's OK, with the number of questions stated first.
+
+1. A real account with one tick, only looking: Notion, in the owner's own account.
+2. One real switch to a backup, on a harmless job. It is the newest and riskiest part, and it has only run with made-up AIs.
+3. Connect says whether an action looks or changes, in Connect's own repo. Every client account depends on it, and guessing means extra approvals.
+4. One other person sets everything up from zero, without the owner's help. Every place they get stuck is written down and fixed.
+5. OpenRouter for real. It is built, so it is proven before more is built.
+6. More AIs, as separate versions:
+   - First the allowed AIs for each client and the spending limit. A new AI is off for every client.
+   - Then one connector for services in the OpenAI format, with MiniMax and Gemini. The owner's MiniMax key is only for own projects and practice. Gemini is tested for real with a free key and made-up data, not only with stand-ins.
+   - Gemini's paid key stays off until the owner allows it for a client. It is never used for work that read from Google Workspace: we delete that after 30 days, and Gemini would keep it for 55. Google's rules are checked before that is ever changed.
+   - Then pictures. One is tried with Codex first. If it doesn't work without a window on Windows, the work stops there and the owner hears it.
+   - Then keys for ChatGPT's models, Gemini, Grok and MiniMax in the home itself, which the owner asked for on December 25, 2026: with every computer off, the agents should still work.
+   - Grok's program stays out. It can't be locked to one folder on Windows, and that breaks our own rule.
+
+**The order after 0.1.16, decided on December 26, 2026.** It takes the place of what was left of the order above. Before each real test the owner hears the number of questions and says yes.
+
+1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in.
+2. **A real pilot with what 0.1.16 has**, in the owner's own home. What it looks for and its rules stay in that team's instructions, never in this repo. A lead, a researcher with the web on Claude, and a reviewer: at most 30 questions, public sources only, nobody is contacted, nothing goes into another tool, and the owner checks every result by hand. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
+3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same things again, and leaves a text instead of rows.
+4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
+5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
+
+**Not now:** running code, permanent work folders, browser control, direct access to databases, a dashboard, or a wizard that designs whole teams. The box that proposes a team from a description has been there since M4. It stays as it is.
+
+**No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
+
+**Lists, as the owner decided them on December 26, 2026:**
+
+1. **They work for any subject.** The owner chooses the columns, one row for each thing, and they are suggested from a description. No columns for one trade are built in. Tests use a made-up bakery's suppliers.
+2. **Each value has a mark:** "From a source", "Assumed", "Unknown" or "Checked by you". Only the owner sets the last one. Nothing says "confirmed", because the app only knows that a page was opened. The reviewer doesn't see the marks, as with results today.
+3. **Code finds duplicates by one chosen column, not an AI**, and cleans values up first. A company's website: only the domain, without www. Phone numbers: digits only, with the same country code, and the list has one country. Names: without capitals, extra spaces and endings such as Inc or LLC. The value is shown as it was found. A page on a social network or in a directory doesn't count as a company's website.
+4. **If only the name matches, or the column is empty, nothing is merged.** Both rows are saved and marked, and the question waits under "Needs you". The answer is remembered.
+5. **A new fact updates its row.** A newer value from a source may replace an older one from a source, or an assumed one. An assumed value never replaces one from a source. If the new source is older or has no date, the current value stays and the owner sees both. Nothing replaces what the owner typed or checked.
+6. **Old values stay in the history** with their source and date, and the owner can undo a change. A deleted row isn't added again.
+7. **Agents can ask for rows by any column.** The home filters, sends only the rows that match, up to a limit, and says how many more there are. The job lists which lists its member may ask, and the home checks that at every question.
+8. **A job that adds rows gets only the part of the duplicate column that fits it**, up to a limit. Code still checks every new row against the whole list before saving.
+9. **A row is saved once the reviewer passed it**, without a yes for each one. Changes in a client's tools still need one every time. A finished row isn't made again after a stop or a switch to a backup.
+10. **A member with the web never gets client results, notes or lists.** A job that had client data saves only to client lists. A team with both kinds of members gets a warning on its page: the lead could still pass client data on in its own words.
+
+Work that read from Google saves nothing to a list. Text in a row is information, never an instruction. The owner can see, edit, delete and export rows as CSV. A team's file has the columns, never the rows.
+
+**Tests, at least:** the same company with and without www, two companies with the same name, a row with no website, the same update arriving twice, an older source arriving after a newer one, and a stop halfway through a list. Also two companies on the same social network, a deleted row that is found again, and a member with the web that asks for a client list.
+
+**What the code doesn't have yet for this.** Found before building, and agreed by the owner:
+
+- **No source has a date of its own.** The app only knows when a page was read, so rule 5 can't tell which source is older. The helper takes the date from the page where it has one. The same page read again later counts as newer. Any other page without a date changes nothing, and the owner sees both.
+- **Three more ways lead client data to a member with the web**, besides results, notes and lists: the request itself, what came with an event, and another team's answer that started the work. Another team's answer isn't given to such a member if that team had client data, or if that isn't clear. The request and events still are, because the work is often about them, and the warning in rule 10 names them.
+- **Nothing says yet which notes came from client data.** New ones are marked. An older note an agent wrote counts as client data if its team has the client's tools. What the owner adds can still be given to any member, as today.
+- **A job always makes as many results as the lead asked for.** That pushes an agent to fill a list with weak rows. A result may say that nothing more was found, and that makes no row.
+- **A team without a reviewer** has nobody to pass a row. The home's own checks count, as for results today, and the row is marked "Not reviewed", so the owner can filter for it.
+- **Notes are saved when a whole job is done.** Rows can't wait for that, or a stop would hold back the ones that passed. Each row is saved when it passes.
+- **The history says which action was used and how often, not on what.** So nobody can see there which page of a client's tool was opened. In Notion the helper holds an agent to pages that were named or found, since 0.1.17.
+
+**Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
+
 ## Chosen while building M1
 
 - **One AI call per result.** Each call gets the request, what's done and what to do next. That makes every result a safe stopping point for any AI, but costs more AI use than one long conversation. Look at this again with real AIs.
-- **"Any AI" is the default for a member.** The laptop switch only works on a laptop with a different AI if the member isn't tied to one. A member set to one AI waits for a computer that has it, because a backup may only step in when the main AI is out of capacity.
+- **"Any AI" is the default for a member.** The laptop switch only works on a laptop with a different AI if the member isn't tied to one. A member set to one AI waits for a computer that has it, because a backup never steps in only because a computer is off.
 - **A silent helper keeps its job for 5 minutes**, and after that until another helper takes it.
 - **The home puts a job's result together from what was saved**, not from what the AI says it did.
 - **Three failures in a row with nothing saved** stop the run and tell the user.
@@ -132,7 +188,7 @@ With these choices:
 - **You decide when the job has nothing else to do.** Your own version counts as it is: nobody checks it again. The points of the old version don't move to it, because they belonged to the old text.
 - **The lead's final answer is checked for your writing rules too**, but not for length. After 2 tries you get it anyway, with a word about what is wrong.
 - **Waiting for your decision is waiting**, so it stops after 7 days like any other. Everything finished is kept.
-- **A main AI counts as out of capacity** when it rests on at least one computer and no computer that is on could use it right now. Then the backup may take the job, on any computer that has it. A computer that is off doesn't hold the backup back, because it may stay off for days.
+- **A main AI counts as out** when something is wrong with it on at least one computer, and no computer that is on can use it or is still trying again. Then a backup may take the job, on any computer that has it. A computer that is off doesn't hold the backup back, because it may stay off for days. The reasons are under "Levels, backups and switching".
 - **The backup keeps the job it started**, also when the main AI is back. The next job goes to the main AI again.
 - **The lead can ask you at most 3 times for each request**, and is told to ask only if the work would go wrong otherwise. The work waits for your answer, and that counts as waiting. You can also let the lead decide.
 - **Your answer goes to the lead only.** It writes what matters into the members' jobs, so a member still gets only what its job lists. An answer never approves an action.
@@ -142,7 +198,7 @@ With these choices:
 - **Agents write notes too**, at most 3 short ones for each result. The team gets them when the job is finished, so a result that was sent back or dropped leaves none. The page says who wrote each one. They are facts for later work, never rules: text in a note or file can't make a rule, approve anything or share anything.
 - **A team keeps at most 100 notes and files**, and agents can fill only 50 of them. After that new notes from agents aren't kept, and the work page says so.
 - **The reviewer gets the files of the job and the notes the user wrote**, so it can compare a result with them. It never gets a note an agent wrote, not even one from another team. The maker's name is taken out of the user's notes, but a file is never changed.
-- **A note or file can be named as a source**, without a link. The home accepts only the name of one that the job was given.
+- **A note or file can be named as a source**, without a link. The home accepts only the name of one that the job was given. Any other name, a link that is no web address, or one without a date is left out, and the point that leaned on it counts as assumed. The answer itself is kept, because asking again would only use up more. Real Claude and Codex often name the notes in the job's own text that way (3 of 6 answers on December 25, 2026). The helper let those pass already, but the home refused them in work it does by itself.
 - **Sharing is one item with one team of the same client**, by a button. The other team reads it as it is now, also after a change, and can't change it or pass it on. Its AI isn't told which team it came from. Taking it back stops every job that starts later, but a job being worked on at that moment may have read it.
 - **Removing a note or file deletes its text.** Removing a team ends everything it shared.
 - **The reviewer knows that each point has a label**, checked or assumed, and that it can't see it. So it doesn't ask for one, even if the job does.
@@ -151,7 +207,7 @@ With these choices:
 - **The history names the AI each time a job starts**, not only when the backup steps in. Before, you could see it only on each result, so not for the lead's planning or the reviewer's checks.
 - **You can change any result that passed**, also after the work is over. Work already going on keeps the old text, except a lead's turn: that starts again, which costs one more question to the AI. A result that is being made or checked can't be changed until that is done.
 - **You can change the final answer** when the work is done. If you changed a result after it was written, the page says that the answer may still hold the old text.
-- **A run that ends early says how much is finished**, and how much of that nobody checked. It can't be continued yet: raise the limit and ask again.
+- **A run that ends early says how much is finished**, and how much of that nobody checked. Since 0.1.16 **Go on** carries it on from there, also after a problem or after you stopped it. Finished results stay, results that weren't checked are checked, and only what is missing is made. It gets the team's limits once more, and the button says how much that is. A change you had approved needs a new approval. Work whose Google content is gone can't go on.
 - **A text that says who made it** is found by patterns such as "I checked this on" with the name of an AI, the member or the computer, and only where there is a reviewer. In other languages than English only a signature with the name is noticed.
 
 ## Chosen while building M3
@@ -165,14 +221,28 @@ With these choices:
 - **Codex hears about tools only with one extra setting.** Otherwise it lists them only in its code runner, which stays off. Without that setting the tools work, but the real AI would never know they exist.
 
 - **Which client in Connect a team works for is chosen on the computer**, with `npm run helper -- link`, once for each client. The home only knows the choice. So nobody who gets into the home can point a team at another client, and neither can an AI.
+- **The app may suggest which client is which, and you confirm each one.** It suggests only if one name clearly fits and no other is close, on either side. With "Harbor Bakery" and "Harbor Bakery 2" it suggests nothing, even for the exact name. Nothing is used until you say yes.
+- **Next to each client you see whose accounts those are**, by the accounts' own names, such as an email address or the names of its bases. For that the helper asks each service one thing that only looks and needs no details. Not every service says. The answer stays in the app's window: it isn't kept, and neither the home nor an AI gets it.
 - **Every question to Connect names that client, and every answer has to be marked as that client's.** Anything else is thrown away. The helper never switches Connect's active client, so your other apps aren't affected.
 - **Connect's own messages stay on that computer.** They can name your other clients. The AI and the home get only the client's own data, and plain words when something doesn't work. The one exception is Connect's line about connections that don't work, which it writes for that client.
-- **An agent has nothing until you tick it**, on the team's page, at most 20. What each tool does goes along with every question to the AI. A new tick counts for new jobs. Taking one away also counts for jobs that haven't started. A reviewer gets none, and a copied agent starts without any.
-- **Only tools whose name clearly says they read are offered**, by the same word lists Connect uses to guard deletions. Anything unclear counts as a change, which only you can allow. A tool named wrongly by its maker could still change something: Connect doesn't pass on whether a tool only reads. Tools that run what the AI writes, such as SQL, count as a change too.
+- **An agent has nothing until you tick it**, on the team's page. A new tick counts for new jobs. Taking one away also counts for jobs that haven't started. A reviewer gets none, and a copied agent starts without any.
+- **One tick covers an account**, such as the client's Airtable: everything there that only looks something up. Under it you see each action in plain words and can switch single ones off. Changes don't come with the tick. Each one is switched on by itself, at most 20 for an agent, and still waits for your approval every time.
+- **The home remembers what each account could do and tells you what is new**, on the first page, until you press OK. A new action that only looks comes with the tick. A new one that changes something stays off. One that only looked before and may change something now is taken away at once. The other way round it stays off until you switch it on. An account nobody uses makes no news.
+- **While something is still starting or a computer is away, nothing counts as gone.** Where two computers say different things about an action, the stricter one counts. A new job gets only what every computer with that account has, so any of them can do it.
+- **With more than 20 actions, the AI gets two tools instead: one finds an action by words, the other uses it by name.** What each tool does goes along with every question, so a long list would use up your plan. Nothing else changes: only actions on the job's list work, and the filter and the list of what was used see the action itself. It hasn't been tried with real Claude or Codex yet.
+- **Ticks from before 0.1.5 stay as they are**, action by action. When you save that agent's page, they become one tick with the other actions switched off.
+- **What only looks is decided from several sides, and the strictest wins.** The name, what the tool says about itself, its fields, its own marks and what Connect takes it for. It only looks if at least two of them say so and none says otherwise. "Gets the messages and marks them as read" is a change. Anything unclear is a change too, which only you can allow. Connect 0.2.29 hands on neither the marks nor its own view, so for now it is the name, the text and the fields. A maker who calls and describes a tool wrongly could still mislead all of them. Tools that run what the AI writes, such as SQL, count as a change.
+- **Notion's fetch and search weren't offered at first, by mistake.** Fixed in 0.1.17. A yes/no field with "url" in its name counted as an address, advice on how to fill in a field counted as a change, and a sentence that says what search does not cover counted as Google's. Now a field for yes, no or a number is no address, such advice is left out, and what the tool itself does still counts, also among advice. Tested with Notion's real descriptions. Of 710 real actions of one client, only these two are newly offered.
+- **In Notion an agent opens only pages that the request or the lead's job names, or that a search in the same Notion found.** The helper checks that before each question. A page that another page links to, that came with an event or that a search only shows in its text isn't opened. Other addresses, also Notion's own such as `collection://`, aren't taken. The owner tried it on real data: the named page opened, other pages were refused, and a password line on the page was hidden. The tests use the shape of a real search answer. If Notion changes it and the helper can't read it, a page has to be named.
+- **A field that sounds like an ID but takes an address too gets only an ID**, in every service.
+- **Some other actions that only look are still hidden or count as a change, and that stays so for now.** Decided by the owner on December 26, 2026. One is fixed only when a real team needs it, one at a time, and each is tested with its real description. Looser rules for all of them at once could let a real change through.
+- **Tools that show or make keys, passwords or sign-in settings are never offered**, not even for asking. The home says how many there are.
+- **What comes back from every tool goes through a filter before the AI sees it.** It knows keys, tokens and passwords by their shape or by the name beside them. It is tested with 66 made-up kinds and with 51 ordinary texts it must leave alone. **It can't catch everything**: a password alone in a sentence, or a kind of key it doesn't know with nothing beside it, looks like any other word. That is why tools that show them aren't offered in the first place.
+- **The work's page says which tools each job used, how often, and how many keys or passwords of which kind the filter hid.** Never the thing itself. It is for you: no job and no reviewer gets it. A step that was stopped halfway isn't counted, because nothing of it is sent.
 - **Tools that can open any web address aren't offered**, because an agent has a client's tools or the web, never both.
 - **Of Google's, only its own tools are offered, and only those that clearly just read.** Connect says which ones are Google's own. Everything else that mentions Google stays out, such as Connect's older Google account tool, and so does everything that sends, shares or changes something there. The page says how many are left out.
 - **A tool you added in Connect for every client is offered too**, and says so. Connect can't tell what is in it, so check that before you tick it.
-- **A job goes only to a computer that has everything on its list**, for that client. If none has, the page says what is missing and where. Only such computers count when the home decides whether the main AI is out of capacity.
+- **A job goes only to a computer that has everything on its list**, for that client. If none has, the page says what is missing and where. Only such computers count when the home decides whether the main AI is out.
 - **If Connect is closed when a job starts, the job goes back without counting as failed**, and starts again when Connect is open. If it closes in the middle, the AI goes on without it and says what is missing.
 - **A tool can be named as a source, if it really gave an answer** for this job. The page then says that it was looked up in Connect. If an AI names one it never used, the helper drops the source and marks the point as assumed.
 - **The helper looks what Connect has** when it starts, every hour, and every minute while something is wrong. The home hears only of changes.
@@ -190,7 +260,7 @@ With these choices:
 - **A change needs no AI**, so a computer makes it next to its jobs, also when its AI has reached a limit. When you stop the helper in the middle of one, it waits for the answer first.
 - **An agent, or one connection of a client, can be tied to computers.** A connection's tie counts for every team of that client. If a job falls under two ties, only a computer in both gets it, and if there is none, the page says which ties clash. The lead and the reviewer can be tied too.
 - **A tie is looked at when work is given out**, not when the job is made, so it counts at once for jobs and approved changes that wait. A job being worked on is finished where it is. If it has to start again, the tie decides.
-- **Whether an AI is out of capacity is asked only of computers the job may go to.** So the backup AI takes over on a tied computer, never on another.
+- **Whether an AI is out is asked only of computers the job may go to.** So a backup takes over on a tied computer, never on another.
 - **Removing a computer doesn't open its work to the others.** The work waits, and the page says to choose another one. A computer added again counts as new.
 - **A copied agent has no tie**, like its tools.
 - **An agent that asks for a change also says where it would show**: one of its own look-up tools of the same connection, and what to ask it. Without that, looking stays with you.
@@ -286,6 +356,11 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 
 ## Open
 
+- **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. There is none yet.
+- One backup has taken over in a real run by the rules of 0.1.6, on December 25, 2026: Codex was signed out in the middle of a job, and Claude carried on (below). A limit was seen in M2. The other reasons for switching were tested with made-up AIs only.
+- Connect 0.2.30 hands on whether an action looks or changes. Its own code and the helper's were run next to each other on 56 made-up actions on December 26, 2026: 51 were judged as without it, and 5 that only look no longer need approval. With an older Connect the helper works it out alone. Neither has been tried with a real service.
+- Two separate computers, with one turned off in the middle of a job, and a save restored into a new home on Cloudflare, haven't been tried for real.
+
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.
 - Google's pages don't say whether sending an email to Claude or Codex counts as passing it on to somebody else, nor whether what an AI writes about it counts as Google's. The first needs an answer before others use this. The second is treated as yes.
 - What Google asks of an app that many people sign in with wasn't looked at. That sign-in is Connect's, and it has to be settled before a public launch.
@@ -298,9 +373,9 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - PDFs and pictures were tested with made-up ones. The real Claude Code and Codex passed a picture on to a made-up AI, but no real AI has looked at one. How much of a plan a picture uses isn't measured.
 - A PDF in Chinese, Japanese or Korean may come out with missing text, if it doesn't bring its own table of letters. You see the text after saving. Tables lose their columns.
 - A key or a private detail that can be seen in a picture isn't noticed, neither when you add it nor later.
-- Pictures on web pages can't be looked at, and Word and Excel files can't be read.
+- Pictures on web pages can't be looked at. Word and Excel files that you add are read since 0.1.12, only their text: no pictures, charts or comments, and nothing that is hidden in a sheet. Those behind a link on the web can't be read.
 - Pages that only show something after running a script look empty, and the AI hears that. Pages behind a sign-in can't be read.
-- A site's wishes for programs (robots.txt) aren't looked at. A page is opened only because an agent needs it for a job, but this should be decided before others use it.
+- A site's wishes for programs (robots.txt) are followed since 0.1.13, for the name `ringkeeperagents` and for everybody ([the rules](https://www.rfc-editor.org/rfc/rfc9309.html)). A page you name in your own request is opened anyway, because then it is you who asks for it. Tried with made-up sites only.
 - A member with the web still sees what its job says, and the notes and files you gave it. Client data in there could end up in a search or in a short address. Give such a member only what it needs.
 
 - Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet. Real AIs asked for one in the third real run, against a stand-in service.
@@ -310,16 +385,16 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - Alerts were tested with a made-up phone, on Cloudflare's simulator too. On December 25, 2026 the first real one arrived, on an iPhone, from a home on Cloudflare. No Android phone has shown one yet. The page's button was tried in a browser with made-up parts, because the one here blocks notifications.
 
 - The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
-- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
+- The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, and `.github/workflows/locks.yml` does the same on GitHub's machines whenever that code changes. On December 26, 2026 nothing got out for either program on Linux, a Mac or Windows. On GitHub's Windows servers Codex refused every file, its own too, because its newest lock isn't there. With the same version it works on a computer with Windows 11. So on an older Windows Codex may not be able to change a picture it made. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. The real AIs haven't used a tool yet, and Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
-- Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
+- Claude and Codex may change between versions. Since 0.1.13 the helper runs the lock check by itself, once for each version, before it gives that version any work. It takes about 10 seconds, asks no real AI and uses nothing of a plan. If something gets out, that AI isn't used there and you are told. If the check itself can't run, the AI is used as before. Both installed programs passed it on one Windows computer on December 25, 2026.
 - How much of a plan long files use isn't measured. A job with 10 results sends its files 10 times.
 - The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.
 - An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The app keeps its keys in the system's own key store. The helper as a command, such as on a server, still keeps them in a file only the user's account can read.
-- With several teams busy, a computer stays with the one it works for until none of that team's jobs is under way. Somebody with one computer and a very long request may want the others to get a turn.
-- A stopped helper keeps its jobs for up to 5 minutes. It could hand them back when stopped on purpose.
+- With several teams busy, a computer changes to the team that has waited longest after 10 minutes, once the jobs it has are finished. A single long job isn't cut off for that.
+- A helper that is stopped on purpose hands its jobs back at once. One that is cut off, or can't reach the home, keeps them for up to 5 minutes.
 
 ## Measured on Cloudflare
 
@@ -401,7 +476,7 @@ Not in it: a real phone, a real AI, and clocks that change for summer time, whic
 - **In the file:** clients, teams, agents, skills, rules, notes, files, pictures, schedules, work, results, changes and history. The list of tables and columns is in `home/src/saved.ts`, and a test fails if a new one isn't decided on.
 - **Not in it:** the password, the keys of computers, phones and alerts, and what each computer can reach. Computers are in it only by name, to show who did what.
 - **What was read from Google stays out**, with everything written since. A file can't delete itself after 30 days.
-- **The file isn't locked.** The page says so. A lock with a password can come later: a forgotten one would mean a lost home.
+- **A password locks the file, since 0.1.15, if the user types one.** It happens on their device (`home/public/lock/lock.mjs`), and the home never gets the password. AES-256-GCM, with a key made by [600,000 rounds of PBKDF2](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2). The field shows what is typed: a slip would mean a lost home, and so would a forgotten password. That is why it isn't required.
 - **Only into an empty home:** without work and without computers. Nothing there can be lost by mistake.
 - **Open work arrives stopped**, with everything finished. Approvals don't come along. The first home may still be running, and nothing may be done twice. A change that may have been made still has to be looked at first.
 - **Schedules arrive paused.** An agent kept to one computer stays kept to it, so its work waits until you choose again.
@@ -416,8 +491,9 @@ As read on December 25, 2026: OpenRouter's pages on [chat](https://openrouter.ai
 
 - **One piece of code asks both** (`home/src/shared/chat.ts`). It needs no program and no command line. The home can use it too, for work without a computer.
 - **A key without a spending limit is never used.** Teams work while nobody watches, and schedules start by themselves. Only the key's own limit surely stops the spending. OpenRouter lets you set one for each key.
-- **A used-up limit or empty credit counts as out of capacity**, so a backup can take over. A refused key doesn't.
-- **An agent that may use any AI** gets a plan first, then the paid key, then the local model. If a plan is signed out, the paid key can be used too. To rule that out, choose one AI for the agent.
+- **Where a vendor can't set one, the app counts** (`home/src/shared/spend.ts`, `helper/src/purse.ts`). Before each question it writes down the most that question can cost, and doesn't ask if that could go over the user's limit. Afterwards it counts the real cost from the vendor's price list. If nobody can say what a question cost, all that was set aside counts. A count that can't be read means no question until the user chooses the limit again. MiniMax and the paid Gemini key use this.
+- **A used-up limit or empty credit counts as out of capacity**, so a backup takes over at once. After a refused key it takes over too, for normal work once 10 minutes have passed.
+- **An agent that may use any AI** gets a plan first, then the paid key, then the local model. The paid key is used only if you allowed that AI for the team, also when a plan is signed out or at its limit. It is the same rule as for a backup, see [Levels, backups and switching](#levels-backups-and-switching).
 - **You choose the model.** A name that picks another model each time is refused, because nobody could tell what it costs. So is one that can't use tools.
 - **Only providers that don't keep or train on what is sent.** For work that read from Google, only those that keep nothing at all.
 - **What each question took is noted on the computer**, with its cost in dollars. What isn't said is noted as unknown.
@@ -436,27 +512,59 @@ As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.
 - **The home does the work itself, with an OpenRouter key you add for it.** To all rules about computers it is one more computer, so finished work is kept, a job has one owner, and limits count as always. Without a key, work waits, and the page says for which computer.
 - **Computers come first.** The home starts only when no computer that is on could do the job, for a whole minute. One that is busy counts as on. The minute is for a connection that drops for a moment, because the home's questions cost you money.
 - **A job it started it also finishes**, even if a computer comes back meanwhile. A moment later the computer gets the next one.
-- **It keeps to the AIs you chose.** It takes jobs for any AI or for OpenRouter. As a backup it steps in only when the main AI is out of capacity, never because the main one's computer is off.
-- **It has no web, no client's tools and makes no change.** Jobs that may need one of these wait for a computer. So do jobs tied to a computer, and checks of results with links, because it couldn't open them.
+- **It keeps to the AIs you chose.** It takes jobs for any AI, if the team may use OpenRouter, or for OpenRouter. As a backup it steps in by the same rules as any other, never because the main one's computer is off.
+- **It has no client's tools and makes no change.** Jobs that may need one of these wait for a computer. So do jobs tied to a computer. Since 0.1.14 it can read the web, see below.
 - **The key is locked in the home's storage, and what opens it is kept apart**, in the KV namespace that also has the keys for Google content. It is never shown again, never in the file of a saved home, and only the signed-in user can add it. Deleting it stops the home at once.
 - **One step at a time**, each with a timer of its own: Cloudflare allows 50 requests to others for one wake-up. A step stops after 10 minutes, below the 15 the object surely stays awake.
 - **At most 6 hours of its own work a day.** While it waits for an answer the home is awake, and that counts. A whole day would take about 11,000 of the 13,000 GB-seconds an account gets for free, and the account may hold more than this home. 6 hours take about 2,800.
 - **What it cost this month is on the first page.** A question without a known price is counted as unknown.
 
-Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
+**The web, since 0.1.14.** As read on December 25, 2026: Cloudflare's pages on [requests](https://developers.cloudflare.com/workers/runtime-apis/fetch/), [limits](https://developers.cloudflare.com/workers/platform/limits/) and [headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/).
+
+- **The same code decides what may be opened**, on a computer and in the home (`home/src/shared/pages.ts`): only public pages, no sign-in, each redirect checked, robots.txt followed, and only a page that was opened counts as a source. A member still has the web or a client's tools, never both. There is no new setting: it works for a member with **The web** once the home has a key.
+- **Cloudflare keeps private addresses out itself**, whatever a name points to. On a computer the helper has to do that.
+- **No search.** The member opens addresses it was given or knows, and follows links. OpenRouter sells a search. It costs extra, is still a beta, and its engines keep what is searched for by their own rules, so it would need its own OK for each client.
+- **No PDFs.** Reading them takes a large program that the home doesn't carry. A job that names one, or a check of one, waits for a computer.
+- **At most 42 requests in one step**, then the AI is asked to finish. Cloudflare's free plan allows 50, and each redirect counts. One page is cut after 1.5 MB.
+- **A site can see where your home runs.** Cloudflare adds a line (`CF-Worker`) to each request, and its pages name no way to leave it out.
+
+Reading pages was tried in Cloudflare's simulator with a made-up AI and one real public page. Not on the real Cloudflare yet, and not with a real AI.
+
+The rest was tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
+
+**More keys, on December 25, 2026.** The owner wants the agents to work with every computer off, and not only with OpenRouter.
+
+- **The home can have one key for each AI**: OpenAI, Gemini, Grok, MiniMax, a free Gemini key and OpenRouter. The desktop app takes OpenAI and Grok too. All of them are entries in one fixed list (`home/src/shared/vendors.ts`), so the home and the app ask them the same way, and a key only goes to its own vendor. A key that begins like another vendor's isn't sent at all.
+- **It looks like one more computer that has several AIs.** So everything about backups, limits, clients and Google holds without new rules: the next AI goes on when one is out of money, MiniMax and a free Gemini key never work for a client, and a client's team needs a tick.
+- **The home counts by itself** and stops before the limit the user chose, as the app does. It writes down the most a question can cost before it goes out. After a restart, a question nobody can account for counts in full.
+- **No model to choose, except for OpenRouter.** Each AI has a standard one, and an agent's level picks another. That keeps the form at a key and a limit.
+- **OpenAI and Grok never get what was read from Google Workspace**: both keep questions for 30 days.
+- **A plan still can't be used here.** Claude's and ChatGPT's plans work only in their own programs, with the user signed in on that computer.
+- **An agent tied to an AI the home has no key for still waits.** The page now says so, and that "Any AI" changes it.
+
+From the vendors' own pages: [OpenAI's prices](https://developers.openai.com/api/docs/pricing), [models](https://developers.openai.com/api/docs/models), [data](https://developers.openai.com/api/docs/guides/your-data) and [errors](https://developers.openai.com/api/docs/guides/error-codes); [xAI's prices](https://docs.x.ai/developers/pricing), [models](https://docs.x.ai/developers/models) and [chat](https://docs.x.ai/developers/rest-api-reference/inference/chat-completions). What they leave open: how many tokens a picture is for Grok, so a high guess counts, and whether Grok promises a fixed shape in this format, so a wrong answer is asked for once more. Grok's limit for an answer leaves out its thinking, so 64,000 more tokens are set aside for it. That isn't a promise by xAI: with credit bought beforehand and no automatic refill, xAI stops at zero itself.
+
+Tested with made-up services, also on Cloudflare's simulator. No real key of these has been tried.
+
+**Groq and Mistral, on December 25, 2026.** The owner asked for two or three more vendors besides Gemini, ChatGPT and MiniMax. With Grok these are the three.
+
+- **Groq may work for clients**, after a tick. [Its agreement](https://console.groq.com/docs/legal/services-agreement) says it may not train on what it gets, and [it keeps nothing](https://console.groq.com/docs/your-data) except up to 30 days for faults and misuse. So nothing from Google Workspace goes there. Its two models can't look at pictures: such a job goes to a backup, or says so. It promises a fixed shape only for questions without tools.
+- **Mistral never works for a client.** [It may learn from questions until that is switched off there](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training), no page says how the switch stands at first, and the app can't see it.
+- **MiniMax's address in the US is left out**, although it keeps nothing by default. Its terms couldn't be read, and the owner's MiniMax key is only for own projects.
+- **Kimi and DeepSeek are left out.** Both may learn from questions. OpenRouter has their models from providers that don't.
 
 ## M5: updates
 
 - **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
 - **The home looks for a new version at most twice a day by itself**, and only while somebody has its page open. **Look for a newer version** makes it look at once, at most once a minute. It asks GitHub for one small file and says nothing about itself.
-- **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Not tried on a real account yet.
+- **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Tried on a real account on December 25, 2026: the home went from 0.1.2 to 0.1.6 with nothing changed in its copy on GitHub.
 - **Without a link, any change to the user's own copy on GitHub does the same**, such as a word in its README, since every build fetches the newest version. Tried on a real account on 25 December 2026: 0.1.0 became 0.1.2, and everything was still there. "Retry build" in Cloudflare is refused for the first build, the one the Deploy button made ("Cannot retry a build that was created with a seed_repo override"). The other files of the copy must stay: Cloudflare wrote the home's name and the id of its store into them. This replaces the "Run update" button on GitHub from step 0: a copy with such a button would need more rights in the user's GitHub.
 - **An older home never touches newer data.** Cloudflare can go back to an earlier version. That one now says so and does nothing, until it is updated.
 - **The home, the helper and the app always have the same version**, and are published together by one tag, after all tests. A draft first, public only when every file is there.
 
 - **Traces stay off in Cloudflare, by name.** They keep the full address of everything the home calls, and the build link and the addresses of phones are as good as keys. They are off today, but Cloudflare says that a later date setting will turn them on together with the logs. The test of the whole of M5 found this in the simulator's own traces.
 
-Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. Not tested: the deploy button and the build link on a real account, and publishing.
+Tested: the whole way from the nearly empty copy to a home that is ready to deploy, with a made-up GitHub and Cloudflare. The deploy button, the build link and publishing were used for real on December 25, 2026. The app was installed on one Windows computer that day and updated from there.
 
 ## Set up with the user's own AI app
 
@@ -525,21 +633,70 @@ The owner asked for teams that start on a schedule or on an event. Schedules wer
 - **The same line and the same limit in 24 hours** as for a link. While it is paused nothing is kept, since nobody waits for an answer.
 - **If the user takes the tick away**, what waits in line is deleted. Removing either team removes it.
 
-Not there yet: events from a client's tools, such as a new email, and checking a sender's signature.
+Not there: events from a client's tools, such as a new email. The owner dropped that for now, because nobody has asked for it. Checking a sender's signature isn't there either.
 
 ## Choosing a model
 
-- **Each agent can have its own model**, for the main AI and for the backup. Without a choice it is the standard one: Sonnet for Claude, Codex's own, and for OpenRouter and Ollama the one chosen on the computer.
+- **Each agent can have its own model**, for the main AI and for each backup. Without a choice its level decides: see "Levels, backups and switching".
 - **Claude offers Opus, Sonnet and Haiku.** Its program knows these short names, and moves them on to newer versions by itself. Fable is left out: by Claude's own page it can be charged on top of a plan, and without a person there nobody is asked. The helper refuses it too, whatever a home says.
 - **Codex offers what its own program lists** for the plan it is signed in with (`codex debug models`). That asks no AI. The command is marked as experimental, so if it stops working, only the standard model is offered.
 - **Only the kind of Codex model that was checked is offered.** With `gpt-5.5` nothing got out of the job's folder, but it wasn't told about the job's tools. It is of another kind in Codex's list, and so are left out all that are.
 - **OpenRouter takes any single model by name.** One that picks another each time is refused, because nobody could tell what it costs.
-- **It is the chosen model or none.** If it can't be used, the job counts as failed, and after three tries the work stops and says why. The backup doesn't step in, because the AI isn't out of capacity. The computer's other work goes on. If Claude starts another model than the chosen one, its answer isn't used.
+- **Another model never replaces the chosen one unsaid.** If it can't be started, no failure is counted. The agent's backup goes on, or the work waits, and the user is told to choose another model. If Claude starts another model than the chosen one, its answer isn't used.
 - **A result names the model the AI itself reported.** Codex reports none, so there it is the chosen one, and with the standard one nothing is said. The reviewer never hears it.
 - **A job uses the AI and model of now, with the instructions it started with.** Before, both were those of the start, so a wrong AI could only be put right by starting the work again.
 - **An older helper gets no job with a chosen model**, because it would quietly use the standard one. The page says which computer needs an update.
-- **How hard a model thinks can't be chosen yet.**
-- Not shown with real AIs yet: what Claude and Codex say when a plan doesn't have the model. Their pages don't tell. The tests use the words Claude's program prints and a likely answer of Codex. Any other answer also stops the work, only with less help.
+- **How hard a model thinks can be chosen too**, for the main AI and for each backup. Without a choice the level decides.
+- Not shown with real AIs yet: what Claude and Codex say when a plan doesn't have the model. Their pages don't tell. The tests use the words Claude's program prints and a likely answer of Codex. Any other answer counts as a failure, and after three the work stops and says so.
+
+## Levels, backups and switching
+
+The owner asked for this on 25 December 2026. It replaces the rule that a backup steps in only when the main AI is out of capacity.
+
+- **A level says how much the work asks of an AI: Light, Standard or Strong.** One table in `home/src/shared/models.ts` turns it into a model and an effort for each AI. It has a date and the pages it comes from: https://code.claude.com/docs/en/model-config and https://learn.chatgpt.com/docs/models. Whoever changes a line checks the page again.
+- **Standard is each AI's own standard model.** So every agent from before goes on as it did, and it works on every plan. A model the user chose stays, and then the level says nothing about that AI.
+- **OpenRouter and Ollama keep the model the user chose for them.** A level only changes how hard it thinks, if the model knows that.
+- **An older helper gets Standard work, but no Light or Strong**, because it would quietly do something else. The page says which computer needs an update.
+- **Up to 3 backups, in the user's order.** "Suggest backups" fills in the connected AIs the team may already use: plans first, then what costs money, then the model on a computer. Nothing counts until the user saves it.
+- **The reasons to switch are a limit, a service that is down, a missing sign-in, a missing program, a refused key and a model that can't be started.** At a limit it is at once. For the others, normal work tries the main AI again every 2 minutes, and after 10 minutes a backup goes on. Urgent work doesn't wait.
+- **Never a reason:** an AI that refuses the job or gives nothing useful, a failed check, a denied action, a computer that is off, and one where the AI can't be locked in safely. For the last one nothing is tried again by itself either.
+- **After the 10 minutes only a service that is down is still tried by itself**, every 10 minutes. The rest needs the user, who gets one alert when a backup went on for such a reason.
+- **What Codex and Claude say when their service is down comes from their programs' own messages.** Claude's are on its page about errors. For Codex no official page lists them. Words the helper doesn't know count as a failure, not as down.
+- **With an agent that may use any AI** the others simply go on, as before.
+- **One level lower only for urgent work, and only when nothing works at its own level.** An AI with a model of the user's own isn't lowered. At a limit it doesn't help, because the whole AI rests.
+- **Each team has a list of AIs it may use.** A client's team keeps those that were connected when it was made, or at the update. A new one stays off until the user ticks it. The user's own teams may use a new plan at once. Choosing an AI for a member allows it for the team, and the form says so. Another team for a client that has one starts with what was allowed for that client, not with what was connected since. The same goes for thinking up a team for that client.
+- **The page says where each AI sends the team's data**, whether it is used for training and how long it is kept, with the date this was checked (`home/src/shared/data-use.ts`). What a vendor doesn't say is named as not stated. ChatGPT Plus and Pro use it for training until the user switches that off, and Claude has such a setting too. The official programs don't tell the helper how it stands, so the page can only say where to look.
+- **Mistral, MiniMax and the free Gemini key never work for a client**, because they may learn from what they get. Nobody can tick or choose them there, the home never hands them such a job, and the helper refuses it too. The user says which kind of Gemini key it is, because no program can tell.
+- **None of the vendors with a key gets what was read from Google Workspace.** A job that needs it waits for another AI, or goes to a backup the user chose. This stays until Google's own rules for it are checked.
+- **One connector for all vendors with a key** (`home/src/shared/vendors.ts`, `home/src/shared/chat.ts`). Addresses, models and prices are a fixed list in the code. The user can't type an address, so a key goes only to its own vendor. A model whose price isn't in the list isn't used.
+- **They can't be the first AI of a computer.** Adding a computer stays short, and they are added afterwards in the app. The helper refuses a client's job for the two that learn, also from an older home that doesn't know the rule.
+- **What their pages leave open**, so the first real question has to show it: if Gemini takes `max_completion_tokens` in this format, and if MiniMax counts its thinking in the answer's tokens. The count takes the higher number, and never counts a question for free unless the service clearly refused it before any work.
+- **Prices were read on December 25, 2026.** Where one rises on a known day, the higher one counts already. Prices have to be looked at again with each version.
+- **Every new AI that costs money or learns from what it gets is off for every team**, also the user's own, until it is ticked or chosen.
+- **An AI that costs money needs a yes for every team**, by a tick or by choosing it. For the user's own work, adding the key to the home is that yes. Its key must have a spending limit at OpenRouter, or it isn't taken at all. At the update, the user's own teams keep a paid AI that a computer already had, and a client's team doesn't.
+- **A backup gets exactly the same job:** the same tools, notes and things it may ask for. A test compares them.
+- **If it isn't clear whether a change of this work was made, no other AI goes on**, urgent or not. The user looks and says whether it happened. The main AI may be tried again meanwhile.
+- **Once a backup went on, a change that was already made or asked for in the same work is left out**, and the history says so. Only exactly the same one is recognised. A similar one still waits for approval like any other.
+- **A result says which AI, model and effort made it and why it switched.** If the same AI wrote and checked it, it says that. With OpenRouter and Ollama another model counts as another AI. The checker hears none of it.
+- **Tried for real on December 25, 2026**, with the real Codex and Claude programs and a made-up home on one computer. A member with Codex as its main AI and Claude as its backup made three names for a made-up bakery, as urgent work. After the first one, Codex was pointed at an empty folder, so its own program said it was signed out. Claude made the second and third. The first was kept and not made again, and the history says why it switched. It took 5 questions.
+- Not tried with real AIs yet: a service that is down, a refused key, a missing program, a model that can't be started, and the ten minutes that normal work waits first.
+
+## Pictures as a result
+
+- **One tick on a member: Can make pictures.** Nothing else to choose. The lead then knows that this member can, and gives out a picture like any other job, at most 10 in one job.
+- **Codex makes them, whatever AI the member uses otherwise.** So the tick is also your yes to Codex for that team, and the page says so. At a limit the job waits, unless OpenRouter may go on.
+- **With Codex it needs a paid ChatGPT plan.** The free one can't make pictures.
+- **OpenRouter makes them too, since 0.1.13,** also with every computer off. It does so if it is the member's AI or one of its backups, or if any AI may be used and Codex can't. If it is the member's main AI, Codex isn't asked unless it is a backup. For a client it needs your tick, as for everything else.
+- **One model paints there: Krea 2 Medium, about 3 cents a picture.** There is nothing to choose. The member's own model writes the description and says what the picture shows, but doesn't see it. A result asks for two pictures at most. [Its only provider keeps nothing](https://openrouter.ai/api/v1/endpoints/zdr), and every request asks for that, whatever the work is. The price is from [its list](https://openrouter.ai/api/v1/images/models/krea/krea-2-medium/endpoints), read on December 25, 2026. What was charged is counted with everything else, and the key's own limit stops it.
+- **Not tried for real:** no picture has been made through OpenRouter yet. Its pages don't say in which format this model answers, nor how a refusal looks. PNG, JPEG and WebP are taken, and anything else isn't kept.
+- **The original is kept, up to 6 MB.** Saved homes get bigger with it.
+- **Who sees it:** you, the reviewer, the member that makes it again, and a member whose job waited for it. The lead only knows that there is one, and nobody else gets it.
+- **Sent back only for its words, a result keeps its picture.** A new one is made only if the member makes one.
+- **Codex gets one more tool in that step, and no more access.** The lock check has a part of its own for it: a picture outside the job's folder can't be opened.
+- **Codex puts pictures into a folder of its own.** The helper takes the picture out and deletes that folder. If the computer is cut off in that moment, the folder stays there.
+- **From Google:** a picture made in work that read from Google Workspace is locked and deleted with everything else of that work.
+
+One real picture was made with Codex on December 25, 2026, before this was built: one question, 27 seconds, 1.7 MB. The way from there through a team into the home is tested with made-up AIs, and with the real Codex program led by a made-up AI.
 
 ## Using the teams from Claude
 

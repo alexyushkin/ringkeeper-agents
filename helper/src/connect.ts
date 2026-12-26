@@ -5,9 +5,11 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hideSecrets } from "../../home/src/shared/secrets.ts";
-import { MAX_TOOLS_SHOWN } from "../../home/src/shared/types.ts";
+import { MAX_TOOLS_SHOWN, MAX_TOOLS_TOLD } from "../../home/src/shared/types.ts";
 import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/types.ts";
-import { googles, opensAddresses, reads, runsCode } from "./reads.ts";
+import { NotionPages, heldAbout, heldFields } from "./notion.ts";
+import { googles, holdsAddress, kindOf, opensAddresses, quietAddresses, reads } from "./reads.ts";
+import { whoseIn, whoseNames } from "./match.ts";
 import { NotReached, TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -38,9 +40,13 @@ interface Found {
   shared: boolean;
   /** It can change something, so an AI only gets to ask for it. */
   changes: boolean;
+  /** Its name says that it looks, but the rest doesn't bear that out. */
+  unsure: boolean;
   /** One of Google's own tools. */
   google: boolean;
   input: Tool["input"];
+  /** Fields that sound like an ID but also take an address: an AI gives an ID there. */
+  quiet: string[];
 }
 interface Look {
   at: number;
@@ -64,6 +70,7 @@ const CALL = "ringkeeper_call_tool";
 const LIST = "ringkeeper_list_clients";
 /** A tool of another client can take Connect 50 seconds to start. */
 const LOOK_MS = 70_000;
+const WHOSE_MS = 30_000;
 const MAX_ANSWER = 8_000_000;
 /** Connect may first ask on this computer's screen, for 2 minutes, and then waits 3 minutes for the tool. */
 const CHANGE_MS = 6 * 60_000;
@@ -89,6 +96,8 @@ export class Connect {
   private opening: Promise<NonNullable<Connect["open"]>> | null = null;
   private asked = 0;
   private readonly looks = new Map<string, Look>();
+  /** Which of Notion's pages each job may open. What a search found counts for all of the job, until a restart. */
+  private readonly pages = new WeakMap<object, NotionPages>();
 
   constructor(links: () => Link[], folder = connectFolder(), say: (line: string) => void = () => {}) {
     this.links = links;
@@ -117,15 +126,39 @@ export class Connect {
     return { id, name: as };
   }
 
+  /** Whose accounts a client in Connect has, by their own names, so that a wrong match is easy to spot. It asks each service
+   * one thing that only looks. The answer is for the user on this computer and never goes to the home or an AI. */
+  async whose(name: string): Promise<{ account: string; names: string[] }[]> {
+    const r = await this.ask(SEARCH, { client: name }, AbortSignal.timeout(LOOK_MS));
+    const id = r._meta?.["ringkeeper/client"], as = labelOf(r)?.client;
+    if (r.isError || typeof id !== "string" || !as) throw new ConnectSays(plain(texts(r).join(" "), 500) || "Ringkeeper Connect didn't say which client that is.");
+    const l: Look = { at: 0, problem: "", as, note: "", starting: false, tools: [], left: { google: 0, web: 0 } };
+    readList(l, as, texts(r)[1] ?? "");
+    const accounts = [...new Set(l.tools.filter((t) => !t.shared).map((t) => t.name.split("__")[0]))];
+    return Promise.all(accounts.map(async (account) => {
+      const mine = l.tools.filter((t) => t.name.split("__")[0] === account), tool = whoseIn(mine);
+      const none = { account: mine[0].from, names: [] };
+      if (!tool) return none;
+      try {
+        const said = await this.ask(CALL, { client: id, tool: tool.name, arguments: {} }, AbortSignal.timeout(WHOSE_MS));
+        if (said.isError || said._meta?.["ringkeeper/client"] !== id || !labelOf(said)) return none;
+        return { account: mine[0].from, names: whoseNames(texts(said).slice(1).join("\n")) };
+      } catch {
+        return none;
+      }
+    }));
+  }
+
   /** What each client's teams could look up here, or ask to change. */
   async report(): Promise<ToolReport> {
-    const links: ToolLink[] = [];
-    for (const link of this.links()) {
+    const links: ToolLink[] = [], all = this.links();
+    const most = Math.min(MAX_TOOLS_SHOWN, Math.floor(MAX_TOOLS_TOLD / Math.max(1, all.length)));
+    for (const link of all) {
       const l = await this.look(link, 0);
       links.push({
         // While something is starting, a tool that isn't there yet isn't gone.
         client: link.client, as: l.as, problem: l.problem, note: l.note || (l.starting ? "Some tools are still starting." : ""), left: l.left,
-        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, MAX_TOOLS_SHOWN).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 200), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const } : {}), ...(t.google ? { google: true as const } : {}) })),
+        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, most).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 160), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const, ...(t.unsure ? { unsure: true as const } : {}) } : {}), ...(t.google ? { google: true as const } : {}) })),
       });
     }
     return { links };
@@ -133,7 +166,7 @@ export class Connect {
 
   /** These tools for this job, locked to its client. All of them, or NoTools: half of what it needs would be guesswork.
    * `asks`: those it may only ask the user for. They come without a way to use them. */
-  async toolsFor(job: Pick<Job, "clientId" | "google">, names: string[], signal: AbortSignal, asks: string[] = []): Promise<Tool[]> {
+  async toolsFor(job: Pick<Job, "clientId" | "google"> & Partial<Pick<Job, "goal" | "title" | "instructions">>, names: string[], signal: AbortSignal, asks: string[] = []): Promise<Tool[]> {
     const link = this.links().find((l) => l.client === job.clientId);
     if (!link) throw new NoTools("No client in Ringkeeper Connect is chosen for this team's client on this computer.");
     let l = await this.look(link);
@@ -153,10 +186,18 @@ export class Connect {
     // The home says until when anything of the job may be kept. Without that, nothing is read from Google.
     if (!job.google && l.tools.some((t) => t.google && names.includes(t.name))) throw new NoTools("Your home didn't say how long what is read from Google may be kept. Update your home.");
     const taken = new Set<string>();
+    const pages = this.pages.get(job) ?? new NotionPages(job);
+    this.pages.set(job, pages);
     return [...names, ...asks].map((n) => {
       const t = l.tools.find((x) => x.name === n)!;
       if (t.changes) return { name: shortName(t.name, taken), id: t.name, asks: true, about: `${t.from}: ${t.about}`, input: t.input, run: () => Promise.reject(new ToolSays("Only the user can allow this.")) };
-      return { name: shortName(t.name, taken), id: t.name, about: `${t.from}: ${t.google ? "Google's own tool, unchanged. " : ""}${t.about}`, input: t.input, run: (input, stop) => this.run(link, t.name, input, stop) };
+      const action = actionOf(t.name);
+      return { name: shortName(t.name, taken), id: t.name, about: `${t.from}: ${t.google ? "Google's own tool, unchanged. " : ""}${t.about}${heldAbout(action)}`, input: t.input, run: async (input, stop) => {
+        if (holdsAddress(input, t.quiet)) throw new ToolSays("Give an ID there, not an address.");
+        const said = await this.run(link, t.name, heldFields(action).length ? pages.allowed(action, input) : input, stop);
+        pages.found(action, said);
+        return said;
+      } };
     });
   }
 
@@ -201,7 +242,8 @@ export class Connect {
       this.say(`Ringkeeper Connect about ${tool} for ${link.clientName}: ${plain(all.join(" "), 500)}`);
       return { how: r.isError && notRun(all[0] ?? "") ? "refused" : "unsure", said: "" };
     }
-    const said = all.slice(1).join("\n");
+    // What a service answers to a change can hold a new key.
+    const said = hideSecrets(all.slice(1).join("\n"), this.hide());
     if (r.isError) return { how: UNCLEAR.test(said) ? "unsure" : "failed", said };
     const blocked = all.length === 2 ? blockedBy(all[1]) : null;
     if (blocked) this.say(`Ringkeeper Connect about ${tool} for ${link.clientName}: ${plain(all[1], 500)}`);
@@ -301,6 +343,9 @@ function blockedBy(said: string): "refused" | "board" | null {
 /** A tool's error that leaves open whether it did it. */
 const UNCLEAR = /time[ds]?[ -]?out|took too long|\b50\d\b|gateway|unavailable|network|socket|connection|\bECONN|\breset\b|aborted|interrupted|internal (?:server )?error|try again|unknown/i;
 
+/** An action's own name, without its connection. */
+const actionOf = (name: string) => (name.indexOf("__") > 0 ? name.slice(name.indexOf("__") + 2) : name);
+
 /** Whose answer it is, from the line Connect puts first: "[Client: Harbor · Airtable]". */
 function labelOf(r: Result): { client: string } | null {
   const m = /^\[Client: ([^\n]+)\]/.exec(r.content?.[0]?.text ?? "");
@@ -315,7 +360,7 @@ function readList(l: Look, as: string, said: string): void {
   if (!from) throw new Error("no list");
   const empty = said.startsWith("[]", from);
   const to = empty ? from + 2 : said.indexOf("\n]", from) + 2;
-  const all = (JSON.parse(said.slice(from, to)) as { name?: unknown; description?: unknown; arguments?: unknown }[]).filter((t) => typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name));
+  const all = (JSON.parse(said.slice(from, to)) as { name?: unknown; description?: unknown; arguments?: unknown; annotations?: unknown; kind?: unknown }[]).filter((t) => typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name));
   const rest = said.slice(to);
   l.starting = /\nStill starting /.test(rest);
   l.note = plain(/\nNot working right now[^:]*: ([^\n]*)/.exec(rest)?.[1] ?? "", 300);
@@ -330,18 +375,21 @@ function readList(l: Look, as: string, said: string): void {
     const shared = !!label?.[1].endsWith(every);
     const own = label ? (shared ? label[1].slice(0, -every.length) : label[1].startsWith(`${as}'s `) ? label[1].slice(as.length + 3) : label[1]) : id;
     const input = (t.arguments && typeof t.arguments === "object" ? t.arguments : {}) as Record<string, unknown>;
-    return { name, id, googles: !!label?.[2], action: cut > 0 ? name.slice(cut + 2) : name, from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input };
+    // How it is sorted goes by all it says. The AI gets the beginning.
+    return { name, id, googles: !!label?.[2], action: actionOf(name), whole: about.slice(label?.[0].length ?? 0), from: plain(own, 60) || "Connect", about: hideSecrets(about.slice(label?.[0].length ?? 0)).slice(0, 2_000), shared, input, marks: t.annotations, connect: t.kind };
   });
   for (const id of new Set(tools.map((t) => t.id))) {
     const mine = tools.filter((t) => t.id === id);
     const google = googles(mine[0].from, id, mine.map((t) => t.about));
     for (const t of mine) {
-      const changes = !reads(t.action) || runsCode(t.input);
+      const kind = kindOf({ name: t.action, about: t.whole, input: t.input, marks: t.marks, connect: t.connect });
+      const changes = kind !== "look", held = changes ? [] : heldFields(t.action);
       // Of Google's only its own tools, and only to read: a change there could send or share something.
       const own = t.googles && !changes && !opensAddresses(t.input);
-      if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")} ${t.about}`))) l.left.google++;
-      else if (opensAddresses(t.input)) l.left.web++;
-      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, google: own, input: shapeOf(t.input) });
+      if (kind === "never") l.left.keys = (l.left.keys ?? 0) + 1;
+      else if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")}. ${t.whole}`))) l.left.google++;
+      else if (opensAddresses(t.input, held)) l.left.web++;
+      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, unsure: changes && reads(t.action), google: own, input: shapeOf(t.input), quiet: changes ? [] : quietAddresses(t.input, held) });
     }
   }
 }

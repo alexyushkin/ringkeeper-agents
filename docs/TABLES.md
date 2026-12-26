@@ -6,11 +6,11 @@ The rule behind all of them: **everything about work belongs to exactly one team
 
 | Table | Holds | Belongs to |
 |---|---|---|
-| settings | Version, sign-in protection, the locked key for the home's own work and what that took | the home |
-| helpers | Each computer, its hashed key or pairing code, its AIs, the models they have, what is wrong with them and which are out of capacity until when | the home |
+| settings | Version, sign-in protection, the locked keys for the home's own work, their limits and what each has spent | the home |
+| helpers | Each computer, its hashed key or pairing code, its AIs, the models they have, what is wrong with them, since when and when that is tried again, and which are out of capacity until when | the home |
 | clients | A client or project. The user's own work is one too | the home |
-| teams | Name and limits. A client can have several teams | one client |
-| agents | One row per version of each agent: instructions, main AI, backup AI, and the model chosen for each. An agent keeps its number for good | one team |
+| teams | Name, limits and the AIs it may use. A client can have several teams | one client |
+| agents | One row per version of each agent: instructions, level, main AI and its backups in order, with the model and effort chosen for each, and whether it can make pictures. An agent keeps its number for good | one team |
 | runs | One request, its limits, time worked and waited, status and answer | one team |
 | tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on, which jobs must be finished first, and which AI does it | one run |
 | progress | Every version of each result, saved at once, and where it stands: new, passed, sent back, dropped, or waiting for the user | one job |
@@ -37,9 +37,12 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | Table | Holds | Belongs to |
 |---|---|---|
 | links | What one computer can reach for one client in Ringkeeper Connect, as it last said: what the client is called there, the names of the tools, and what is wrong | one computer and one client |
-| agent_tools | The tools the user ticked for an agent, or only "web" for one that reads the web | one agent |
+| agent_tools | Tools the user ticked one by one for an agent, before 0.1.5, or only "web" for one that reads the web | one agent |
+| agent_accounts | The accounts the user ticked for an agent, and what is switched off in each | one agent |
+| accounts | What each account can do, as last seen, and what the user hasn't been told yet | one client |
 | agent_asks | The tools with which an agent may ask the user for a change | one agent |
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
+| uses | Which tools a job used, how often, how often that failed, and how many keys or passwords of which kind were hidden from the AI | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
 | looks | Where a change would show, whether it was there just before, and what was found after a lost answer | one change |
 | schedules | When a team starts by itself and with which request, when that is due next, and the last work it started | one team |
@@ -56,17 +59,20 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
+| made | A picture an agent made, in parts, for one version of a result | one job | 0.1.9 |
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 31, seventeen more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 35, twenty-one more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
 - **checks**, because several checkers can judge the same version, and none may see another's verdict before giving its own.
 - **documents**, because notes outlast a run and belong to the whole team. Files are kept, listed on jobs and shared in the same way, so both are in one table.
+- **made**, apart from progress, because a picture is far bigger than a text and is only read when somebody looks at it.
 - **questions**, because the work waits for each one until it is answered.
 - **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
+- **agent_accounts** and **accounts**, because one tick stands for whatever an account can look up, and the home can only tell what is new if it knows what was there.
 - **agent_asks**, apart from agent_tools, so that nothing ticked for asking can ever be used without asking.
 - **actions**, because a change to a live service has to be known for certain, whatever becomes of the job. The details in a row are never changed: other details are another row, with a question of their own.
 - **looks**, apart from actions, because a row there is the change itself and never holds how it is checked.
@@ -75,6 +81,7 @@ That is 31, seventeen more than in the step 0 report. "rules" takes the place of
 - **phones** and **alerts**, because a device outlasts any work, and because a problem is told once however often the home looks at it.
 - **starts** and **arrivals**, apart from schedules, because an event has details, can come twice and can wait in line. A time has none of that.
 - **apps** and **given**, because Claude signs in like nobody else here: with keys that change every hour, for some clients only.
+- **uses**, because which tools a job used, and what was hidden from the AI, is for the user only. In the job itself it could reach a reviewer.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept

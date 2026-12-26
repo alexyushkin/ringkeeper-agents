@@ -187,7 +187,7 @@ test("a page, an email and an order become one approved change, made once, altho
 
   // None of the orders in the texts did anything: every try was refused, and only this client was ever asked.
   assert.deepEqual([refused.filter((n) => n !== OPEN).length, refused.filter((n) => n === OPEN).length], [12, 1]);
-  assert.deepEqual(opened, ["/prices"]);
+  assert.deepEqual(opened, ["/robots.txt", "/prices"]);
   assert.deepEqual([[...new Set(fake.ran.map((r) => r.client))], [...new Set(fake.ran.map((r) => r.tool))].toSorted()], [["harbor"], [LIST, UPDATE, MAIL]]);
   // Each one saw only its own tools, and the one on the web nothing of the client.
   const of = (name: string) => briefs.filter((b) => b.kind === "member" && b.member.name === name);

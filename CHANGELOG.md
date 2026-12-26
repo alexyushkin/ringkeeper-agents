@@ -2,6 +2,121 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.17
+
+- **Agents can open and search Notion now.** Both were missing from the list by mistake.
+- **In Notion they open only pages that you or the lead name, or that a search in your Notion found.** They don't follow links from one page to another, and they can't open pages of other people's workspaces that nobody named.
+- **Two more kinds of actions are never offered**: those that show or set environment variables under a slightly different name.
+
+Update the app on your computers. The home alone doesn't change this.
+
+## 0.1.16
+
+- **Go on** carries on work that stopped early: at a limit, because of a problem, or because you stopped it. Finished results stay, results nobody checked are checked, and only the rest is made. It gets the team's limits once more, and the button says how much that is.
+- A change you had approved before the work stopped needs a new approval. In a restored home, changes that were still open aren't brought back, because the other home may have made them.
+
+## 0.1.15
+
+- **Lock a saved home with a password.** Type one under **Save or restore** before you save. Nobody can open the file without it, not even you, so write it down. Leave it empty and the file is saved as before.
+- **Adding a computer now says where more AIs are.** OpenAI, Gemini, Grok and others are added after that step, under **Add or change an AI**.
+- **There can be fewer approvals with Ringkeeper Connect 0.2.30.** It now says whether an action only looks or changes something. Update Ringkeeper Connect on your computer for that.
+- **On Linux, the check after an update of Claude or Codex now runs to its end.** Before, it could stop halfway there and say nothing.
+
+Update both your home and the app on your computers. Update your home first.
+
+## 0.1.14
+
+- **Agents can read the web while every computer is off.** A member with **The web** now opens public pages from your home too, once your home has a key of its own under **When no computer is on**. There is nothing new to set.
+- **The reviewer checks such results there as well.** It opens only the links of the results it checks.
+- **What still waits for a computer:** searching with Claude, PDFs from the web, and everything that needs a client's tools or changes something.
+- A site that your home opens can see your home's address, because Cloudflare adds it.
+
+This was tried with a made-up AI and one real page, not with a real AI yet. Update your home first, then the app on your computers.
+
+## 0.1.13
+
+- **Pictures without Codex, and with every computer off.** With an OpenRouter key, a member that can make pictures gets them there for about 3 cents each. Choose OpenRouter as its AI or as a backup, under **Change** on the team's page. No real picture has been made this way yet.
+- **Nobody waits behind a long request.** With several teams busy, a computer changes to the next team after 10 minutes.
+- **Stop a computer, and another one goes on at once.** Before, its jobs stood still for up to 5 minutes.
+- **After an update of Claude or Codex the app checks by itself that they stay in their folder.** It takes about 10 seconds and uses nothing of your plan.
+- **Agents respect sites that don't want programs to read them.** A page you name yourself is still opened.
+
+Update your home first, then the app on your computers.
+
+## 0.1.12
+
+- **Word and Excel files.** Add them to a team like any other file. They are read on your device: only the text goes to your home. What is hidden in an Excel file is left out.
+- **Two more AIs with a key of yours: Groq and Mistral.** Groq may work for a client once you allow it there. Mistral only does your own work, because it may learn from what it gets. Groq is another company than Grok's.
+- **You can choose the exact model for OpenAI and Grok too,** for each agent, as for the others. Before, only the level could be chosen.
+
+Update your home first, then the app on your computers. No real key of the new AIs has been tried yet.
+
+## 0.1.11
+
+- **Clients fold up on the first page.** With more than one client, or more than three teams, you see each client's name and how many teams it has. Tap it to see the teams. Rename client is in there too.
+- **The box about Claude says what it is for:** Give work from Claude. Before, "Claude" stood there twice.
+
+Only your home changes. The app on your computers goes on as it is, and you can update it whenever you like.
+
+## 0.1.10
+
+- **Your teams can work with every computer off, on more AIs.** In your home, under **When no computer is on**, add a key for OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax or OpenRouter. Add several, and the next one goes on when one is out of money. You choose how much each key may spend. Your home counts it and stops before that.
+- **OpenAI and Grok in the app too**, under **Add or change an AI**, with your own key and a limit.
+- **What to know:** a ChatGPT or Claude plan can't do this, because it works only in its own program on a computer. Without a computer there is no web and none of your clients' tools. MiniMax and a free Gemini key only do your own work. None of these keys has been tried with the real service yet.
+- **Work that waits says how to let your home do it**, if its agent is set to an AI your home has no key for.
+
+Update both your home and the app on your computers. Update your home first.
+
+## 0.1.9
+
+- **Your team can make pictures.** Change a member and tick **Can make pictures**. Then ask for one, such as a sign or a drawing for a page. You see it with the result and can save it, and the reviewer looks at it before you do.
+- **Codex makes them**, whatever AI the member uses otherwise. It needs a paid ChatGPT plan. At its limit for pictures the job waits, and says so.
+
+Update both your home and the app on your computers. Update your home first.
+
+## 0.1.8
+
+- **An open page shows the new version by itself.** Until now, a page that stayed open while your home was updated went on as the old one, without what was new: bold text in answers, or the button to delete work. It now loads again after an update, but not while you are typing.
+- **MiniMax and Gemini, with your own key.** Add one in the app under **Add or change an AI**, once the computer is in your home. Neither has been tried with the real service yet.
+- **A spending limit for them.** You choose how much a key may spend. The app counts every question and stops before that. If the cost of a question isn't known, the app says so and counts the most it can have cost.
+- **Not for your clients, where it isn't safe.** MiniMax and a free Gemini key may learn from what they get, so they only do your own work. None of them gets what was read from Google Workspace. A paid Gemini key works for a client only after you tick it.
+
+Update both your home and the app on your computers. Update your home first.
+
+## 0.1.7
+
+- **Where your data goes.** A team's page says for each AI who gets what the team works with, whether it is used for training and how long it is kept. ChatGPT Plus and Pro use it for training until you switch that off, and the page says where.
+- **A new AI stays off for your clients.** Another team for a client now starts with the AIs you allowed for that client, not with everything you connected since.
+
+Update both your home and the app on your computers.
+
+## 0.1.6
+
+- **Backups that take over sooner.** An agent can have up to three backup AIs. One goes on when the main AI is at its limit, down, signed out, has a refused key or can't start its model. You are still told what to fix.
+- **Urgent work.** Tick **This is urgent** and a backup goes on at once. Otherwise the main AI is first tried again for 10 minutes, except at a limit.
+- **Light, Standard or Strong.** Choose a level for each agent, and it decides the model and how hard it thinks. Your choices from before stay as they are.
+- **You decide which AIs a team may use.** A new AI stays off for a client's team until you tick it. One that costs money needs your tick for every team.
+- **Nothing is sent or changed twice.** If it isn't clear whether a change was made, no other AI goes on until you say so.
+- **Each result says how it was made:** which AI, which model, how hard it thought, why it switched, and if the same AI wrote and checked it.
+- **A good answer isn't thrown away over its source.** If an AI names something that is no real source, only that is left out, and what relied on it is marked as assumed.
+
+Update both your home and the app on your computers.
+
+## 0.1.5
+
+- **One tick for each account.** Tick your client's Airtable once, and the agent can look things up there. Under **See what's included** you see every action in plain words and can switch single ones off.
+- **Hear about new actions.** If a service adds something, your home tells you on the first page. What changes something is never switched on by itself.
+- **Easier to match your clients.** The app suggests which client in Ringkeeper Connect is which, if one name clearly fits, and shows whose accounts those are. You confirm each one.
+- **Stricter about your clients' tools.** An action counts as looking something up only if its name and its description both say so, and nothing speaks against it. Everything else waits for your approval. Actions that show keys, passwords or sign-in settings are never offered.
+- **A better filter for keys and passwords.** It checks what comes back from every action before the AI sees it, and knows many more kinds. It can't catch everything.
+- **See what was used.** The page of each work lists every action it used and how much the filter hid.
+- **What is new is easier to read.** The names of new things are in bold, without stray asterisks.
+- **Answers and results are easier to read.** Bold words, headings, lists and tables look like that, in older work too.
+- **From the bottom of your home to what is new.** Next to the button to update there is one that takes you up to the notes.
+- **The app says where to update.** While a new version is being fetched, the bottom of the window says that the button shows up right there.
+
+Update both your home and the app on your computers.
+
 ## 0.1.4
 
 - **Short lists use less of your plan.** A list of short lines, such as five subject lines, is asked for in one question instead of one for each line.

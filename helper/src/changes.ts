@@ -110,11 +110,11 @@ export class Maker {
     this.look = { id, look };
   }
 
-  /** What is there now, compared with what the change says. */
+  /** What is there now, compared with what the change says. In Notion it opens only a page the approved change names. */
   private async seen(look: Looking): Promise<Omit<Found, "change">> {
     const signal = AbortSignal.any([this.quit.signal, AbortSignal.timeout(LOOK_MS)]);
     try {
-      const [tool] = await this.parts.connect.toolsFor({ clientId: look.clientId }, [look.tool], signal);
+      const [tool] = await this.parts.connect.toolsFor({ clientId: look.clientId, goal: JSON.stringify(look.details) }, [look.tool], signal);
       const { seen, closest } = compare(look.details, look.input, await tool.run(look.input, signal));
       return { seen, said: closest.slice(0, 4_000) };
     } catch (e) {

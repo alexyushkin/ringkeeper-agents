@@ -16,6 +16,8 @@ const file = `home-${version}.tar.gz`;
 // From inside the folder, and with a short name: some tars take "C:" for another computer.
 execFileSync("tar", ["-czf", relative(HOME, join(out, file)).replaceAll("\\", "/"), "package.json", "package-lock.json", "wrangler.jsonc", "tsconfig.json", "src", "public", "release/put.mjs"], { cwd: HOME, stdio: "inherit" });
 const sha256 = createHash("sha256").update(readFileSync(join(out, file))).digest("hex");
-const about = news && existsSync(news) ? readFileSync(news, "utf8").trim() : "";
-writeFileSync(join(out, "home.json"), `${JSON.stringify({ version, about, file, sha256 }, null, 2)}\n`);
+const told = news && existsSync(news) ? readFileSync(news, "utf8").trim() : "";
+// A home up to 0.1.4 shows "about" as it is, so its marks for bold text and lists would be seen there.
+const about = told.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^- /gm, "\u2022 ");
+writeFileSync(join(out, "home.json"), `${JSON.stringify({ version, about, news: told, file, sha256 }, null, 2)}\n`);
 console.log(`${file}  ${sha256}`);

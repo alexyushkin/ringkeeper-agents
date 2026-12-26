@@ -88,8 +88,14 @@ Borrow:
 ### AI and accounts
 
 - Use each AI only in the ways its current terms allow. On a computer, a user's own Claude or ChatGPT plan works only through the official program, signed in by the user there. Never collect, store, copy or send a plan's sign-in, and never to the home. Check the current terms for each provider, including for a helper on an always-on server, and link them.
-- The home doesn't care which AI a helper uses. An agent has a main AI and an optional backup.
-- A backup takes over only when the main AI is out of capacity. A refused key, a denied action or a failed check never triggers it.
+- The home doesn't care which AI a helper uses. An agent has a main AI and an ordered list of backups. The app suggests the list from the AIs that are connected, and the user confirms it.
+- Each agent has a level: Light, Standard or Strong. One dated table turns it into a model and an effort for each AI, only with what that AI's current official pages offer. The user can choose another model or effort for one agent.
+- A backup takes over when the main AI is at its limit, down, signed out, has a refused key or can't start the chosen model. The user is still told what to fix. A denied action, a failed check or an AI that refuses the job never triggers it.
+- At a limit it takes over at once. For the other reasons, normal work first tries the main AI again for 10 minutes. Work the user marks as urgent switches at once.
+- The backup works at the same level. If none can, urgent work may go one level lower, and the result says so. Normal work waits, and the user is told.
+- A backup never gets more access than the main AI. Client work goes only to AIs the user allowed for that team. An AI that costs money for each question needs the user's OK beforehand and stays inside its spending limit.
+- Before a backup goes on, the home checks which changes were already made, so nothing is sent or changed twice. If that isn't clear, the work stops and asks the user.
+- Each result says which AI, model and effort made it, and why it switched. If the same AI wrote and checked it, it says that too. The checker never hears any of this.
 - Show clearly what happens when no helper is online: the work waits, and the user is told which computer it's waiting for.
 
 ### Teams
@@ -197,7 +203,7 @@ M5. For everyone. A helper installer for Windows, then Mac, with no terminal. Th
 9. An action is changed after approval: the approval no longer counts.
 10. The reviewer sends work back past the limit: it goes to the user.
 11. Each limit, one at a time: the run stops and shows partial results.
-12. The main AI hits its limit with no backup, with a backup, and with a backup on a helper that's offline. Each does the right thing and says so plainly.
+12. The main AI hits its limit, is down, signed out, refused or can't start the chosen model: with no backup, with several, with one on a helper that's offline, and right after a change was made. Each does the right thing and says so plainly.
 13. A pairing code used twice or too late, and a removed helper: refused.
 14. No secret appears in any stored record, log, export or error.
 15. Google content is gone after 30 days from every place it was kept.

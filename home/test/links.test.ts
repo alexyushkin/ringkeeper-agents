@@ -224,7 +224,31 @@ describe("who gets the job", () => {
     assert.deepEqual([done.tools, done.done[0].sources[0].title, done.done[0].points[0].basis], [["airtable__list_orders"], "airtable__list_orders", "checked"]);
   });
 
-  test("a source of a result the job was given may be named again. The home refuses one of any other job", () => {
+  test("the user sees each action a job used and what was hidden from the AI, and nothing else a computer says about that", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders", "airtable__get_order"]));
+    tick(["airtable__list_orders", "airtable__get_order"]);
+    const run = ask(a);
+    let job = next(a)!;
+    const used = () => core.runPage(run)!.jobs.find((j) => j.kind === "member")!.used;
+    assert.deepEqual(used(), []);
+    const orders = { action: "airtable__list_orders", times: 3, failed: 1, hidden: { "a password": 2 } };
+    back(a, job, { why: "limit", until: home.clock.now + HOUR, used: [orders, { ...orders, action: "airtable__delete_order" }, { ...orders, times: 0 }, null, { action: "airtable__get_order", times: 1, failed: -4, hidden: { "hunter2 of the mill": 1, "a key": 1.5 } }] as never });
+    back(a, job, { why: "limit", used: [orders] });
+    const expected = [{ action: "airtable__get_order", times: 1, failed: 0, hidden: {} }, orders];
+    assert.deepEqual(used(), expected, "sent twice it counts once, and only the kinds the home knows are kept");
+    home.clock.now += 2 * HOUR;
+    job = next(a)!;
+    const save = () => core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", n: 1, item: { title: "T", text: "T", points: [], sources: [], decisions: [], questions: [] }, used: [{ ...orders, hidden: { "a password": 1, "a key": 1 } }] });
+    assert.deepEqual([save().status, save().status], ["saved", "already"]);
+    assert.deepEqual(used()[1], { action: "airtable__list_orders", times: 6, failed: 2, hidden: { "a password": 3, "a key": 1 } });
+    assert.ok(!JSON.stringify(job).includes("used"), "it is for the user, no job gets it");
+    core.stop(run);
+    core.deleteRun(run);
+    assert.equal(home.sql("SELECT * FROM uses").length, 0, "it goes with the work");
+  });
+
+  test("a source of a result the job was given may be named again. One of any other job never counts", () => {
     const a = pair("Laptop A");
     says(a, link(client, ["airtable__list_orders"]));
     tick(["airtable__list_orders"]);
@@ -234,10 +258,13 @@ describe("who gets the job", () => {
     const lead = take();
     const job = (member: string, title: string, after: number[]) => ({ member, title, instructions: "I", items: 1, after });
     core.finish(a, { job: lead.id, handover: lead.handover, ai: lead.ai!, move: { do: "give_work", jobs: [job("Mia", "Look", []), job("Ann", "Builds on it", [1]), job("Ann", "Doesn't", [])] } });
-    const save = (j: Job) => core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item: { title: "O", text: "12", sources: [{ url: "", title: "airtable__list_orders", readAt: "" }], points: [], decisions: [], questions: [] } } as never);
-    for (const [title, status] of [["Look", "saved"], ["Builds on it", "saved"], ["Doesn't", "rejected"]]) {
+    const save = (j: Job) => core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item: { title: "O", text: "12", sources: [{ url: "", title: "airtable__list_orders", readAt: "" }], points: [{ text: "12", basis: "checked", source: 0 }], decisions: [], questions: [] } } as never);
+    const listed = ["airtable__list_orders"];
+    for (const [title, sources, basis] of [["Look", listed, "checked"], ["Builds on it", listed, "checked"], ["Doesn't", [], "assumed"]] as const) {
       const j = take();
-      assert.deepEqual([j.title, save(j).status], [title, status]);
+      assert.deepEqual([j.title, save(j).status], [title, "saved"]);
+      const [kept] = core.runPage(1)!.jobs.find((x) => x.title === title)!.done;
+      assert.deepEqual([kept.sources.map((s) => s.title), kept.points[0].basis], [sources, basis]);
       core.finish(a, { job: j.id, handover: j.handover, ai: j.ai! });
     }
   });
@@ -301,7 +328,9 @@ describe("the web", () => {
     edit(["web"]);
     ask(a);
     const j = next(a)!;
-    const item = { title: "T", text: "X", points: [], sources: [{ url: "", title: "web", readAt: "" }], decisions: [], questions: [] };
-    assert.equal(core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item }).status, "rejected");
+    const item = { title: "T", text: "X", points: [{ text: "X", basis: "checked" as const, source: 0 }], sources: [{ url: "", title: "web", readAt: "" }], decisions: [], questions: [] };
+    assert.equal(core.save(a, { job: j.id, handover: j.handover, ai: j.ai!, n: 1, item }).status, "saved");
+    const kept = core.runPage(1)!.jobs.find((x) => x.id === j.id)!.done[0];
+    assert.deepEqual([kept.sources, kept.points[0].basis], [[], "assumed"]);
   });
 });

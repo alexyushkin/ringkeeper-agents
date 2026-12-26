@@ -5,12 +5,13 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
+import { NEVER_GOOGLE, OWN_ONLY, PAINTER } from "../../home/src/shared/models.ts";
 import type { Model } from "../../home/src/shared/models.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
-import type { GiveBack, Job, Proposal } from "../../home/src/shared/types.ts";
+import type { GiveBack, Job, Proposal, SaveAnswer, UsedAction } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
-import { askAi, briefFor, pictureFile } from "./ai.ts";
+import { askAi, briefFor, madeFor, pictureFile } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { Maker, askingFor } from "./changes.ts";
 import { proposed } from "../../home/src/shared/question.ts";
@@ -21,10 +22,10 @@ import type { Connect } from "./connect.ts";
 import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
-import { SERVICE, toolsFor } from "./tools.ts";
+import { SERVICE, fewer, toolsFor } from "./tools.ts";
 import { Web, readsWeb } from "./web.ts";
 import type { Reach } from "./web.ts";
-import type { Tool } from "./tools.ts";
+import type { Note, Tool } from "./tools.ts";
 
 export interface Timing {
   /** How often to ask for work without the live connection. */
@@ -43,6 +44,9 @@ export const TIMING: Timing = { ask: 60_000, askWhenLive: 10 * 60_000, alive: 2 
 
 /** A new model, or one the user got for Ollama, shows up in the home within this time. */
 const MODELS_AGAIN = 6 * 60 * 60_000;
+
+/** How long a helper that is being stopped waits for the home. */
+const HAND_BACK = 4_000;
 
 export interface HelperParts {
   store: Store;
@@ -66,6 +70,7 @@ export interface HelperParts {
 }
 
 /** What a job is called in this window. A title can say what was found in Google, and a window can be kept as a log. */
+const what = (a: { what?: GiveBack["what"] }) => (a.what ? { what: a.what } : {});
 const titled = (job: Job) => (job.google ? "a job that may read from Google" : `"${job.title}"`);
 
 export class Helper {
@@ -154,7 +159,23 @@ export class Helper {
       this.stopWork();
       await Promise.all([...this.working.values()].map((w) => w.done));
       await this.making;
+      if (this.stopping.signal.aborted && !this.removed) await this.handBack();
     }
+  }
+
+  /** Stopped on purpose: another computer can go on at once. What the home doesn't have yet is kept here and sent later, and
+   * without an answer the home finds out by itself. */
+  private async handBack(): Promise<void> {
+    const mine = this.state.jobs.filter((j) => j.left.length && !this.state.unsent.some((u) => u.body.job === j.id));
+    await Promise.all(mine.map(async (job) => {
+      try {
+        await this.parts.client.giveBack({ ...this.stamp(job), why: "limit", what: "stopped", until: Date.now() + 60_000, message: "The computer was stopped." }, AbortSignal.timeout(HAND_BACK));
+        this.state.jobs = this.state.jobs.filter((j) => j !== job);
+      } catch {
+        // It carries on with this job when it is started again, if nobody else did by then.
+      }
+    }));
+    if (mine.length) this.keep();
   }
 
   /** Makes the change it was given, next to its jobs. */
@@ -314,6 +335,13 @@ export class Helper {
       const message = `${troubleText("missing", this.aiName(job), "this computer")}.`;
       return this.giveBack(job, { why: "trouble", what: "missing", message });
     }
+    // The home never hands these out either. An older one doesn't know that rule yet.
+    const never = !job.own && OWN_ONLY.includes(ai.name) ? `${ai.name} never works for a client. If this is your own work, update your home first.`
+      : job.google && NEVER_GOOGLE.includes(ai.name) ? `${ai.name} never gets what was read from Google.` : "";
+    if (never) {
+      this.parts.say(never);
+      return this.giveBack(job, { why: "trouble", what: "unsafe", message: never });
+    }
     // The home never puts both on a list. If it did, a page could talk the AI into sending the client's data along.
     if (job.kind !== "review" && readsWeb(job) && (job.tools!.length > 1 || job.asks?.length)) return this.giveBack(job, { why: "failed", message: "This job was given the web and a client's tools together, which is never allowed." });
     const web = readsWeb(job) ? new Web(job, this.parts.reach) : null;
@@ -324,6 +352,17 @@ export class Helper {
     /** What the AI asks the user to change. It goes along with the result, and nothing happens here. */
     const wanted: Proposal[] = [];
     const hide = () => [this.parts.key, ...(this.parts.keys ?? []), ...(this.parts.connect?.hide() ?? [])];
+    /** What was looked up in this step, for the user. It goes to the home together with what comes of the step. */
+    const uses = new Map<string, UsedAction>();
+    const noted: Note = (t, worked, hidden) => {
+      const action = t.web ? WEB : (t.id ?? t.name);
+      const u = uses.get(action) ?? { action, times: 0, failed: 0, hidden: {} };
+      uses.set(action, u);
+      u.times++;
+      if (!worked) u.failed++;
+      for (const [kind, n] of Object.entries(hidden)) u.hidden[kind] = (u.hidden[kind] ?? 0) + n;
+    };
+    const all = () => (uses.size ? { used: [...uses.values()] } : {});
     /** The tools that gave an answer, now or for an earlier result of this job. Only those can be a source. */
     const used = new Set([...job.done, ...(job.fix ?? [])].flatMap((d) => d.sources.filter((s) => !s.url).map((s) => s.title)));
     try {
@@ -333,7 +372,11 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
-      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, tools, hide(), job.model));
+      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort));
+      // One that is made again may keep its picture, if only the words were wrong.
+      if (a.status === "ok" && job.picture && !a.picture && !job.fix?.some((f) => f.n === job.left[0] && f.picture)) {
+        a = { status: "failed", message: `${ai.name} made no picture.${ai.name === PAINTER ? " ChatGPT's free plan can't make any, and other plans only while they have room left for pictures." : ""}` };
+      }
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
       if (stopped.aborted || !this.state.jobs.includes(job)) return;
@@ -347,20 +390,21 @@ export class Helper {
     // Stopped, or the job moved on: whatever the AI said no longer counts.
     if (stopped.aborted || !this.state.jobs.includes(job)) return;
     if (a.status === "ok") {
-      const stamp = { ...this.stamp(job), ...(a.model ? { model: a.model } : {}) };
+      const stamp = { ...this.stamp(job), ...(a.model ? { model: a.model } : {}), ...(a.effort ? { effort: a.effort } : {}) };
       try {
         const value = hideSecretsIn(a.value, hide());
         if (job.kind === "lead") {
           const move = readMove(job.design ? proposed(value) : value);
           job.left = [];
-          return this.queue(job, { to: "finish", body: { ...stamp, move } });
+          return this.queue(job, { to: "finish", body: { ...stamp, move, ...all() } });
         }
         if (job.kind === "review") {
           const verdicts = readVerdicts((value as { verdicts?: unknown } | null)?.verdicts, (job.check ?? []).map((c) => c.n));
           job.left = [];
-          return this.queue(job, { to: "finish", body: { ...stamp, verdicts } });
+          return this.queue(job, { to: "finish", body: { ...stamp, verdicts, ...all() } });
         }
         const n = job.left[0];
+        const made = job.picture && a.picture ? this.parts.store.keepPicture(job, n, a.picture) : null;
         const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
         const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name), ...namesIn(value, tools)]);
         // The home knows a tool by its name on the list. One that never answered, or a name nobody gave out, is no source, so
@@ -376,7 +420,9 @@ export class Helper {
           ...(wanted.length ? { changes: wanted.map((w) => ({ what: w.tool, details: w.input, why: w.why, outcome: "The user hasn't been asked yet. It hasn't happened.", said: "" })) } : {}) });
         job.decisions.push(...item.decisions);
         job.questions.push(...item.questions);
-        const list: Unsent[] = [{ to: "save", body: { ...stamp, n, item, ...(wanted.length ? { changes: wanted } : {}) } }];
+        const list: Unsent[] = [
+          ...Array.from({ length: made?.parts ?? 0 }, (_, i): Unsent => ({ to: "made", file: made!.file, body: { job: job.id, handover: job.handover, n, part: i + 1 } })),
+          { to: "save", body: { ...stamp, n, item, ...(made ? { parts: made.parts } : {}), ...(wanted.length ? { changes: wanted } : {}), ...all() } }];
         if (!job.left.length) list.push({ to: "finish", body: this.stamp(job) });
         this.parts.say(`Finished ${n} of ${job.items} in ${titled(job)}.`);
         return this.queue(job, ...list);
@@ -389,25 +435,30 @@ export class Helper {
       const message = `${troubleText(a.what, ai.name, "this computer")}, then start the helper again or press Try again in your home.`;
       if (a.detail) this.parts.say(a.detail);
       this.parts.say(message);
-      return this.giveBack(job, { why: "trouble", what: a.what, message });
+      return this.giveBack(job, { why: "trouble", what: a.what, message, ...all() });
     }
     this.parts.say(a.message);
-    this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message } : { why: "failed", message: a.message });
+    this.giveBack(job, a.status === "limit" ? { why: "limit", until: a.until, message: a.message, ...what(a), ...all() } : { why: "failed", message: a.message, ...what(a), ...all() });
   }
 
   /** Puts the job's pictures into its folder, anew for each step: the AI may write there. Null when all is well. */
   private async pictures(job: Job, folder: string, stopped: AbortSignal): Promise<Answer | null> {
-    for (const r of [...(job.reads ?? [])]) {
-      if (!r.n) continue;
-      const key = `${job.id} ${job.handover} ${r.n}`;
+    const { client } = this.parts;
+    const all = [
+      // One that is gone: the user removed it or took it back in the meantime.
+      ...(job.reads ?? []).flatMap((r) => (r.n ? [{ key: `${r.n}`, file: pictureFile(r.n), get: () => client.picture(job.id, job.handover, r.n!), gone: () => void (job.reads = job.reads!.filter((x) => x !== r)) }] : [])),
+      ...madeFor(job).map(({ made, file }) => ({ key: made, file, get: () => this.madePicture(job, made), gone: null })),
+    ];
+    for (const p of all) {
+      const key = `${job.id} ${job.handover} ${p.key}`;
       while (!this.seen.has(key)) {
         if (stopped.aborted) return { status: "failed", message: "Stopped." };
         try {
-          const got = await this.parts.client.picture(job.id, job.handover, r.n);
+          const got = await p.get();
           if (got.status === "ok") this.seen.set(key, Buffer.from(got.data, "base64"));
           else if (got.status === "gone") {
-            // The user removed it or took it back in the meantime.
-            job.reads = job.reads!.filter((x) => x !== r);
+            if (!p.gone) return { status: "failed", message: "A picture for this job isn't in your home any more." };
+            p.gone();
             break;
           } else {
             this.movedOn(job.id, job.handover);
@@ -427,7 +478,7 @@ export class Helper {
       }
       const bytes = this.seen.get(key);
       if (!bytes) continue;
-      const file = join(folder, pictureFile(r.n));
+      const file = join(folder, p.file);
       // Whatever the AI put in its place, even a folder.
       rmSync(file, { recursive: true, force: true });
       writeFileSync(file, bytes, { mode: 0o600 });
@@ -435,11 +486,29 @@ export class Helper {
     return null;
   }
 
+  /** A picture made for another job, put together from its parts. Each part is base64 by itself. */
+  private async madePicture(job: Job, made: string): Promise<Awaited<ReturnType<HomeClient["picture"]>>> {
+    const parts: Buffer[] = [];
+    for (let i = 1, of = 1; i <= of; i++) {
+      const got = await this.parts.client.madePicture(job.id, job.handover, made, i);
+      if (got.status !== "ok") return got;
+      parts.push(Buffer.from(got.data, "base64"));
+      of = got.parts;
+    }
+    return { status: "ok", data: Buffer.concat(parts).toString("base64") };
+  }
+
+  /** What is in the file of an unsent picture goes along only now. */
+  private async sendPart(u: Extract<Unsent, { to: "made" }>): Promise<SaveAnswer> {
+    const data = this.parts.store.picturePart(u.file, u.body.part);
+    return data === null ? { status: "rejected", message: "The picture isn't on this computer any more, so it has to be made again." } : this.parts.client.made({ ...u.body, data });
+  }
+
   /** The home says which AI does a job. An older home doesn't, and knows only one. */
   private aiName = (job: Job) => job.ai ?? this.parts.ais[0].name;
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.aiName(job) });
 
-  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "report" | "message">): void {
+  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "report" | "message" | "used">): void {
     this.letGo(job);
     this.queue(job, { to: "give-back", body: { ...this.stamp(job), ...how } });
   }
@@ -450,7 +519,7 @@ export class Helper {
       const u = this.state.unsent[0];
       let a;
       try {
-        a = await (u.to === "save" ? this.parts.client.save(u.body) : u.to === "finish" ? this.parts.client.finish(u.body) : this.parts.client.giveBack(u.body));
+        a = await (u.to === "save" ? this.parts.client.save(u.body) : u.to === "finish" ? this.parts.client.finish(u.body) : u.to === "made" ? this.sendPart(u) : this.parts.client.giveBack(u.body));
       } catch (e) {
         if (!(e instanceof Refused)) return this.noAnswer(e);
         a = { status: "rejected" as const, message: e.message };
@@ -467,7 +536,7 @@ export class Helper {
         const job = this.state.jobs.find((j) => j.id === u.body.job);
         this.parts.say(a.message);
         this.state.unsent = this.state.unsent.filter((x) => x.body.job !== u.body.job);
-        if (job) this.giveBack(job, { why: "failed", message: a.message });
+        if (job) this.giveBack(job, { why: "failed", message: a.message, ...("used" in u.body && u.body.used ? { used: u.body.used } : {}) });
         else this.keep();
       }
     }

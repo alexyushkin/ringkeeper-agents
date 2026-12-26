@@ -10,12 +10,16 @@ import { CODEX } from "./codex.ts";
 import { ConnectSays } from "./connect.ts";
 import { widerPath } from "./find.ts";
 import type { Helper } from "./helper.ts";
+import { namesIn, suggest } from "./match.ts";
 import { addComputer, connectOf, dropAi, helperOf, inTheWayOf, linkClient, unlinkClient, useAi } from "./setup.ts";
 import type { Adding } from "./setup.ts";
 import { openSignIn } from "./sign-in.ts";
 import { NotStarted } from "./program.ts";
 import { InUse, Store } from "./store.ts";
 import type { Settings } from "./store.ts";
+import { spentBy } from "./purse.ts";
+import { spentWords } from "../../home/src/shared/spend.ts";
+import { isCounted } from "../../home/src/shared/vendors.ts";
 
 /** What the window and the tray show. */
 export interface Now {
@@ -29,7 +33,8 @@ export interface Now {
   /** null: not asked yet. */
   reached: boolean | null;
   unsent: number;
-  ais: { name: string; model: string; wrong: string }[];
+  /** spent: only where this app counts it. */
+  ais: { name: string; model: string; wrong: string; spent?: string }[];
   /** What the user has to know or do. */
   problem: string;
 }
@@ -37,10 +42,11 @@ export type Ask =
   | { do: "open"; keys: Record<string, string> }
   | ({ do: "add"; key?: string } & Adding)
   | { do: "start" | "stop" | "check" | "leave" | "clients" | "plans" | "end" }
-  | { do: "use"; ai: string; model?: string; key?: string }
+  | { do: "use"; ai: string; model?: string; key?: string; /** In US dollars, for one whose spending is counted here. */ limit?: number }
   | { do: "drop" | "sign-in"; ai: string }
   | { do: "link"; client: number; name: string; as: string }
-  | { do: "unlink"; client: number };
+  | { do: "unlink"; client: number }
+  | { do: "whose"; as: string };
 /** From the app. */
 export type ToDesk = { ask: number; what: Ask } | { kept: number; problem?: string };
 /** To the app. */
@@ -48,7 +54,10 @@ export type FromDesk = { answer: number; value?: unknown; problem?: string } | {
 
 /** Whether a program that works on the user's own plan can be used here. */
 export interface Plan { name: string; is: "ready" | "missing" | "signed_out" | "other"; text: string }
-export interface ClientHere { id: number; name: string; as: string }
+/** as: its name in Connect, once the user chose it. suggest: a name there that clearly fits, for the user to confirm. */
+export interface ClientHere { id: number; name: string; as: string; suggest: string; why: "" | "close" | "none" }
+/** names: all of Connect's clients. */
+export interface ClientsHere { clients: ClientHere[]; names: string[]; problem: string }
 
 /** How often it looks whether there is something new to show, and tries again when another helper has this folder. */
 const LOOK_MS = 500;
@@ -99,6 +108,7 @@ class Desk {
   private answer(a: Ask): Promise<unknown> {
     // Looking doesn't wait, and nothing waits for it: Connect can take a minute.
     if (a.do === "clients") return this.clients();
+    if (a.do === "whose") return connectOf(this.store).whose(a.as);
     if (a.do === "plans") return Promise.all([CLAUDE, CODEX].map((name) => this.plan(name)));
     const done = this.line.then(() => this.act(a));
     this.line = done.catch(() => {});
@@ -140,7 +150,7 @@ class Desk {
       return;
     }
     if (a.do === "use") {
-      await useAi(store, saved, a.ai, a.model || undefined, async () => a.key ?? "", !!a.key);
+      await useAi(store, saved, a.ai, a.model || undefined, async () => a.key ?? "", !!a.key, a.limit);
       return this.afresh();
     }
     if (a.do === "drop") {
@@ -163,18 +173,20 @@ class Desk {
     }
   }
 
-  private async clients(): Promise<{ clients: ClientHere[]; connect: string; problem: string }> {
+  private async clients(): Promise<ClientsHere> {
     const saved = this.store.settings();
     if (!saved) throw new Refused("This computer isn't added to a home yet.");
     const { clients } = await new HomeClient(saved).clients();
-    let connect = "", problem = "";
+    let names: string[] = [], problem = "";
     try {
-      connect = await connectOf(this.store).clients();
+      names = namesIn(await connectOf(this.store).clients());
     } catch (e) {
       if (!(e instanceof ConnectSays)) throw e;
       problem = e.message;
     }
-    return { clients: clients.map((c) => ({ id: c.id, name: c.name, as: saved.links?.find((l) => l.client === c.id)?.name ?? "" })), connect, problem };
+    const here = clients.map((c) => ({ id: c.id, name: c.name, as: saved.links?.find((l) => l.client === c.id)?.name ?? "" }));
+    const fits = suggest(here, names);
+    return { clients: here.map((c) => ({ ...c, ...(fits.get(c.id) ?? { suggest: "", why: "" as const }) })), names, problem };
   }
 
   /** A change of its AIs or clients counts from the next start. Finished work is kept. */
@@ -277,7 +289,10 @@ class Desk {
     const now: Now = {
       ...at, on: this.on, working: !!this.helper, problem: this.problem,
       home: saved && { address: saved.home, name: saved.name, atOnce: saved.atOnce },
-      ais: (saved?.ais ?? []).map((name, i) => ({ name, model: saved!.chosen?.[name]?.model ?? "", wrong: this.wrong[i] ?? "" })),
+      ais: (saved?.ais ?? []).map((name, i) => {
+        const spent = isCounted(name) ? spentBy(this.store.folder, name) : null;
+        return { name, model: saved!.chosen?.[name]?.model ?? "", wrong: this.wrong[i] ?? "", ...(spent ? { spent: spentWords(spent) } : {}) };
+      }),
     };
     const text = JSON.stringify(now);
     if (text === this.shown) return;

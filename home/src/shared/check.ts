@@ -1,6 +1,6 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK } from "./types.ts";
+import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_PAINTED } from "./types.ts";
 import { readPlan } from "./plan.ts";
 import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
 
@@ -34,12 +34,13 @@ export function whole(v: unknown, what: string, min: number, max: number): numbe
   return v;
 }
 
-function readSource(v: unknown, given: string[]): Source {
+/** null: nothing the user could look at. An AI often names the notes in its own job that way, and its answer is still good. */
+function readSource(v: unknown, given: string[]): Source | null {
   if (!isObject(v)) throw new Problem("A source isn't readable.");
   if (v.url === "") {
-    const name = text(v.title, "A source's title", 500);
-    const title = given.find((g) => g.toLowerCase() === name.toLowerCase());
-    if (!title) throw new Problem("A source has no link, and this job was given no note or file with that name.");
+    const name = typeof v.title === "string" ? v.title.trim().toLowerCase() : "";
+    const title = given.find((g) => g.toLowerCase() === name);
+    if (!title) return null;
     const read = new Date(typeof v.readAt === "string" ? v.readAt : "");
     return { url: "", title, readAt: (Number.isNaN(read.getTime()) ? new Date() : read).toISOString() };
   }
@@ -48,20 +49,22 @@ function readSource(v: unknown, given: string[]): Source {
   try {
     parsed = new URL(url);
   } catch {
-    throw new Problem("A source's link isn't a web address.");
+    return null;
   }
   // Only web links: the page shows these as links.
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Problem("A source's link isn't a web address.");
-  const at = new Date(text(v.readAt, "When a source was read", 40));
-  if (Number.isNaN(at.getTime())) throw new Problem("When a source was read isn't a date.");
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  const at = new Date(typeof v.readAt === "string" ? v.readAt : "");
+  if (Number.isNaN(at.getTime())) return null;
   return { url: parsed.href, title: text(v.title, "A source's title", 500), readAt: at.toISOString() };
 }
 
-function readPoint(v: unknown, sources: number): Point {
+/** places: where each source of the answer is now. -1: left out. */
+function readPoint(v: unknown, places: number[]): Point {
   if (!isObject(v)) throw new Problem("A point isn't readable.");
   // Anything not clearly checked counts as assumed.
   const out: Point = { text: text(v.text, "A point", 2_000), basis: v.basis === "checked" ? "checked" : "assumed" };
-  if (typeof v.source === "number" && Number.isInteger(v.source) && v.source >= 0 && v.source < sources) out.source = v.source;
+  const at = typeof v.source === "number" ? places[v.source] ?? -1 : -1;
+  if (at >= 0) out.source = at;
   if (out.basis === "checked" && out.source === undefined) out.basis = "assumed";
   return out;
 }
@@ -71,16 +74,19 @@ function readNote(v: unknown): NewNote {
   return { title: text(v.title, "A note's name", 100).replace(/\s+/g, " "), text: text(v.text, "A note", 2_000) };
 }
 
-/** given: the names of the notes and files the job was given. Only those can be a source without a link. */
+/** given: the names of the notes and files the job was given. Only those can be a source without a link. A source that is
+ * none is left out, and what leaned on it is a guess. The answer itself is kept: asking again would only use up more. */
 export function readItem(v: unknown, given: string[] = []): Item {
   if (!isObject(v)) throw new Problem("The result isn't readable.");
   const notes = list(v.notes, "Notes").map(readNote);
   if (notes.length > MAX_NOTES) throw new Problem(`One result can add at most ${MAX_NOTES} notes.`);
-  const sources = list(v.sources, "Sources").map((s) => readSource(s, given));
+  // Kept in their places until the points are read: a point names its source by its place.
+  const all = list(v.sources, "Sources").map((s) => readSource(s, given));
+  const sources = all.filter((s) => s !== null);
   return {
     title: text(v.title, "The result's title", 500),
     text: text(v.text, "The result's text"),
-    points: list(v.points, "Points").map((p) => readPoint(p, sources.length)),
+    points: list(v.points, "Points").map((p) => readPoint(p, all.map((s) => (s ? sources.indexOf(s) : -1)))),
     sources,
     decisions: list(v.decisions, "Decisions").map((d) => text(d, "A decision", 2_000)),
     questions: list(v.questions, "Questions").map((q) => text(q, "A question", 2_000)),
@@ -117,6 +123,8 @@ export function readChanges(v: unknown): Proposal[] {
 
 function readGiven(v: unknown, before: number): GivenJob {
   if (!isObject(v)) throw new Problem("A job isn't readable.");
+  const picture = v.picture === true;
+  if (picture && Number(v.items) > MAX_PAINTED) throw new Problem(`One job can make at most ${MAX_PAINTED} pictures.`);
   return {
     member: text(v.member, "Who the job is for", 200),
     title: text(v.title, "The job's title", 500),
@@ -128,6 +136,7 @@ function readGiven(v: unknown, before: number): GivenJob {
       return n;
     }))],
     reads: [...new Set(list(v.reads, "The notes and files for a job").map((n) => whole(n, "The number of a note or file", 1, 1_000)))],
+    ...(picture ? { picture } : {}),
   };
 }
 

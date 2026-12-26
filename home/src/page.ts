@@ -2,6 +2,7 @@
 // wrote can run here or draw a button.
 
 import { ON_PHONE, PHONE_FOR_AI } from "./shared/on-phone.ts";
+import { VERSION } from "./shared/version.ts";
 import { AI_GUIDE, textForAi } from "./shared/with-ai.ts";
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -53,7 +54,7 @@ export const allowPage = (o: { app: string; clients: { id: number; name: string 
 export const claudeProblemPage = (problem: string) => shell("Not connected", `<main class="narrow"><h1>Nothing was connected</h1><p>${escape(problem)}</p><p><a href="/">Go to your home</a></p></main>`);
 
 /** What Claude's address shows when somebody opens it in a browser. */
-export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
+export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Give work from Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
@@ -98,9 +99,9 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}.made{margin:.5rem 0}.made>a{display:inline-block}.made img{max-height:30rem;width:auto}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
-.client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
+.client{margin:0;border-top:1px solid var(--line)}h2+.client{border-top:0}.client>summary{padding:.65rem 0}.client>summary h3{display:inline;margin-right:.6rem}.client>.under{margin-bottom:.9rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
 .item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
@@ -129,11 +130,22 @@ self.addEventListener("notificationclick", (e) => {
 `;
 
 // Plain browser JavaScript, kept small. String.raw so backslashes stay as written.
-export const APP_JS = String.raw`
+export const APP_JS = `/** The version this page belongs to. */\nconst PAGE = "${VERSION}";` + String.raw`
 "use strict";
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
 const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", changing: "Making a change", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
+/** This page was made by an older version of the home than the one that answers now. */
+let old = false;
+/** Something typed here, or a code to copy, would be lost by loading the page again. */
+const keeps = () => draft.trim() || (pairing && pairing.until > Date.now()) || [...main.querySelectorAll("textarea, input")].some((i) => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
+/** After an update, an open page would go on as the old one. At most once a minute, in case both versions answer for a moment. */
+function renewed() {
+  if (!old || keeps() || Date.now() - Number(sessionStorage.getItem("renewed") || 0) < 60000) return false;
+  sessionStorage.setItem("renewed", Date.now());
+  location.reload();
+  return true;
+}
 let workAt = 1, shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
@@ -147,20 +159,53 @@ function el(tag, props, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false && kid !== "") node.append(kid);
   return node;
 }
+/** Pairs of ** around words, as AIs write them, are bold, and pairs of * are slanted. One alone stays as it is. */
+const slanted = (s) => s.split(/(?<![\w*])\*(?=[^\s*])([^*\n]{0,300}[^\s*])\*(?![\w*])/).map((part, i) => i % 2 ? el("i", {}, part) : part);
+const bold = (s) => s.split(/\*\*(?=\S)((?:(?!\*\*).)*\S)\*\*/).flatMap((part, i) => i % 2 ? el("b", {}, part) : slanted(part));
+/** Text the way AIs write it: headings, lists, tables and bold words. Only that is read. The rest stays plain text, line by line. */
+function formatted(text) {
+  const parts = [], lines = text.replace(/\r/g, "").split("\n"), last = () => parts.at(-1), cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  let open = "";
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], head = /^#{1,6}\s+(.+?)\s*#*$/.exec(line), item = /^(\s*)(?:[-*•]|(\d{1,4})[.)])\s+(.*)$/.exec(line);
+    if (/^\s*\x60{3}/.test(line)) {
+      const end = lines.findIndex((l, k) => k > i && /^\s*\x60{3}\s*$/.test(l));
+      if (end > 0) { parts.push(el("pre", {}, lines.slice(i + 1, end).join("\n"))); open = ""; i = end; continue; }
+    }
+    if (!line.trim()) { if (open === "P") open = ""; }
+    else if (head) { parts.push(el("h4", {}, bold(head[1].replace(/\*\*/g, "")))); open = ""; }
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { parts.push(el("hr", {})); open = ""; }
+    else if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1] || "")) {
+      const rows = [cells(line)];
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+      i--; open = "";
+      parts.push(el("div", { class: "wide" }, el("table", {}, rows.map((r, k) => el("tr", {}, r.map((c) => el(k ? "td" : "th", {}, bold(c))))))));
+    } else if (item) {
+      const kind = item[2] && !(item[1] && open === "ul") ? "ol" : "ul";
+      if (open !== kind && !(item[1] && open === "ol")) { parts.push(el(kind, {})); open = kind; }
+      last().append(el("li", { class: item[1] ? "deep" : null, value: open === "ol" && item[2] ? item[2] : null }, bold(item[3])));
+    } else if (open === "P") last().append("\n", ...bold(line));
+    else if (/^\s/.test(line) && open) last().lastChild.append("\n", ...bold(line.trim()));
+    else { parts.push(el("p", {}, bold(line))); open = "P"; }
+  }
+  return el("div", { class: "written" }, parts);
+}
 const tag = (status, text) => el("span", { class: "tag " + status }, text || words[status]);
 const time = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const long = (ms) => ms < 3600000 ? Math.floor(ms / 60000) + " min" : ms < 86400000 ? Math.floor(ms / 3600000) + " h" : (Math.floor(ms / 8640000) / 10) + " days";
 /** "airtable__list_bases" is "airtable: list bases". */
 const toolWords = (name) => name.replace("__", ": ").replace(/[_-]+/g, " ");
-const lookUpWords = (tools) => tools.includes("web") ? "Can search the web and open public pages" : "Can look up: " + tools.map(toolWords).join(", ");
+const lookUpWords = (tools) => tools.includes("web") ? "Can search the web and open public pages" : tools.length < 5 ? "Can look up: " + tools.map(toolWords).join(", ")
+  : "Can look things up in: " + [...new Set(tools.map((t) => toolWords(t.split("__")[0])))].join(", ") + " (" + tools.length + " actions)";
 const link = (s, tools) => /^https?:\/\//.test(s.url) ? el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title) : s.url ? s.title : tools && tools.includes(s.title) ? "Looked up in Ringkeeper Connect: " + toolWords(s.title) : "\u201c" + s.title + "\u201d, from the team's notes and files";
 function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 
 async function api(path, body) {
   let r;
   try {
-    r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await fetch("/api/" + path, body === undefined ? { headers: { "X-Page": PAGE } } : { method: "POST", headers: { "X-Page": PAGE, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch { throw new Error("Can't reach your home. Check this device's internet connection."); }
+  if (r.headers.get("X-Home")) old = r.headers.get("X-Home") !== PAGE;
   if (r.status === 401) { location.reload(); throw new Error("You're signed out."); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.problem || "The home had a problem. Try again in a minute.");
@@ -240,6 +285,18 @@ function learnedBox(list, title, where) {
   return title ? el("section", {}, el("h2", {}, title), el("ul", {}, rows)) : el("ul", {}, rows);
 }
 
+/** What is new in the accounts the agents use. It stays until the user presses OK. */
+function accountsBox(list) {
+  if (!list.length) return null;
+  const words = (names) => names.slice(0, 6).map((n) => toolWords(n.slice(n.indexOf("__") + 2))).join(", ") + (names.length > 6 ? " and " + (names.length - 6) + " more" : "");
+  const line = (names, before) => names.length ? el("p", {}, el("strong", {}, before + " "), words(names) + ".") : null;
+  return el("section", {}, el("h2", {}, "New in your clients' tools"), el("ul", {}, list.map((x) => el("li", {}, el("h3", {}, x.name + ", for " + x.client.name),
+    line(x.looks, "Only look something up, and come with the tick for " + x.name + ":"), line(x.changes, "Can change something. Off until you switch them on:"),
+    line(x.stricter, "Only looked before and may change something now, so they were taken away:"), line(x.looser, "Only look something up now. They stay off until you switch them on:"),
+    el("div", { class: "buttons" }, el("button", { onclick: act(() => api("edit/seen-actions", { client: x.client.id, account: x.account, names: [...x.looks, ...x.changes, ...x.stricter, ...x.looser] })) }, "OK"),
+      x.agents.slice(0, 4).map((a) => button("#/team/" + a.team + "/agent/" + a.id + "/tools", "What " + a.name + " can use")))))));
+}
+
 function needsBox(o) {
   const groups = [];
   for (const n of o.needs) {
@@ -251,7 +308,7 @@ function needsBox(o) {
     n.holds ? el("p", {}, el("strong", {}, "Holds up other work. "), n.holds) : null];
   const one = (n) => {
     if (n.kind === "change") return changeBox(n.change, about(n));
-    if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), el("p", { class: "answer" }, n.question),
+    if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), formatted(n.question),
       el("div", { class: "buttons" }, button("#/work/" + n.run + "/reply", "Answer"), el("button", { class: "quiet", onclick: decide(() => api("runs/" + n.run + "/reply", { n: n.n, decide: true })) }, "Let the lead decide")));
     return el("div", { class: "item" }, about(n), el("ul", {}, result({ id: n.run }, { id: n.job, status: "asking", tools: n.item.sources.filter((s) => !s.url).map((s) => s.title).filter((t) => t.includes("__")) }, n.item)));
   };
@@ -275,7 +332,7 @@ function computers(o) {
     el("p", {}, "On the computer that should work for your teams, open the Ringkeeper Agents app and put in these two:"),
     el("p", { class: "soft" }, "Your home's address"), address, copyButton("Copy the address", location.origin, address), el("p", { class: "soft" }, "Code"), typed, copyButton("Copy the code", pairing.code, typed),
     el("p", { class: "soft" }, "It works once, until " + time(pairing.until) + "."),
-    el("p", {}, el("a", { href: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest", target: "_blank", rel: "noreferrer" }, "Get the app"), " for Windows or Mac."),
+    el("p", {}, el("a", { href: "https://github.com/alexyushkin/ringkeeper-agents/releases/latest", target: "_blank", rel: "noreferrer" }, "Get the app"), " for Windows."),
     el("details", {}, el("summary", {}, "On a server, without the app"), el("pre", {}, "npm run helper -- pair " + location.origin + " " + pairing.code))) : null;
   return el("section", {}, el("h2", {}, "Computers"),
     o.helpers.length ? el("ul", {}, o.helpers.map((h) => el("li", {},
@@ -321,12 +378,13 @@ function phonePage() {
 
 /** The user's own Claude: where it is connected, and what it may see. */
 function claudeBox(o) {
-  return el("section", {}, el("h2", {}, "Claude"), o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("h3", {}, a.name),
+  return el("section", {}, el("h2", {}, "Give work from Claude"),
+    el("p", { class: o.claude.length ? "soft" : "" }, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
+    o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("div", { class: "row" }, el("h3", {}, a.name), tag("online", "Connected")),
     el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client."),
     el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
     el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
-      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect")))))
-    : el("p", {}, "Give your teams work and read results from your own Claude, on any device. The work runs on your computers, or with your home's own key when none is on."),
+      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect"))))) : null,
     el("div", { class: "buttons" }, button("#/claude", o.claude.length ? "Connect another one" : "Connect Claude")));
 }
 function connectClaudePage() {
@@ -358,33 +416,55 @@ function claudeForm(o, id) {
   ], (v) => api("edit/save-claude", { id, clients: o.clients.filter((c) => v["c" + c.id]).map((c) => c.id), perDay: v.perDay }));
 }
 
-/** The home's own work: only with a key the user added, and only while no computer could do it. */
+/** The home's own work: only with keys the user added, and only while no computer could do it. */
 function ownBox(o) {
-  const w = o.own;
+  const w = o.own, words = (k) => [k.model, k.spent].filter(Boolean).join(" · ");
   const paid = w && (w.dollars >= 0.01 || !w.dollars ? "$" + w.dollars.toFixed(2) : "less than $0.01");
   const cost = w && w.questions ? "This month: " + plural(w.questions, "question") + ", " + (w.unknown === w.questions ? "cost unknown" : paid + (w.unknown ? ", and " + w.unknown + " more with an unknown cost" : "")) + "." : "";
   return el("section", {}, el("h2", {}, "When no computer is on"), w ? [
     el("div", { class: "row" }, el("h3", {}, "Your home works by itself"), w.problem ? tag("stuck", "Needs attention") : tag("online", w.doing.startsWith("Working") ? "Working" : "Ready")),
-    el("p", { class: "soft" }, "OpenRouter, " + w.model),
     w.doing ? el("p", {}, w.doing) : null, cost ? el("p", {}, cost) : null, w.problem ? el("p", {}, w.problem) : null,
     w.problem ? el("button", { onclick: act(() => api("helpers/" + w.id + "/try-again", {})) }, "Try again") : null,
-    el("div", { class: "buttons" }, button("#/own", "Change"),
-      el("button", { class: "quiet", onclick: () => { if (confirm("Delete the key from your home? Work then waits for a computer.")) act(() => api("own/off", {}))(); } }, "Delete the key")),
-  ] : [el("p", {}, "Work waits until one is on. Or your home can go on by itself, with an OpenRouter key you pay for."), el("div", { class: "buttons" }, button("#/own", "Add a key"))]);
+    el("ul", {}, w.keys.map((k) => el("li", {}, el("h3", {}, k.ai), words(k) ? el("p", { class: "soft" }, words(k)) : null,
+      el("div", { class: "buttons" }, button("#/own/" + encodeURIComponent(k.ai), "Change"),
+        el("button", { class: "quiet", onclick: () => { if (confirm("Delete the " + k.ai + " key from your home?" + (w.keys.length > 1 ? "" : " Work then waits for a computer."))) act(() => api("own/off", { ai: k.ai }))(); } }, "Delete the key"))))),
+    w.keys.length < o.ownAis.length ? el("div", { class: "buttons" }, button("#/own", "Add another key")) : null,
+  ] : [el("p", {}, "Work waits until one is on. Or your home can go on by itself, with a key of yours for " + either(o.ownAis.filter((a) => !a.ai.endsWith("free key")).map((a) => a.ai)) + ". You pay that company for each question."), el("div", { class: "buttons" }, button("#/own", "Add a key"))]);
 }
-const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "Add the key", [
-  { note: "When no computer that could do a job is on for a minute, your home asks OpenRouter itself. It can't read the web, use a client's tools or change anything, so such work still waits for a computer." },
-  { name: "key", label: "Your OpenRouter key", type: "password", max: 300, optional: !!o.own, hint: (o.own ? "Leave this empty to keep the one that is there. " : "") + "Make one just for this at openrouter.ai, under Keys, and give it a spending limit. Without a limit it isn't taken. Your home keeps it locked and never shows it again." },
-  { name: "model", label: "Model", max: 120, value: o.own ? o.own.model : "", hint: "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says." },
-  { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
-], (v) => api("own", v).then(() => "#/"));
+const either = (all) => all.length < 2 ? all.join("") : all.slice(0, -1).join(", ") + " or " + all.at(-1);
+const OWN_NAMES = { OpenAI: "OpenAI, the models of ChatGPT", OpenRouter: "OpenRouter, one key for many AIs" };
+/** ai: the one whose key is changed. Without it, one is added. */
+function ownForm(o, ai) {
+  const has = o.own ? o.own.keys : [], now = has.find((k) => k.ai === ai), all = o.ownAis.filter((a) => now ? a.ai === ai : !has.some((k) => k.ai === a.ai));
+  if ((ai && !now) || !all.length) { location.hash = "#/"; return; }
+  const seen = (which) => now ? {} : { after: "ai", when: (i) => all.some((a) => a.ai === i.ai.value && which(a)) }, some = (which) => all.some(which);
+  const router = (a) => a.ai === "OpenRouter", counted = (a) => a.counted, clients = (a) => !a.learns;
+  form(now ? "The " + ai + " key" : "Work without a computer", "#/", now ? "Save" : "Add the key", [
+    { note: "When no computer that could do a job is on for a minute, your home asks the AI itself. A member who may use the web can then open public pages too, but not search or read PDFs there, and a site can see the address of your home. Work that needs a client's tools, or changes something, still waits for a computer." },
+    now ? null : { name: "ai", label: "AI", value: all[0].ai, options: all.map((a) => ({ value: a.ai, text: OWN_NAMES[a.ai] || a.ai })), hint: "A ChatGPT or Claude plan can't do this: each works only in its own program on a computer. A key is paid for by use, apart from any plan." },
+    ...all.map((a) => ({ note: [a.data + " ", el("a", { href: a.page, target: "_blank", rel: "noopener noreferrer" }, "Make a key")], ...seen((x) => x === a) })),
+    { name: "key", label: "Key", type: "password", max: 1000, optional: !!now, hint: (now ? "Leave this empty to keep the one that is there. " : "Make one just for this. ") + "Your home keeps it locked and never shows it again." },
+    some(router) && { name: "model", label: "Model", max: 120, optional: true, value: now ? now.model : "", hint: "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Give the key a spending limit there too: without one it isn't taken.", ...seen(router) },
+    some(counted) && { name: "limit", label: "It may spend at most, in US dollars", type: "number", min: 1, most: 1000, optional: true, value: "", hint: (now && now.limit ? "Leave this empty to keep the limit of $" + now.limit.toFixed(2) + ". A new one starts the count again. " : "") + "Your home counts what each question costs and stops before that.", ...seen(counted) },
+    some(clients) && { note: "With the key here, teams for your own work may use it. A client's team may only once you tick this AI there, under Change name, limits and AIs.", ...seen(clients) },
+  ], (v) => api("own", { ai: now ? ai : v.ai, key: v.key, model: v.model || "", limit: v.limit || 0 }).then(() => "#/"));
+}
 
+/** From the bottom of the page to the card at the top, opened. */
+function showNews() {
+  const card = document.getElementById("new-version");
+  if (!card) return;
+  const about = card.querySelector("details");
+  if (about) about.open = true;
+  card.scrollIntoView({ block: "center" });
+  card.focus({ preventScroll: true });
+}
 /** Only while there is a newer version. */
 function updateBox(u) {
   if (!u.newest) return null;
-  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), el("p", { class: "answer" }, u.newest.about)) : null;
+  const about = u.newest.about ? el("details", {}, el("summary", {}, "What is new"), formatted(u.newest.about)) : null;
   if (u.doing === "updating") return el("section", {}, el("h2", {}, "Updating your home"), el("p", {}, "Version " + u.newest.version + " is on its way. It takes a few minutes. Your teams go on, and nothing is lost. Reload this page then."));
-  return el("section", {}, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
+  return el("section", { id: "new-version", tabindex: "-1" }, el("h2", {}, "Version " + u.newest.version + " is ready"), about,
     u.doing === "late" ? el("p", {}, "The last update didn't arrive. Your home goes on as it is. In Cloudflare, open your home, then Deployments, and press Build next to the newest one to see why. Or try again.") : el("p", {}, "Your teams, work and settings stay as they are."),
     el("div", { class: "buttons" }, updateButton(u)));
 }
@@ -405,7 +485,7 @@ async function lookNow(e) {
 }
 const homeBox = (u) => el("section", { id: "this-home" }, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
   el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + (u.doing === "updating" ? " is on its way." : " is ready.") : heard || "A newer one shows up here by itself.")),
-  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version")), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
+  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version"), u.newest && u.newest.about ? el("button", { onclick: showNews }, "See what is new") : null), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
   { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, press Save and copy the link." },
@@ -415,10 +495,13 @@ const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" :
 
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const modelName = (models, ai, id) => id ? " (" + (((models[ai] || []).find((m) => m.id === id) || {}).name || id) + ")" : "";
-const aiWords = (a, models) => a.mainAi === "any" ? "any AI" : a.mainAi + modelName(models, a.mainAi, a.mainModel) + (a.backupAi ? ", backup " + a.backupAi + modelName(models, a.backupAi, a.backupModel) : "");
+const aiWords = (a, models) => a.mainAi === "any" ? "any AI" : a.mainAi + modelName(models, a.mainAi, a.mainModel) + a.backups.map((b) => ", then " + b.ai + modelName(models, b.ai, b.model)).join("");
+const LEVELS = { light: "Light", standard: "Standard", strong: "Strong" };
 const sendBackWords = (n) => n ? "A result is sent back at most " + plural(n, "time") + ", then you decide" : "You decide about each result that isn't right";
 const button = (href, text) => el("a", { class: "button", href }, text);
 
+const URGENT = "If an AI has a problem, its backup goes on at once. Otherwise that AI is tried again for 10 minutes first.";
+let urgent = false;
 function askBox(o) {
   if (!o.teams.length) return el("section", {}, el("h2", {}, "Ask a team"), el("p", {}, "You have no team yet."), button("#/new-team", "New team"));
   if (!o.teams.some((t) => t.id === teamId)) teamId = o.teams[0].id;
@@ -434,25 +517,33 @@ function askBox(o) {
   const box = el("textarea", { id: "ask", maxlength: 10000, placeholder: "For example: find 10 suppliers of paper bags" });
   box.value = draft;
   box.addEventListener("input", () => { draft = box.value; });
+  const hurry = el("input", { id: "urgent", type: "checkbox", checked: urgent, onchange: () => { urgent = hurry.checked; } });
   const go = el("button", { class: "main", onclick: async () => {
     if (go.disabled) return;
     go.disabled = true;
-    try { say(""); const r = await api("runs", { team: teamId, request: draft, once }); draft = ""; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
+    try { say(""); const r = await api("runs", { team: teamId, request: draft, once, urgent }); draft = ""; urgent = false; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
     catch (e) { say(e.message); }
     go.disabled = false;
   } }, "Ask the team");
   return el("section", {}, el("h2", {}, "Ask a team"), el("label", { for: "team" }, "Team"), pick, about,
-    el("label", { for: "ask" }, "What should the team do?"), box, go);
+    el("label", { for: "ask" }, "What should the team do?"), box,
+    el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT), go);
 }
 
-/** Each client or project, and its teams under it. Every link says which of the two it is about. */
+/** What the user folded or unfolded, by client. Without that, only a short list is open: one client with up to three teams. */
+const folds = new Map();
+
+/** Each client or project, and its teams folded under it. Every link says which of the two it is about. */
 function teamList(o) {
+  const few = o.clients.length === 1 && o.teams.length <= 3;
   return el("section", {}, el("h2", {}, "Clients and their teams"),
     o.clients.map((c) => {
       const mine = o.teams.filter((t) => t.clientId === c.id);
-      return el("div", { class: "client" }, el("div", { class: "row" }, el("h3", {}, c.name), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client")),
+      const open = folds.has(c.id) ? folds.get(c.id) : few;
+      return el("details", { class: "client", open, ontoggle: (e) => { if (e.target.open !== open || folds.has(c.id)) folds.set(c.id, e.target.open); } },
+        el("summary", {}, el("h3", {}, c.name), el("span", { class: "soft" }, mine.length ? plural(mine.length, "team") : "No team yet")),
         el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("div", { class: "row" }, el("a", { href: "#/team/" + t.id }, t.name), el("a", { href: "#/team/" + t.id + "/name", "aria-label": "Rename the team " + t.name + ", for " + c.name }, "Rename team")), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
-        el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"))));
+        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client"))));
     }),
     el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
 }
@@ -476,12 +567,14 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
-        el("p", { class: "soft" }, "Uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        el("p", { class: "soft" }, LEVELS[a.level] + " · uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
+        a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
+        a.pictures ? el("p", { class: "soft" }, "Can make pictures, with " + (a.mainAi === "OpenRouter" ? "OpenRouter" : "Codex")) : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
-          a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
+          a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length || a.accounts.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
           t.computers.length || a.tied ? el("a", { class: "button", href: at + "/agent/" + a.id + "/where", "aria-label": "Where " + a.name + " works" }, "Where it works") : null,
           a.role === "lead" ? null : el("button", { class: "quiet", onclick: ask("Remove " + a.name + " from this team? Jobs already given to " + a.name + " are still finished.", () => api("edit/remove-agent", { team: t.id, id: a.id })) }, "Remove"))))),
         el("div", { class: "buttons" }, button(at + "/agent/new", "Add a member"),
@@ -498,7 +591,11 @@ function teamPage(t) {
         t.rules.some((r) => r.code) ? el("ul", {}, t.rules.filter((r) => r.code).map((r) => el("li", {}, r.text, ruleFrom(r)))) : el("p", {}, "None yet."),
         el("div", { class: "buttons" }, button(at + "/writing", "Change writing rules"))),
       el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
-        el("div", { class: "buttons" }, button(at + "/settings", "Change name and limits"),
+        el("h2", {}, "AIs this team may use"), el("p", {}, t.ais.filter((x) => x.on || x.by.length).map((x) => x.ai).join(", ") || "None yet."),
+        t.ais.some((x) => x.connected && !x.on && !x.by.length) ? el("p", { class: "soft" }, "Not allowed yet: " + t.ais.filter((x) => x.connected && !x.on && !x.by.length).map((x) => x.ai).join(", ") + ".") : null,
+        t.notHere.length ? el("p", { class: "soft" }, "Never for a client: " + t.notHere.join(", ") + ". They may learn from what they get.") : null,
+        t.ais.some((x) => x.on || x.by.length) ? el("details", {}, el("summary", {}, "Where the team's data goes"), t.ais.filter((x) => x.on || x.by.length).map((x) => el("p", {}, el("b", {}, x.ai + ". "), x.data)), el("p", { class: "soft" }, "By the vendors' own pages, checked on " + t.dataChecked + ".")) : null,
+        el("div", { class: "buttons" }, button(at + "/settings", "Change name, limits and AIs"),
           button(at + "/file", "Save as a file"),
           el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
 }
@@ -605,7 +702,7 @@ const tiedWords = (tied) => tied.map((h) => h.name + (h.removed ? " (removed)" :
 /** What the client's connections are, computer by computer. The choice itself is made on that computer. */
 function connectBox(t) {
   const soft = (s) => el("p", { class: "soft" }, s);
-  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google (only its own tools that just read are offered)" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : ""].filter(Boolean);
+  const more = (l) => [l.left.google ? plural(l.left.google, "tool") + " for Google (only its own tools that just read are offered)" : "", l.left.web ? plural(l.left.web, "tool") + " that can open any web address" : "", l.left.keys ? plural(l.left.keys, "tool") + " that can show or make keys, passwords or sign-in settings" : ""].filter(Boolean);
   return el("section", {}, el("h2", {}, "The client's tools"), soft("Your agents can look things up in the tools you connected in Ringkeeper Connect, for this client only. They can also ask you for a change there: nothing is changed or sent until you approve exactly that. You choose what each agent gets."),
     t.links.length ? el("ul", {}, t.links.map((l) => el("li", {}, el("h3", {}, l.computer), el("p", {}, l.problem ? l.problem + "." : "\u201c" + l.as + "\u201d in Ringkeeper Connect, with " + plural(l.tools, "tool") + " to look things up" + (l.changes ? " and " + l.changes + " that can change something" : "")),
       l.note ? el("p", {}, "Connect says: " + l.note) : null, more(l).length ? soft("Not offered: " + more(l).join(", ") + ".") : null))) : null,
@@ -654,6 +751,7 @@ function documentPage(d) {
 async function readFile(f) {
   if (!f) throw new Error("Choose a file first.");
   if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") return readPdf(f);
+  if (/\.(docx?|docm|xlsx?|xlsm)$/i.test(f.name)) return readOffice(f);
   if (f.size > 400000) throw new Error("This file is too big. A file can hold at most 100,000 characters of text.");
   const bytes = new Uint8Array(await f.arrayBuffer());
   const as = (kind, strict) => new TextDecoder(kind, { fatal: strict }).decode(bytes);
@@ -694,6 +792,15 @@ async function readPdf(f) {
   return parts.join("\n\n");
 }
 
+/** The text of a Word or Excel file, read right here as well. */
+async function readOffice(f) {
+  let office;
+  try { office = await import("/office/office.mjs"); } catch { throw new Error("The part that reads Word and Excel files didn't load. Check your connection and reload the page."); }
+  const text = await office.officeText(new Uint8Array(await f.arrayBuffer()), 100000);
+  if (text.length > 100000) throw new Error("This file holds more than 100,000 characters of text. Split it up, or save only the part the team needs.");
+  return text;
+}
+
 /** A picture, made small enough for an AI. Drawing it anew also leaves out where and when a photo was taken. */
 async function readPicture(f) {
   if (!f) throw new Error("Choose a picture first.");
@@ -729,7 +836,7 @@ function documentForm(t, d, kind) {
   const file = kind === "file", at = "#/team/" + (d ? d.team.id : t.id);
   const back = d ? at + "/document/" + d.id : at;
   form(d ? (file ? "Replace " : "Change ") + d.title : file ? "Add a file" : "Add a note", back, "Save", [
-    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Of a PDF only the text is kept, and you see it after saving. Word and Excel files don't work yet: save them as PDF or .csv. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
+    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.docx,.xlsx,.docm,.xlsm,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "Word and Excel files, PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Only the text is kept, and you see it after saving. What is hidden in an Excel file is left out. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
     { name: "title", label: "Name", max: 120, optional: file, value: d && d.title, hint: file ? "Empty: the file's own name." : "The lead chooses by the name and the first words. For example: opening hours." },
     file ? null : { name: "text", label: "Note", max: 10000, long: true, value: d && d.text, hint: "Facts the team may need. Something everyone must always keep to is a rule." },
   ], async (v) => {
@@ -801,11 +908,24 @@ function form(title, back, saveText, fields, save, more) {
   const inputs = {};
   // A field that is there only with a certain choice in another one, or in one of several.
   const seen = (f, line) => { line.see = () => { line.hidden = !f.when(inputs); }; for (const n of [f.after].flat()) inputs[n].addEventListener("change", line.see); };
+  // A group is folded away until the user opens it. What says it is "in" one goes there.
+  const lines = [], groups = {};
+  const place = (f, line) => { lines.push(line); if (!f.in) return [line]; groups[f.in].append(line); return []; };
   const kids = fields.filter(Boolean).flatMap((f) => {
+    if (f.group) {
+      const line = groups[f.group] = el("details", { class: "group" }, el("summary", {}, f.title));
+      if (f.when) seen(f, line);
+      return place(f, line);
+    }
     if (f.heading || f.note) {
       const line = f.heading ? el("h2", {}, f.heading) : el("p", { class: "soft" }, f.note);
       if (f.when) seen(f, line);
-      return [line];
+      return place(f, line);
+    }
+    if (f.button) {
+      const line = el("div", {}, el("button", { type: "button", onclick: () => f.press(inputs) }, f.button), f.hint ? el("p", { class: "hint" }, f.hint) : null);
+      if (f.when) seen(f, line);
+      return place(f, line);
     }
     const id = "f-" + f.name;
     const props = { id, maxlength: f.max, min: f.min, max: f.most, required: !f.optional && f.type !== "checkbox", type: f.type, accept: f.accept, checked: f.type === "checkbox" && f.value === true, autocomplete: f.type === "password" ? "new-password" : null };
@@ -815,7 +935,7 @@ function form(title, back, saveText, fields, save, more) {
     inputs[f.name] = node;
     const line = el("div", {}, f.type === "checkbox" ? el("label", { class: "check", for: id }, node, f.label) : [el("label", { for: id }, f.label), node], f.hint ? el("p", { class: "hint" }, f.hint) : null);
     if (f.when) seen(f, line);
-    return [line];
+    return place(f, line);
   });
   const go = el("button", { class: "main" }, saveText);
   main.className = "form";
@@ -827,7 +947,7 @@ function form(title, back, saveText, fields, save, more) {
     catch (err) { say(err.message); window.scrollTo(0, 0); }
     go.disabled = false;
   } }, kids, el("div", { class: "buttons" }, go, button(back, "Cancel")))), ...(more || []));
-  for (const k of kids) if (k.see) k.see();
+  for (const k of lines) if (k.see) k.see();
 }
 
 /** Which client the user pressed "Add a team" under. */
@@ -941,7 +1061,13 @@ const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "minutes", label: "Most minutes of work for one request", type: "number", min: 1, value: t.limits.minutes, hint: "Only time in which a computer works counts." },
   { name: "sendBacks", label: "How often a result may be sent back", type: "number", min: 0, most: 5, value: t.limits.sendBacks, hint: "By the reviewer or your writing rules. After that, you decide." },
   { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
-], (v) => api("edit/save-team", { team: t.id, ...v }));
+  ...(t.ais.length ? [{ heading: "AIs this team may use" }, { note: "What the team works with is sent to these AIs. A new one stays off for a client's team until you tick it. An AI you choose for a member counts as allowed. What each one does with it was checked on " + t.dataChecked + "." }] : []),
+  ...t.ais.map((x, n) => ({ name: "ai" + n, type: "checkbox", value: x.on || x.by.length > 0, label: x.ai, hint: [x.data, x.paid ? "Costs money for each question, up to the spending limit you chose." : "", x.by.length ? x.by.join(" and ") + (x.by.length > 1 ? " work with it." : " works with it.") : "", x.connected ? "" : "On no computer right now."].filter(Boolean).join(" ") })),
+], (v) => {
+  const { name, jobs, atOnce, minutes, sendBacks, waitingDays } = v, ticked = t.ais.filter((x, n) => v["ai" + n]).map((x) => x.ai);
+  const same = t.ais.every((x, n) => v["ai" + n] === (x.on || x.by.length > 0));
+  return api("edit/save-team", { team: t.id, name, jobs, atOnce, minutes, sendBacks, waitingDays, ...(same ? {} : { ais: ticked }) });
+});
 
 /** Who keeps to a rule. A reviewer works from the team's rules alone. */
 const keeperField = (t, agent) => ({ name: "agent", label: "Who keeps to it?", value: agent ? String(agent.id) : "", hint: "The reviewer checks by the rules for the whole team only.",
@@ -972,29 +1098,59 @@ const writingForm = (t) => form("Writing rules", "#/team/" + t.id, "Save", [
 
 /** One field for each AI, because each has its own models. Only the one of the chosen AI shows. */
 const MODELS = {
-  Claude: ["The standard one, Sonnet", "Opus uses more of your plan than Sonnet, and Haiku less."],
-  Codex: ["The standard one of Codex", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
+  Claude: ["The one for the level", "Opus uses more of your plan than Sonnet, and Haiku less."],
+  Codex: ["The one for the level", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
   Ollama: ["The one chosen on the computer", "The ones on your computers."],
+  MiniMax: ["The one for the level", "MiniMax-M4 costs about five times as much as the Flash one."],
+  ...Object.fromEntries(["OpenAI", "Gemini", "Grok", "Groq", "Mistral"].map((ai) => [ai, ["The one for the level", "The ones this app knows the price of."]])),
+  "Gemini free key": ["The one for the level", "The ones that are free to use."],
   OpenRouter: ["", "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Empty means the one you chose with the key."],
 };
-const modelFields = (t, a, which, label) => Object.entries(MODELS).map(([ai, [standard, hint]]) => {
-  const now = a && a[which + "Ai"] === ai ? a[which + "Model"] : "", all = t.models[ai] || [];
-  return { name: which + "Model" + ai, label, value: now, hint, after: ["mainAi", which + "Ai"], when: (i) => i[which + "Ai"].value === ai && i.mainAi.value !== "any",
-    ...(ai === "OpenRouter" ? { optional: true, max: 120 }
-      : { options: [{ value: "", text: standard }, ...all.map((m) => ({ value: m.id, text: m.name })), ...(now && !all.some((m) => m.id === now) ? [{ value: now, text: now + ", which no computer has now" }] : [])] }) };
-});
+const EFFORTS = [["", "As the level says"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Highest"]].map(([value, text]) => ({ value, text }));
+/** Which model and how hard it thinks, for the main AI and each backup. Folded away: the level is enough for most. */
+const exactFields = (t, which, label, was) => [
+  ...Object.entries(MODELS).map(([ai, [standard, hint]]) => {
+    const now = was && was.ai === ai ? was.model : "", all = t.models[ai] || [];
+    return { in: "exact", name: which + "Model" + ai, label: "Model of " + label, value: now, hint, after: ["ai0", which], when: (i) => i[which].value === ai && i.ai0.value !== "any",
+      ...(ai === "OpenRouter" ? { optional: true, max: 120 }
+        : { options: [{ value: "", text: standard }, ...all.map((m) => ({ value: m.id, text: m.name })), ...(now && !all.some((m) => m.id === now) ? [{ value: now, text: now + ", which no computer has now" }] : [])] }) };
+  }),
+  { in: "exact", name: which + "Effort", label: "How hard " + label + " thinks", value: (was && was.effort) || "", options: EFFORTS, after: ["ai0", which], when: (i) => i.ai0.value !== "any" && i[which].value !== "" },
+];
+const BACKUPS = ["the first backup", "the second backup", "the third backup"];
 
 function agentForm(t, a, o) {
   const back = "#/team/" + t.id, at = back + "/agent/" + (a && a.id);
-  const ais = [...new Set([...o.ais, ...(a ? [a.mainAi, a.backupAi] : [])])].filter((x) => x && x !== "any").map((x) => ({ value: x, text: x }));
+  const had = a && a.mainAi !== "any" ? [{ ai: a.mainAi, model: a.mainModel, effort: a.mainEffort }, ...a.backups] : [];
+  const ais = t.ais.map((x) => x.ai).map((x) => ({ value: x, text: x }));
+  // Plans first, then what costs money, then the model on a computer. Only what this team may use already.
+  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "OpenAI", "Gemini", "Grok", "Groq", "Mistral", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "OpenAI", "Gemini", "Grok", "Groq", "Mistral", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
+  const one = (i) => i.ai0.value !== "any";
+  const suggest = (i) => {
+    const list = good.filter((x) => x !== i.ai0.value);
+    say(list.length ? "" : "No other AI that this team may use is connected.");
+    // From the last to the first, because an empty one hides those after it.
+    for (const n of [1, 2, 3]) { i["ai" + n].value = list[n - 1] || ""; i["ai" + n].dispatchEvent(new Event("change")); }
+  };
   form(a ? "Change " + a.name : "Add a member", back, "Save", [
     { name: "name", label: "Name", max: 60, value: a && a.name },
-    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with. Another AI or model counts for everything that starts from now on." },
-    { name: "mainAi", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI the computer has" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. With one AI chosen, jobs wait for a computer that has it." },
-    ...modelFields(t, a, "main", "Model"),
-    { name: "backupAi", label: "Backup AI", value: (a && a.backupAi) || "", options: [{ value: "", text: "None" }, ...ais], after: "mainAi", when: (i) => i.mainAi.value !== "any", hint: "Goes on with a job only while the main AI is out of capacity. Never when the main AI is signed out, refused or failed: then you are told." },
-    ...modelFields(t, a, "backup", "Model of the backup"),
-  ], (v) => api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, mainAi: v.mainAi, backupAi: v.mainAi === "any" ? null : v.backupAi || null, mainModel: v["mainModel" + v.mainAi] || "", backupModel: v["backupModel" + v.backupAi] || "", ...(a ? { id: a.id, version: a.version } : {}) }),
+    { name: "instructions", label: "What this agent does and how", max: 10000, long: true, value: a && a.instructions, hint: "Jobs already given out keep the instructions they started with. Another level or AI counts for everything that starts from now on." },
+    { name: "level", label: "Level", value: a ? a.level : "standard", options: [{ value: "light", text: "Light: simple, repeated work" }, { value: "standard", text: "Standard: everyday work" }, { value: "strong", text: "Strong: the hardest work, uses more of your plan" }], hint: "Decides which model works and how hard it thinks. A backup works at the same level." },
+    { name: "ai0", label: "AI", value: a ? a.mainAi : "any", options: [{ value: "any", text: "Any AI this team may use" }, ...ais], hint: "Any means your plans first, then a paid key, then a model on the computer. Choosing one here also allows it for this team." + (t.ais.some((x) => x.paid && x.connected) ? " " + t.ais.filter((x) => x.paid && x.connected).map((x) => x.ai).join(", ") + ": each question costs money, up to the spending limit you chose." : "") },
+    ...BACKUPS.map((label, n) => ({ name: "ai" + (n + 1), label: ["If it can't go on, use", "Then", "Then"][n], value: had[n + 1] ? had[n + 1].ai : "", options: [{ value: "", text: "No backup" }, ...ais], after: ["ai0", "ai1", "ai2"].slice(0, n + 1), when: (i) => one(i) && (!n || (i.ai1.value !== "" && (n < 2 || i.ai2.value !== ""))),
+      hint: n ? "" : "It goes on when the AI is at its limit, down, signed out, has a refused key or can't start its model. Never because an AI refused a job or a check failed. You are still told what to fix." })),
+    { button: "Suggest backups", press: suggest, after: "ai0", when: one },
+    ...(!a || a.role === "member") && ((a && a.pictures) || t.ais.some((x) => (x.ai === "Codex" || x.ai === "OpenRouter") && x.connected)) ? [{ name: "pictures", type: "checkbox", value: !!(a && a.pictures), label: "Can make pictures",
+      hint: "Codex makes them, so this also allows Codex for this team. One picture uses about 3 to 5 times as much of your ChatGPT plan as other questions do, and the free plan can't make any. OpenRouter makes them if you choose it above, as the AI or as a backup, or if any AI may be used and Codex can't: about 3 cents each, also with every computer off." }] : [],
+    { group: "exact", title: "Choose exact models" },
+    { in: "exact", note: "Light is " + t.levels.words.light + ".", after: "level", when: (i) => i.level.value === "light" }, { in: "exact", note: "Standard is " + t.levels.words.standard + ".", after: "level", when: (i) => i.level.value === "standard" }, { in: "exact", note: "Strong is " + t.levels.words.strong + ".", after: "level", when: (i) => i.level.value === "strong" },
+    { in: "exact", note: "Checked on " + t.levels.checked + ". With a model of your own, the level no longer counts for that AI.", after: "ai0", when: one }, { in: "exact", note: "Choose one AI above to pick its model yourself.", after: "ai0", when: (i) => !one(i) },
+    ...["the AI", ...BACKUPS].flatMap((label, n) => exactFields(t, "ai" + n, label, had[n])),
+  ], (v) => {
+    const chosen = (n) => { const ai = v["ai" + n]; return { ai, model: v["ai" + n + "Model" + ai] || "", effort: v["ai" + n + "Effort"] || "" }; }, any = v.ai0 === "any", main = chosen(0), backups = [];
+    for (const n of [1, 2, 3]) { if (any || !v["ai" + n]) break; backups.push(chosen(n)); }
+    return api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, level: v.level, mainAi: v.ai0, mainModel: any ? "" : main.model, mainEffort: any ? "" : main.effort, backups, ...("pictures" in v ? { pictures: v.pictures } : {}), ...(a ? { id: a.id, version: a.version } : {}) });
+  },
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
     a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
       el("div", { class: "buttons" }, button(at + "/skill/" + s.id, "Change"),
@@ -1003,26 +1159,44 @@ function agentForm(t, a, o) {
 }
 
 function toolsForm(t, a) {
-  // One that is ticked stays in the list while its computer is away.
-  const gone = (names, changes) => names.filter((n) => n !== "web" && !t.offers.some((o) => o.name === n && !!o.changes === changes)).map((n) => ({ name: n, changes, from: "Not there right now", about: "No computer has this at the moment.", on: [] }));
+  const rest = (o) => { const w = toolWords(o.name.slice(o.name.indexOf("__") + 2)); return w[0].toUpperCase() + w.slice(1); }, key = (n) => n.slice(0, Math.max(0, n.indexOf("__")));
   // The lead makes no results, and a change always belongs to one.
-  const all = [...t.offers.filter((o) => !o.changes || a.role !== "lead"), ...gone(a.tools, false), ...gone(a.asks, true)];
-  const has = (o) => (o.changes ? a.asks : a.tools).includes(o.name);
-  const part = (changes) => [...new Set(all.filter((o) => !!o.changes === changes).map((o) => o.from))].flatMap((f) => [{ heading: f + (changes ? ": changes, only after you approve each one" : ": look things up") }, ...all.filter((o) => o.from === f && !!o.changes === changes).map((o) => ({
-    name: "t" + all.indexOf(o), type: "checkbox", value: has(o), label: toolWords(o.name.slice(o.name.indexOf("__") + 1).replace(/^_/, "")),
-    hint: [o.google ? "Google's own tool." : "", o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ") }))]);
-  const ticked = (v, changes) => all.filter((o, i) => v["t" + i] && !!o.changes === changes).map((o) => o.name);
-  const web = a.tools.includes("web"), some = all.length > 0;
+  const all = t.offers.filter((o) => !o.changes || a.role !== "lead").toSorted((x, y) => x.name < y.name ? -1 : 1).map((o, n) => ({ ...o, field: "o" + n }));
+  const accounts = [...new Set([...all.map((o) => key(o.name)), ...a.accounts.map((x) => x.account)])].map((id, n) => {
+    const mine = all.filter((o) => key(o.name) === id), had = a.accounts.find((x) => x.account === id), one = a.tools.filter((x) => key(x) === id);
+    return { id, field: "a" + n, name: mine.length ? mine[0].from : had.name, had, on: !!had || one.length > 0, looks: mine.filter((o) => !o.changes), changes: mine.filter((o) => o.changes), asks: mine.filter((o) => o.changes && a.asks.includes(o.name)).length,
+      // One that was ticked by itself before stays the only one, until the user says otherwise.
+      has: (o) => had ? !had.off.includes(o.name) : !one.length || one.includes(o.name) };
+  });
+  const missing = a.asks.filter((x) => !all.some((o) => o.name === x && o.changes)).map((x, n) => ({ name: x, field: "g" + n }));
+  const hidden = Math.max(0, ...t.links.map((l) => l.left.keys || 0));
+  const web = a.tools.includes("web"), some = accounts.length + missing.length > 0;
   const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), ...(some ? [{ value: "client", text: "The client's tools" }] : [])];
-  const later = { after: "use", when: (i) => i.use.value === "client" };
+  const client = (i) => i.use.value === "client", later = { after: "use", when: client };
+  const about = (o, more) => [o.google ? "Google's own tool." : "", more, o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ");
   form("What " + a.name + " can use", "#/team/" + t.id, "Save", [
-    { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length ? "client" : "none", options: kinds,
+    { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length + a.accounts.length ? "client" : "none", options: kinds,
       hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
-    { note: "Searches the web and opens public pages, on whichever computer does the job. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
-    { note: "Tick only what " + a.name + " needs, at most 20: what each one does goes along with every question to the AI.", ...later },
+    { note: "Searches the web and opens public pages, on whichever computer does the job. While none is on, your home can open pages with a key of its own. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
+    { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval."), ...later },
     ...(all.some((o) => o.google) ? [{ note: "Google allows keeping what its tools find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The same happens when Google is disconnected. Copy what you need before.", ...later }] : []),
-    ...[...part(false), ...part(true)].map((f) => ({ ...f, ...later })),
-  ], (v) => api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks }, tools: v.use === "web" ? ["web"] : v.use === "client" ? ticked(v, false) : [], asks: v.use === "client" ? ticked(v, true) : [] }));
+    ...accounts.flatMap((x) => [
+      x.looks.length || x.had ? { name: x.field, type: "checkbox", value: x.on, label: x.name + ": look things up", ...later } : null,
+      { group: x.id, title: (x.looks.length ? "See what's included in " + x.name : x.name + ": what " + a.name + " may ask you to change") + (x.asks ? " (may ask for " + plural(x.asks, "change") + ")" : ""), ...later },
+      x.looks.length ? { in: x.id, note: "These only look something up. If " + x.name + " gets a new one later, it is included and your home tells you." } : x.had ? { in: x.id, note: "No computer has anything of this at the moment." } : null,
+      ...x.looks.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: x.has(o), label: rest(o), hint: about(o), after: x.field, when: (i) => i[x.field].checked })),
+      ...(x.changes.length ? [{ in: x.id, heading: "Can change something" }, { in: x.id, note: "Off until you switch it on, at most 20 for one agent. " + a.name + " can then ask for it, and nothing happens until you approve that exact change." }] : []),
+      ...x.changes.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: a.asks.includes(o.name), label: rest(o), hint: about(o, o.unsure ? "It doesn't say clearly that it only looks, so it waits for your approval too." : "") })),
+    ]),
+    ...(hidden ? [{ note: "Never offered: " + plural(hidden, "action") + " that can show or make keys, passwords or sign-in settings.", ...later }] : []),
+    ...(missing.length ? [{ heading: "Not there right now", ...later }] : []), ...missing.map((o) => ({ name: o.field, type: "checkbox", value: true, label: toolWords(o.name), hint: "No computer has this at the moment.", ...later })),
+  ], (v) => {
+    const on = v.use === "client";
+    return api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks, accounts: a.accounts.map(({ account, off }) => ({ account, off })) },
+      tools: v.use === "web" ? ["web"] : [], asks: on ? [...all.filter((o) => o.changes && v[o.field]), ...missing.filter((o) => v[o.field])].map((o) => o.name) : [],
+      accounts: on ? accounts.filter((x) => v[x.field] && (x.had || x.looks.some((o) => v[o.field]))).map((x) => ({ account: x.id,
+        off: [...x.looks.filter((o) => !v[o.field]).map((o) => o.name), ...(x.had ? x.had.off.filter((n) => !x.looks.some((o) => o.name === n)) : [])] })) : [] });
+  });
   main.firstChild.querySelector("h1").after(el("p", { class: "soft" }, "For " + t.client.name + ". What you add counts for new jobs. What you take away also counts for jobs that haven't started, and for changes that aren't made yet."));
 }
 
@@ -1055,17 +1229,18 @@ function copyForm(t, a, o) {
 const decided = (r, j, d, how) => act(() => api("runs/" + r.id + "/decide", { job: j.id, n: d.n, version: d.version, do: how }));
 const stateWords = { back: "Sent back", user: "Needs you", dropped: "Dropped" };
 
+const madeHow = (d) => d.switched || d.sameAi ? el("p", { class: "soft" }, [d.switched, d.sameAi ? "Written and checked by the same AI, " + d.sameAi + "." : ""].filter(Boolean).join(" ")) : null;
 function result(r, j, d) {
   const key = j.id + "/" + d.n, at = "#/work/" + r.id + "/job/" + j.id + "/result/" + d.n;
   // The buttons come when the job has nothing else to wait for: the last decision is what sends it on.
   const mine = d.state === "user" && j.status === "asking";
   const more = el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } },
-    el("summary", {}, "Details and sources"), el("p", { class: "answer" }, d.text),
-    el("ul", {}, d.points.map((p) => el("li", {}, p.text, " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
+    el("summary", {}, "Details and sources"), formatted(d.text),
+    el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
-  return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". " + d.title), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
-    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")),
-    d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, el("p", { class: "answer" }, "To change: " + d.why),
+  return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
+    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d), madeBox(r.id, d),
+    d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
     more, d.version > 1 || d.why || d.canEdit ? el("p", { class: "soft" }, d.version > 1 || d.why ? el("a", { href: at }, plural(d.version, "version") + " and what was said") : null, d.canEdit && (d.version > 1 || d.why) ? " · " : null,
@@ -1073,12 +1248,19 @@ function result(r, j, d) {
     d.asks.map((c) => changeBox(c)));
 }
 
+/** The picture of a result, with a button to keep it. */
+const madeBox = (run, d) => {
+  if (!d.picture) return null;
+  const src = "/api/runs/" + run + "/pictures/" + d.picture, name = (d.title.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "picture") + ".png";
+  return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text.replaceAll("**", ""), loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
+};
+
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
 function versionsPage(run, all) {
   main.className = "form";
-  main.replaceChildren(el("section", {}, el("h1", {}, all[0].title), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
-    ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)),
-      v.title === all[0].title ? null : el("h3", {}, v.title), el("p", { class: "answer" }, v.text),
+  main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
+    ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)), madeHow(v),
+      v.title === all[0].title ? null : el("h3", {}, bold(v.title)), madeBox(run, v), formatted(v.text),
       v.said.length ? el("ul", {}, v.said.map((s) => el("li", {}, el("p", { class: "answer" }, (s.by === "You" ? { ok: "You accepted it" }[s.verdict] || "You " + said[s.verdict] : s.by + " " + said[s.verdict]) + (s.notes ? ": " + s.notes : ".")), el("p", { class: "soft" }, time(s.at))))) : null)));
 }
 
@@ -1101,14 +1283,14 @@ const answerForm = (r) => form("Edit the final answer", "#/work/" + r.id, "Save 
 
 const replyForm = (r, q) => form("Answer the lead", backTo(r.id), "Send the answer", [
   { name: "text", label: "Your answer", max: 4000, long: true, hint: "The lead uses it for the rest of this work. It doesn't approve any change." },
-], (v) => api("runs/" + r.id + "/reply", { n: q.n, text: v.text }), [el("section", {}, el("h2", {}, "The question"), el("p", { class: "answer" }, q.question))]);
+], (v) => api("runs/" + r.id + "/reply", { n: q.n, text: v.text }), [el("section", {}, el("h2", {}, "The question"), formatted(q.question))]);
 
 function questionBox(r) {
   const q = r.status === "working" && r.questions.find((x) => x.answer === null);
   const before = r.questions.filter((x) => x.answer !== null);
-  return [q ? el("section", { class: "decide" }, el("h2", {}, "The lead asks you"), el("p", { class: "answer" }, q.question), el("p", { class: "soft" }, "The work waits for your answer."),
+  return [q ? el("section", { class: "decide" }, el("h2", {}, "The lead asks you"), formatted(q.question), el("p", { class: "soft" }, "The work waits for your answer."),
     el("div", { class: "buttons" }, button("#/work/" + r.id + "/reply", "Answer"), el("button", { class: "quiet", onclick: act(() => api("runs/" + r.id + "/reply", { n: q.n, decide: true })) }, "Let the lead decide"))) : null,
-  before.length ? el("section", {}, el("h2", {}, "What the lead asked you"), el("ul", {}, before.map((x) => el("li", {}, el("p", { class: "answer" }, x.question), el("p", { class: "answer" }, "You: " + x.answer))))) : null];
+  before.length ? el("section", {}, el("h2", {}, "What the lead asked you"), el("ul", {}, before.map((x) => el("li", {}, formatted(x.question), el("p", { class: "answer" }, "You: " + x.answer))))) : null];
 }
 
 function answerBox(r) {
@@ -1116,8 +1298,20 @@ function answerBox(r) {
   const [now, ...old] = r.answers;
   return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : "The lead's answer"),
     r.answerIsOlder ? el("p", {}, "You changed a result after this answer was written, so it may still hold the old text.") : null,
-    el("p", { class: "answer" }, now.text), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
-    old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), el("p", { class: "answer" }, v.text)))) : null);
+    formatted(now.text), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
+    old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), formatted(v.text)))) : null);
+}
+
+/** Every action the work looked something up with, and what the filter kept from the AI. */
+function usedBox(r) {
+  const did = r.jobs.filter((j) => j.used.length);
+  if (!did.length) return "";
+  const times = (n) => n === 1 ? "once" : n + " times";
+  const hid = (u) => Object.entries(u.hidden).map(([kind, n]) => kind + (n > 1 ? " (" + n + " times)" : "")).join(", ");
+  return el("section", {}, el("h2", {}, "What it looked up with"), did.map((j) => el("div", {}, el("h3", {}, j.member + ": " + j.title), el("ul", {}, j.used.map((u) => el("li", {},
+    (u.action === "web" ? "Opened public web pages" : toolWords(u.action)) + ", " + times(u.times) + (u.failed ? ", and " + (u.failed === u.times ? "it didn't work" : u.failed + " of them didn't work") : "") + ".",
+    el("p", { class: "soft" }, hid(u) ? "Hidden from the AI: " + hid(u) + "." : "Nothing had to be hidden from the AI.")))))),
+    el("p", { class: "hint" }, "The filter knows many kinds of keys and passwords, but it can't catch everything." + (did.some((j) => j.used.some((u) => u.action === "web")) ? " Searches an AI makes on the web by itself aren't counted here." : "")));
 }
 
 function workPage(r) {
@@ -1137,8 +1331,10 @@ function workPage(r) {
         r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
         r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
+        r.status === "working" ? el("p", { class: "soft" }, r.urgent ? "Urgent: if an AI has a problem, its backup goes on at once." : "Not urgent: an AI with a problem is tried again for 10 minutes, then its backup goes on.") : null,
+        r.status === "working" ? el("button", { class: "quiet", onclick: act(() => api("runs/" + r.id + "/urgent", { on: !r.urgent })) }, r.urgent ? "Not urgent any more" : "Mark as urgent") : null,
         r.status === "working" ? el("button", { onclick: () => { if (confirm("Stop this work? Everything finished is kept.")) act(() => api("runs/" + r.id + "/stop", {}))(); } }, "Stop")
-          : el("div", { class: "buttons" }, el("button", { class: "quiet", onclick: ask(DELETE_WORK, async () => { await api("runs/" + r.id + "/delete", {}); location.hash = "#/"; }) }, "Delete this work"))),
+          : el("div", { class: "buttons" }, r.more ? el("button", { class: "main", onclick: ask("Go on where this stopped? Everything finished is kept. It may use up to " + plural(r.more.jobs, "more job") + ", " + plural(r.more.minutes, "more minute") + " of work and " + plural(r.more.waitingDays, "more day") + " of waiting.", () => api("runs/" + r.id + "/go-on", {})) }, "Go on") : null, el("button", { class: "quiet", onclick: ask(DELETE_WORK, async () => { await api("runs/" + r.id + "/delete", {}); location.hash = "#/"; }) }, "Delete this work"))),
       learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "", proposalBox(r) || "",
       r.proposal || (r.google && r.google.gone) ? "" : el("div", { class: "buttons" }, button("#/work/" + r.id + "/next", "Say what to do next time")),
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
@@ -1152,7 +1348,7 @@ function workPage(r) {
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),
         el("p", {}, Math.floor(r.worked / 60000) + " of " + r.limits.minutes + " minutes of work"), el("p", {}, "Waited " + long(r.waited) + " of " + r.limits.waitingDays + " days"), el("p", {}, sendBackWords(r.limits.sendBacks)), el("p", {}, "Cost: unknown")),
-      el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
+      usedBox(r), el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
 }
 
 let parts = null;
@@ -1160,8 +1356,15 @@ let parts = null;
 
 const fullDay = (ms) => new Date(ms).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
 
+/** Locks and opens the file, here on the device. Loaded only when it is needed. */
+async function lockPart() {
+  try { return await import("/lock/lock.mjs"); } catch { throw new Error("The part that locks files didn't load. Check your connection and reload the page."); }
+}
+
 /** The home gives and takes the file in parts, so a big one works too. tell: hears how far it is. */
-async function saveHome(tell) {
+async function saveHome(password, tell) {
+  const lock = password ? await lockPart() : null;
+  if (lock && password.length < lock.SHORTEST) throw new Error("Choose a password with at least " + lock.SHORTEST + " letters, numbers or signs. Or leave it empty.");
   const all = [];
   let head = null, at = "";
   do {
@@ -1172,15 +1375,19 @@ async function saveHome(tell) {
     tell(r.done / r.of);
   } while (at);
   const d = new Date(head.savedAt), two = (n) => String(n).padStart(2, "0");
-  const url = URL.createObjectURL(new Blob(['{"head":' + JSON.stringify(head) + ',"parts":[\n', all.join(",\n"), "\n]}\n"], { type: "application/json" }));
-  el("a", { href: url, download: "Ringkeeper Agents home " + d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + ".json" }).click();
+  const text = lock ? [await lock.lockHome([JSON.stringify(head), ...all], password)] : ['{"head":' + JSON.stringify(head) + ',"parts":[\n', all.join(",\n"), "\n]}\n"];
+  const url = URL.createObjectURL(new Blob(text, { type: "application/json" }));
+  el("a", { href: url, download: "Ringkeeper Agents home " + d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + (lock ? " locked" : "") + ".json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function restoreHome(file, tell) {
-  let f = null;
-  try { f = JSON.parse(await file.text()); } catch {}
-  if (!f || !f.head || !Array.isArray(f.parts)) throw new Error("This file is damaged, or it isn't a saved home. Nothing was changed.");
+async function readHome(file) {
+  try { return JSON.parse(await file.text()) || {}; } catch { return {}; }
+}
+
+async function restoreHome(f, password, tell) {
+  if (f.locked) f = await (await lockPart()).openHome(f, password);
+  if ( !f.head || !Array.isArray(f.parts)) throw new Error("This file is damaged, or it isn't a saved home. Nothing was changed.");
   const id = f.head.id, step = (what) => api("home/restore", { id, ...what });
   let { next } = await step({ do: "start", head: f.head, parts: f.parts.length });
   try {
@@ -1196,40 +1403,56 @@ async function restoreHome(file, tell) {
 function withBar(work) {
   const bar = el("progress", { max: 1, value: 0, "aria-label": "How far it is" }), line = el("p", { role: "status" });
   const box = el("div", { hidden: true }, bar, line);
-  return { box, run: async (text, ...args) => {
-    box.hidden = false; line.textContent = text;
-    try { say(""); return await work(...args, (part) => { bar.value = part; }); }
+  let began = false;
+  return { box, began: () => began, run: async (text, ...args) => {
+    box.hidden = began = false; line.textContent = text;
+    try { say(""); return await work(...args, (part) => { began = true; bar.value = part; }); }
     catch (e) { say(e.message); window.scrollTo(0, 0); return null; }
     finally { box.hidden = true; }
   } };
 }
 
+/** Shown while it is typed, so a slip is seen, and the browser doesn't mix it up with the password of this home. */
+const passwordBox = (id) => el("input", { id, type: "text", autocomplete: "off", autocapitalize: "none", autocorrect: "off", spellcheck: "false" });
+
 function restoreBox(o) {
   const r = o.restoring, load = withBar(restoreHome);
+  let read = {};
+  const password = passwordBox("open-password"), unlock = el("button", { class: "main", onclick: () => go() }, "Unlock and restore");
+  const locked = el("div", { hidden: true }, el("p", {}, "This file is locked."), el("label", { for: "open-password" }, "Its password"), password, el("div", { class: "buttons" }, unlock));
+  const go = async () => {
+    if (!r && !confirm("Restore this home from the file? The teams in this home now are replaced.")) { file.value = ""; locked.hidden = true; return; }
+    file.disabled = unlock.disabled = true;
+    const done = await load.run("Restoring. Keep this page open.", read, password.value.trim());
+    file.disabled = unlock.disabled = false;
+    // A wrong password can be typed again. Nothing has reached the home then.
+    if (!done && read.locked && !load.began()) return;
+    file.value = "";
+    if (done) restoredPage(done); else { openForm = ""; show(); }
+  };
   const file = el("input", { id: "home-file", type: "file", accept: ".json,application/json", onchange: async () => {
     if (!file.files[0]) return;
-    if (!r && !confirm("Restore this home from the file? The teams in this home now are replaced.")) { file.value = ""; return; }
-    file.disabled = true;
-    const done = await load.run("Restoring. Keep this page open.", file.files[0]);
-    file.disabled = false; file.value = "";
-    if (done) restoredPage(done); else { openForm = ""; show(); }
+    read = await readHome(file.files[0]);
+    locked.hidden = !read.locked;
+    if (read.locked) password.focus(); else await go();
   } });
   return el("section", {}, el("h2", {}, r ? "This home is being restored" : "Restore a home"),
     r ? el("p", {}, r.done + " of " + plural(r.parts, "part") + " are here, from the home saved on " + fullDay(r.savedAt) + ". Choose the same file again to go on. Until then this home does nothing else.")
       : el("p", {}, "Only for a new home: without work, and without computers. Use only a file that you saved yourself."),
-    el("label", { for: "home-file" }, "The file of the saved home"), file, load.box,
+    el("label", { for: "home-file" }, "The file of the saved home"), file, locked, load.box,
     r ? el("div", { class: "buttons" }, el("button", { class: "quiet", onclick: ask("Stop restoring? This home is then empty again. The file stays as it is.", async () => { await api("home/restore", { do: "stop" }); location.hash = "#/"; }) }, "Stop and start empty")) : null);
 }
 
 function homeFilePage(o) {
   main.className = "form";
   if (o.restoring) { main.replaceChildren(restoreBox(o)); return; }
-  const open = o.work.open, save = withBar(saveHome);
-  const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open."); go.disabled = false; } }, "Save this home");
+  const open = o.work.open, save = withBar(saveHome), password = passwordBox("lock-password");
+  const go = el("button", { class: "main", onclick: async () => { go.disabled = true; await save.run("Saving. Keep this page open.", password.value.trim()); go.disabled = false; } }, "Save this home");
   main.replaceChildren(el("section", {}, el("h1", {}, "Save or restore this home"), el("h2", {}, "Save this home"),
     el("p", {}, "Everything goes into one file: your teams, clients, rules, notes, files, schedules, private links without their addresses, work, results and history. Save one now and then, and before you move to another Cloudflare account."),
     el("p", {}, "Left out: passwords and keys, your computers and phones, and what was read from Google with everything written from it, because Google's rules let nobody keep that for longer than 30 days."),
-    el("p", {}, el("strong", {}, "The file isn't locked. "), "Whoever has it can read everything about your clients. Keep it somewhere safe."),
+    el("label", { for: "lock-password" }, "Password for the file, if you want it locked"), password,
+    el("p", { class: "soft" }, "Without a password, whoever has the file can read everything about your clients. With one, not even you can open it without the password, so write it down. Your home doesn't keep it."),
     open ? el("p", {}, plural(open, "piece") + " of work " + (open === 1 ? "isn't" : "aren't") + " finished. In a restored home " + (open === 1 ? "it is" : "they are") + " stopped, with everything finished so far. If you are moving, wait until " + (open === 1 ? "it is" : "they are") + " done.") : null,
     save.box, el("div", { class: "buttons" }, go, button("#/", "Back"))), restoreBox(o));
 }
@@ -1248,7 +1471,7 @@ function restoredPage(r) {
       r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
       r.after ? el("li", {}, "Teams that start after another one are paused. Turn on the ones you want, on the team's page.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
-      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Claude.")),
+      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Give work from Claude.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
 }
 
@@ -1264,8 +1487,8 @@ function homeView(o) {
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
-  const waits = JSON.stringify([o.needs, o.learned, o.updates]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), learnedBox(o.learned, "What your teams learned", true));
+  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
@@ -1292,7 +1515,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
   if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
-  if (hash === "#/own") return { form: true, load: () => api("overview"), draw: ownForm };
+  if ((m = of(/^#\/own(?:\/(.+))?$/))) return { form: true, load: () => api("overview"), draw: (o) => ownForm(o, m[1] ? decodeURIComponent(m[1]) : "") };
   if (hash === "#/home-file") return { form: true, load: () => api("overview"), draw: homeFilePage };
   if (hash === "#/new-team") return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) };
   if ((m = of(/^#\/new-team\/for\/(\d+|new)$/))) { addFor = m[1] === "new" ? "new" : Number(m[1]); return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) }; }
@@ -1347,7 +1570,7 @@ async function show() {
   const page = pageFor(hash);
   try {
     const data = await page.load();
-    if (turn !== showing) return;
+    if (turn !== showing || renewed()) return;
     openForm = "";
     page.draw(data);
     if (page.form) openForm = hash;

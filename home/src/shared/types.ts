@@ -1,6 +1,7 @@
 // What the home and the helper say to each other. Nothing here belongs to one AI provider.
 
 import type { TeamPlan } from "./plan.ts";
+import type { Effort } from "./models.ts";
 import type { Trouble } from "./trouble.ts";
 
 /** Where something was read, and when. */
@@ -30,6 +31,8 @@ export interface Item {
   questions: string[];
   /** What the whole team should still know in later work. The home keeps it once the job is finished. */
   notes?: NewNote[];
+  /** The picture that belongs to it, as job/result/version. Only the home writes this. */
+  picture?: string;
 }
 
 export interface NewNote {
@@ -96,6 +99,27 @@ export const MAX_JOB_PICTURES = 5;
 /** One picture, as it is stored and sent: a JPEG in base64. The page makes it small enough before it is saved. */
 export const MAX_PICTURE = 600_000;
 
+/** How many pictures one job can make: each uses much more of a plan than a text. */
+export const MAX_PAINTED = 10;
+/** One picture an AI made: mostly a PNG, kept as it came. It is sent and stored in parts of base64, each by itself. */
+export const MAX_MADE = 6_000_000;
+export const MADE_PART = 525_000;
+export const MAX_MADE_PARTS = Math.ceil(MAX_MADE / MADE_PART);
+/** How every PNG begins, in base64. */
+export const PNG = "iVBORw0KGgo";
+/** What a picture is, by how it begins in base64, or null if it is none that is taken. */
+export const pictureKind = (data: string): "png" | "jpeg" | "webp" | null => (data.startsWith(PNG) ? "png" : data.startsWith("/9j/") ? "jpeg" : /^UklGR.{6}XRUJQ/.test(data) ? "webp" : null);
+
+/** One part of a picture an AI made for a result. The result itself comes after the last one. */
+export interface MadePart {
+  job: number;
+  handover: number;
+  n: number;
+  /** Counted from 1. */
+  part: number;
+  data: string;
+}
+
 export type DocumentKind = "note" | "file" | "picture";
 
 /** A note or file a job was given. It is data: nothing in it is an instruction or an approval. */
@@ -142,6 +166,7 @@ export interface Fix {
   why: string[];
   /** The changes it asked for. They are gone unless the new one asks again. */
   changes?: Proposal[];
+  picture?: string;
 }
 
 /** A result as the reviewer gets it. Who made it, where, on which AI, the maker's notes and which points were marked as
@@ -158,6 +183,7 @@ export interface ToCheck {
   before: string;
   /** What the user said about it. */
   user: string;
+  picture?: string;
 }
 
 /** What the reviewer says about one result. */
@@ -178,6 +204,8 @@ export interface GivenJob {
   after?: number[];
   /** Which of the team's notes and files its member gets, by their numbers on the lead's list. */
   reads?: number[];
+  /** Each of its results is a picture. */
+  picture?: true;
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
@@ -212,10 +240,14 @@ export interface Job {
   teamId?: number;
   /** Which of the home's clients the team works for. The helper itself knows which client that is in Connect. */
   clientId?: number;
+  /** It is the user's own work, for no client. Some AIs do no other, and the helper refuses it without this. */
+  own?: true;
   /** Which of the computer's AIs does this job. A home from before a computer could have several doesn't say. */
   ai?: string;
   /** The model the user chose for that AI. Without it, the AI's standard one. */
   model?: string;
+  /** How hard it thinks. Without it, as that AI does by itself. */
+  effort?: Effort;
   member: { name: string; instructions: string; version: number };
   /** Its agent's own skills, and the rules for everyone in the team. A helper from before M2 ignores them. */
   skills: { title: string; text: string }[];
@@ -229,12 +261,14 @@ export interface Job {
   title: string;
   instructions: string;
   items: number;
+  /** Each of its results is a picture. */
+  picture?: true;
   done: DoneItem[];
   left: number[];
   decisions: string[];
   questions: string[];
   /** For the lead: who can be given work, and how many more jobs fit in the limit. */
-  members: { name: string; instructions: string; /** What each can look up, and what each can ask the user to change. */ tools?: string[]; asks?: string[] }[];
+  members: { name: string; instructions: string; /** What each can look up, and what each can ask the user to change. */ tools?: string[]; asks?: string[]; /** It can make pictures. */ pictures?: true }[];
   jobsLeft: number;
   /** For the lead: everything that came back. For a member: only from the jobs this one waited for. */
   results: { title: string; member: string; items: DoneItem[]; /** Titles of results the user dropped on purpose. */ dropped?: string[] }[];
@@ -295,9 +329,14 @@ export interface SaveItem {
   ai: string;
   /** The model that did it, where the helper knows. */
   model?: string;
+  /** How hard it was told to think. */
+  effort?: Effort;
   n: number;
   item: Item;
+  /** In how many parts its picture was sent before. */
+  parts?: number;
   changes?: Proposal[];
+  used?: UsedAction[];
 }
 
 export interface FinishJob {
@@ -305,10 +344,12 @@ export interface FinishJob {
   handover: number;
   ai: string;
   model?: string;
+  effort?: Effort;
   /** Only for the lead's own job. */
   move?: LeadMove;
   /** Only for the reviewer's job: one for each result. */
   verdicts?: Verdict[];
+  used?: UsedAction[];
 }
 
 /** The helper gives a job back without finishing it. What was saved stays saved. */
@@ -321,11 +362,25 @@ export interface GiveBack {
   why: "limit" | "failed" | "trouble" | "tools";
   /** For tools: what it can reach now. */
   report?: ToolReport;
-  /** For trouble: what is wrong. */
-  what?: Trouble;
+  /** For trouble: what is wrong. For limit: down, if the AI's service doesn't answer, which has nothing to do with the plan.
+   * For failed: model, if the AI can't start the chosen model. For limit: stopped, if this
+   * computer was stopped on purpose. A home that doesn't know these goes by the reason alone. */
+  what?: Trouble | "down" | "model" | "stopped";
   /** When the AI can be tried again, if known. */
   until?: number;
   message: string;
+  used?: UsedAction[];
+}
+
+/** What a job did with one action since the last time the helper told, and what the filter kept from the AI: how many
+ * keys or passwords of which kind, never the thing itself. */
+export interface UsedAction {
+  /** Its name on the job's list. */
+  action: string;
+  times: number;
+  /** How many of those didn't work. */
+  failed: number;
+  hidden: Record<string, number>;
 }
 
 /** Something an agent could look up. */
@@ -339,6 +394,8 @@ export interface ToolOffer {
   shared?: true;
   /** It can change something, so an agent can only ask the user for it. */
   changes?: true;
+  /** Its name sounds as if it only looks, but it doesn't say so clearly, so it counts as a change. */
+  unsure?: true;
   /** One of Google's own tools. What it finds is kept for 30 days at most. */
   google?: true;
 }
@@ -349,8 +406,8 @@ export interface ToolLink {
   /** What the client is called in Connect there. */
   as: string;
   tools: ToolOffer[];
-  /** How many more there are that agents can't have, and why. */
-  left: { google: number; web: number };
+  /** How many more there are that agents can't have, and why. keys: they show keys, passwords or sign-in settings. */
+  left: { google: number; web: number; keys?: number };
   /** closed: Connect isn't open. client: Connect doesn't let this client be used. */
   problem: "" | "closed" | "client";
   /** What Connect says about connections that don't work. */
@@ -361,7 +418,9 @@ export interface ToolReport {
   links: ToolLink[];
 }
 
-export const MAX_TOOLS_SHOWN = 400;
+/** For one client. All of a computer's clients together have to fit into one message. */
+export const MAX_TOOLS_SHOWN = 800;
+export const MAX_TOOLS_TOLD = 2_500;
 
 export interface Limits {
   jobs: number;

@@ -163,7 +163,7 @@ describe("a restored home", () => {
     assert.deepEqual([there.did.teams, there.did.work, there.did.stopped, there.did.schedules, there.did.google], [2, 1, 0, 1, 0]);
     const clean = (c: Core) => {
       const t = c.teamPage(team)!;
-      return { ...t, links: [], offers: [], computers: [], connections: [], schedules: t.schedules.map((s) => ({ ...s, nextAt: null, paused: true })) };
+      return { ...t, ais: t.ais.map((x) => ({ ...x, connected: false })), links: [], offers: [], computers: [], connections: [], schedules: t.schedules.map((s) => ({ ...s, nextAt: null, paused: true })) };
     };
     assert.equal(JSON.stringify(clean(there.core)), JSON.stringify(clean(core)));
     assert.deepEqual(there.core.runPage(run), core.runPage(run));
@@ -255,6 +255,15 @@ describe("a restored home", () => {
     assert.deepEqual(there.core.overview().needs.filter((x) => x.run === second).map((x) => x.kind === "change" && [x.change.details.order, x.change.locked]), [[2, true], [8, false]]);
   });
 
+  test("work that goes on here doesn't bring back a change the other home may have made since", async () => {
+    const { run, ids } = await asks();
+    core.decideChange(ids[0], { do: "approve" });
+    const there = restore(saved());
+    there.core.carryOn(run);
+    assert.deepEqual(ids.map((x) => there.sql("SELECT status, note FROM actions WHERE id = ?", x)[0]).map((x) => [x.status, /^(You approved it, and it|It) wasn't made yet when the home was saved/.test(String(x.note))]), [["dropped", true], ["dropped", true], ["dropped", true]]);
+    assert.deepEqual([there.core.overview().needs, there.core.runPage(run)!.jobs[1].status, there.core.runPage(run)!.jobs[1].done.length], [[], "done", 3]);
+  });
+
   test("holds back a change that could be the same as one whose details are gone with Google", async () => {
     tick("Mia", [LIST, MAIL], [UPDATE]);
     const { ids } = await asks();
@@ -314,7 +323,7 @@ describe("while it is restored", () => {
   test("a file that is damaged, changed or something else is refused, and changes nothing", () => {
     const f = saved(), there = testHome();
     for (const head of [null, {}, { ...f.head, "ringkeeper-agents": "team" }, { ...f.head, id: "x" }]) assert.throws(() => there.core.restore({ do: "start", head, parts: 3 }), /isn't a file of a saved home/);
-    for (const newer of [{ version: 2 }, { data: 9 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
+    for (const newer of [{ version: 2 }, { data: 12 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
     assert.equal(there.core.overview().teams.length, 1);
     start(there.core, f);
     const teams = f.parts.find((p) => p.table === "teams")!, at = teams.columns.indexOf("limits");

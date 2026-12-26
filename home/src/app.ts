@@ -1,4 +1,5 @@
 // Every address the home answers, in plain web Requests and Responses, so tests run it without Cloudflare.
+import { OPENROUTER } from "./shared/chat.ts";
 import { NEWER_DATA } from "./core.ts";
 import type { Core } from "./core.ts";
 import { knownService, newAlertKey } from "./push.ts";
@@ -7,14 +8,16 @@ import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassw
 import type { OwnAsk } from "./own.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 import { Problem } from "./shared/check.ts";
+import { VERSION } from "./shared/version.ts";
+import { pictureKind } from "./shared/types.ts";
 import { claudeRoute, isClaudes } from "./connector.ts";
 import { START_KEY, readEvent } from "./starts.ts";
-import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
+import type { Ending, FinishJob, Found, GiveBack, MadePart, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
-  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
+  | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "setUrgent" | "carryOn" | "stop"
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "made" | "madePicture" | "madeShown" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
   | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
@@ -53,7 +56,7 @@ const SAFE = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json" } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json", "X-Home": VERSION } });
 const page = (body: string, status = 200, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { ...SAFE, "Content-Type": "text/html; charset=utf-8", ...extra } });
 const asset = (body: string, type: string) => new Response(body, { headers: { ...SAFE, "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-cache" } });
@@ -137,13 +140,15 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "GET /") return page(signedIn ? homePage() : signInPage());
   if (!pathname.startsWith("/api/")) return page(notFoundPage(), 404);
   if (!signedIn) return problem("You're signed out. Reload the page and sign in.", 401);
+  // Pages from before 0.1.8 don't notice that the home was updated. This answer makes them load again, as the new page.
+  if (/^GET \/api\/(overview|runs\/\d+)$/.test(at) && request.headers.get("Sec-Fetch-Site") === "same-origin" && !request.headers.has("X-Page")) return problem("Your home was updated. Reload the page.", 401);
   if (at === "GET /api/live") return sameOrigin(request) ? home.live(request, "page") : problem("That didn't come from this page.", 403);
   if (request.method !== "GET" && !sameOrigin(request)) return problem("That didn't come from this page.", 403);
 
   if (at === "GET /api/overview") return json(await call("overview", undefined, Number(new URL(request.url).searchParams.get("work") ?? 1)));
   if (at === "POST /api/runs") {
     const b = await body(request);
-    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? "")));
+    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true));
   }
   if (at === "POST /api/home/save") return json(await call("saveHome", (await body(request)).at));
   if (at === "POST /api/home/restore") return json(await call("restore", await body(request, MAX_PART)));
@@ -172,8 +177,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     return json(await call("addPhone", { address, key: keys.p256dh, auth: keys.auth, name: b.name, before: b.before }, new URL(request.url).origin));
   }
   if (at === "POST /api/own" || at === "POST /api/own/off") {
-    const b = at.endsWith("off") ? null : await body(request);
-    const r = await home.own(b ? { do: "on", key: String(b.key ?? ""), model: String(b.model ?? "") } : { do: "off" });
+    const b = await body(request), ai = String(b.ai ?? OPENROUTER);
+    const r = await home.own(at.endsWith("off") ? { do: "off", ai } : { do: "on", ai, key: String(b.key ?? ""), model: String(b.model ?? ""), ...(b.limit ? { limit: Number(b.limit) } : {}) });
     return "problem" in r ? problem(r.problem) : json({ saved: true });
   }
   const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update|look-now)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;
@@ -195,6 +200,16 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const data = await call("pictureShown", Number(picture[1]), Number(picture[2]));
     return data ? new Response(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), { headers: { ...SAFE, "Content-Type": "image/jpeg" } }) : problem("That picture isn't here any more.", 404);
   }
+  const made = /^\/api\/runs\/(\d{1,12})\/pictures\/(\d{1,12}\/\d{1,3}\/\d{1,6})$/.exec(pathname);
+  if (made && request.method === "GET") {
+    const found = await call("madeShown", Number(made[1]), made[2]);
+    // One version never changes, so the page doesn't load it anew each time something else on it does.
+    if (!found) return problem("That picture isn't here any more.", 404);
+    const kind = pictureKind(btoa(String.fromCharCode(...found.data.subarray(0, 24)))) ?? "png";
+    // The page names it as a PNG, which most are.
+    const named: Record<string, string> = kind === "png" ? {} : { "Content-Disposition": `inline; filename="picture.${kind === "jpeg" ? "jpg" : kind}"` };
+    return new Response(found.data as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "Content-Type": `image/${kind}`, ...named, ...(found.keep ? { "Cache-Control": "private, max-age=3600" } : {}) } });
+  }
   const work = /^\/api\/runs\/(\d{1,12})\/(?:decide|results\/(\d{1,12})\/(\d{1,3}))$/.exec(pathname);
   if (work && !work[2] && request.method === "POST") return json(await call("decide", Number(work[1]), await body(request)));
   if (work?.[2] && request.method === "GET") {
@@ -205,7 +220,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (change && request.method === "POST") return json(await call("decideChange", Number(change[1]), await body(request)));
   const words = /^\/api\/runs\/(\d{1,12})\/(reply|answer)$/.exec(pathname);
   if (words && request.method === "POST") return json(await call(words[2] === "reply" ? "reply" : "changeAnswer", Number(words[1]), await body(request)));
-  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|forget-google|delete|remove|try-again))?$/.exec(pathname);
+  const one = /^\/api\/(runs|helpers)\/(\d{1,12})(?:\/(stop|go-on|urgent|forget-google|delete|remove|try-again))?$/.exec(pathname);
   if (one) {
     const id = Number(one[2]);
     if (one[1] === "runs" && !one[3] && request.method === "GET") {
@@ -213,6 +228,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
       return run ? json(run) : problem("That work isn't here any more.", 404);
     }
     if (one[1] === "runs" && one[3] === "stop" && request.method === "POST") return json({ stopped: await call("stop", id) });
+    if (one[1] === "runs" && one[3] === "go-on" && request.method === "POST") return json(await call("carryOn", id));
+    if (one[1] === "runs" && one[3] === "urgent" && request.method === "POST") return json(await call("setUrgent", id, (await body(request)).on === true));
     if (one[1] === "runs" && one[3] === "forget-google" && request.method === "POST") return json(await call("forgetGoogle", id));
     if (one[1] === "runs" && one[3] === "delete" && request.method === "POST") return json(await call("deleteRun", id));
     if (one[1] === "helpers" && one[3] === "remove" && request.method === "POST") return json({ removed: await call("removeHelper", id) });
@@ -271,6 +288,8 @@ async function helperRoute(
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));
   if (at === "POST /helper/picture") return json(await call("picture", helper, Number(sent.job), Number(sent.handover), Number(sent.n)));
+  if (at === "POST /helper/made") return json(await call("made", helper, sent as unknown as MadePart));
+  if (at === "POST /helper/made-picture") return json(await call("madePicture", helper, Number(sent.job), Number(sent.handover), String(sent.made), Number(sent.part)));
   if (at === "POST /helper/alive") return json(await call("alive", helper, Number(sent.job), Number(sent.handover)));
   return problem("Not found.", 404);
 }

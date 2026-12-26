@@ -14,5 +14,5 @@
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "test", "check"]
+  "include": ["src", "test"]
 }

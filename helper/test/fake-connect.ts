@@ -13,6 +13,9 @@ export interface FakeTool {
   /** The connection's name. */
   from: string;
   about?: string;
+  /** What a newer Connect may hand on: the tool's own marks, and what Connect takes it for. */
+  marks?: Record<string, boolean>;
+  kind?: string;
   shared?: true;
   google?: true;
   input?: Record<string, unknown>;
@@ -27,6 +30,12 @@ export interface FakeClient {
   /** How many more times it says that something is still starting, without its tools. */
   starting?: number;
 }
+
+/** What a tool says about itself when the test doesn't: one that looks says so, as in real services. */
+const usual = (name: string) => {
+  const [, first, rest] = /__(list|get|read|search|find|fetch)[_-](.+)$/.exec(name) ?? [];
+  return first ? `${first[0].toUpperCase()}${first.slice(1)}${/(?:ch)$/.test(first) ? "es" : "s"} ${rest.replace(/[_-]/g, " ")}.` : `Does ${name}.`;
+};
 
 export const KEY = "made-up-connect-key-0123456789";
 
@@ -55,8 +64,9 @@ export async function fakeConnect(folder: string, clients: FakeClient[]) {
     if (tool === "ringkeeper_search_tools") {
       const starting = !!c.starting && c.starting-- > 0;
       const list = (starting ? [] : c.tools).map((t) => ({
+        ...(t.marks ? { annotations: t.marks } : {}), ...(t.kind ? { kind: t.kind } : {}),
         name: t.name, arguments: t.input ?? { type: "object", properties: { name: { type: "string" } } },
-        description: `[${t.google ? `${c.name}'s ${t.from}: Google's own tool, passed through unchanged by Ringkeeper Connect` : `${t.shared ? `${t.from}, for every client (now ${c.name})` : `${c.name}'s ${t.from}`}, via Ringkeeper Connect`}] ${t.about ?? `Does ${t.name}.`}`,
+        description: `[${t.google ? `${c.name}'s ${t.from}: Google's own tool, passed through unchanged by Ringkeeper Connect` : `${t.shared ? `${t.from}, for every client (now ${c.name})` : `${c.name}'s ${t.from}`}, via Ringkeeper Connect`}] ${t.about ?? usual(t.name)}`,
       }));
       return { _meta, content: [{ type: "text", text: `[Client: ${c.name}]` }, { type: "text", text: `Tools for ${c.name} (${c === active() ? "the active client" : `not the active client; the active client is ${active().name}`}):\n${JSON.stringify(list, null, 1)}\n\nRun one with ringkeeper_call_tool (client: "${c.name}").` +
         (starting ? "\nStill starting (try again in a minute for these): Airtable." : "") + (c.notWorking ? `\nNot working right now (tell the user; don't use another connector instead): ${c.notWorking}` : "") }] };

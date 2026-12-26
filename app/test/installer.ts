@@ -100,7 +100,10 @@ await u.see(/Version 0\.0\.2/);
 await u.press("Look for a newer version").catch(() => {});
 await u.see(new RegExp(`Version ${newest.replaceAll(".", "\\.")} is ready`), 180);
 const [was, pressed] = [mainPid(), Date.now()];
-await u.press("Update now");
+// The app may be gone before its page can answer. Whether the update really ran shows below.
+await u.press("Update now").catch((e: Error) => {
+  if (e.message !== "The window closed.") throw e;
+});
 await until("the newest version to run", () => version() === newest && mainPid() && mainPid() !== was && existsSync(join(folder, "helper.lock")), 240);
 say(`It took ${Math.round((Date.now() - pressed) / 1000)} seconds.`);
 assert.equal(readFileSync(join(folder, "settings.json"), "utf8"), settings);

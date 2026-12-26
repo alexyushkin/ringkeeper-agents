@@ -294,7 +294,7 @@ export class FromClaude {
     const d = this.home.page(id)!.jobs.find((j) => j.id === args.job && j.kind === "member")?.done.find((x) => x.n === args.result);
     if (!d) throw new Problem("There is no such result. Use see_work to see which there are.");
     const list = (title: string, all: string[]) => (all.length ? ["", title, ...all.map((x) => `- ${x}`)] : []);
-    return [`Work ${id}, job ${args.job}, result ${d.n}${STATE[d.state] ? ` (${STATE[d.state]})` : ""}. ${DATA}`, "", d.title, "", d.text, ...points(d), ...list("Sources:", d.sources.map((s) => [s.title, s.url].filter(Boolean).join(": "))),
+    return [`Work ${id}, job ${args.job}, result ${d.n}${STATE[d.state] ? ` (${STATE[d.state]})` : ""}. ${DATA}`, "", d.title, "", d.text, ...(d.picture ? ["", "This result is a picture. It can only be seen in the home."] : []), ...points(d), ...list("Sources:", d.sources.map((s) => [s.title, s.url].filter(Boolean).join(": "))),
       ...list("Decided by the member:", d.decisions), ...list("Open questions:", d.questions), "", `In the home: ${linkTo(at, id)}`].join("\n");
   }
 }
