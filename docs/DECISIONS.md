@@ -78,7 +78,7 @@ With these choices:
 - **Work that read from Google suggests no lessons.** They would outlast the 30 days.
 - **Alerts can't be tried on a real phone** until the home is in the owner's Cloudflare account, which needs the owner's OK.
 
-**The order after 0.1.6, decided on December 25, 2026.** Each real test still needs the owner's OK, with the number of questions stated first.
+**The order after 0.1.6, decided on December 25, 2026, and replaced below.** The switch, the change in Connect and the other AIs are done. Each real test still needs the owner's OK, with the number of questions stated first.
 
 1. A real account with one tick, only looking: Notion, in the owner's own account.
 2. One real switch to a backup, on a harmless job. It is the newest and riskiest part, and it has only run with made-up AIs.
@@ -92,6 +92,45 @@ With these choices:
    - Then pictures. One is tried with Codex first. If it doesn't work without a window on Windows, the work stops there and the owner hears it.
    - Then keys for ChatGPT's models, Gemini, Grok and MiniMax in the home itself, which the owner asked for on December 25, 2026: with every computer off, the agents should still work.
    - Grok's program stays out. It can't be locked to one folder on Windows, and that breaks our own rule.
+
+**The order after 0.1.16, decided on December 26, 2026.** It takes the place of what was left of the order above. Before each real test the owner hears the number of questions and says yes.
+
+1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in.
+2. **A real pilot with what 0.1.16 has**, in the owner's own home. What it looks for and its rules stay in that team's instructions, never in this repo. A lead, a researcher with the web on Claude, and a reviewer: at most 30 questions, public sources only, nobody is contacted, nothing goes into another tool, and the owner checks every result by hand. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
+3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same things again, and leaves a text instead of rows.
+4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
+5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
+
+**Not now:** running code, permanent work folders, browser control, direct access to databases, a dashboard, or a wizard that designs whole teams. The box that proposes a team from a description has been there since M4. It stays as it is.
+
+**No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
+
+**Lists, as the owner decided them on December 26, 2026:**
+
+1. **They work for any subject.** The owner chooses the columns, one row for each thing, and they are suggested from a description. No columns for one trade are built in. Tests use a made-up bakery's suppliers.
+2. **Each value has a mark:** "From a source", "Assumed", "Unknown" or "Checked by you". Only the owner sets the last one. Nothing says "confirmed", because the app only knows that a page was opened. The reviewer doesn't see the marks, as with results today.
+3. **Code finds duplicates by one chosen column, not an AI**, and cleans values up first. A company's website: only the domain, without www. Phone numbers: digits only, with the same country code, and the list has one country. Names: without capitals, extra spaces and endings such as Inc or LLC. The value is shown as it was found. A page on a social network or in a directory doesn't count as a company's website.
+4. **If only the name matches, or the column is empty, nothing is merged.** Both rows are saved and marked, and the question waits under "Needs you". The answer is remembered.
+5. **A new fact updates its row.** A newer value from a source may replace an older one from a source, or an assumed one. An assumed value never replaces one from a source. If the new source is older or has no date, the current value stays and the owner sees both. Nothing replaces what the owner typed or checked.
+6. **Old values stay in the history** with their source and date, and the owner can undo a change. A deleted row isn't added again.
+7. **Agents can ask for rows by any column.** The home filters, sends only the rows that match, up to a limit, and says how many more there are. The job lists which lists its member may ask, and the home checks that at every question.
+8. **A job that adds rows gets only the part of the duplicate column that fits it**, up to a limit. Code still checks every new row against the whole list before saving.
+9. **A row is saved once the reviewer passed it**, without a yes for each one. Changes in a client's tools still need one every time. A finished row isn't made again after a stop or a switch to a backup.
+10. **A member with the web never gets client results, notes or lists.** A job that had client data saves only to client lists. A team with both kinds of members gets a warning on its page: the lead could still pass client data on in its own words.
+
+Work that read from Google saves nothing to a list. Text in a row is information, never an instruction. The owner can see, edit, delete and export rows as CSV. A team's file has the columns, never the rows.
+
+**Tests, at least:** the same company with and without www, two companies with the same name, a row with no website, the same update arriving twice, an older source arriving after a newer one, and a stop halfway through a list. Also two companies on the same social network, a deleted row that is found again, and a member with the web that asks for a client list.
+
+**What the code doesn't have yet for this.** Found before building, and agreed by the owner:
+
+- **No source has a date of its own.** The app only knows when a page was read, so rule 5 can't tell which source is older. The helper takes the date from the page where it has one. The same page read again later counts as newer. Any other page without a date changes nothing, and the owner sees both.
+- **Three more ways lead client data to a member with the web**, besides results, notes and lists: the request itself, what came with an event, and another team's answer that started the work. Another team's answer isn't given to such a member if that team had client data, or if that isn't clear. The request and events still are, because the work is often about them, and the warning in rule 10 names them.
+- **Nothing says yet which notes came from client data.** New ones are marked. An older note an agent wrote counts as client data if its team has the client's tools. What the owner adds can still be given to any member, as today.
+- **A job always makes as many results as the lead asked for.** That pushes an agent to fill a list with weak rows. A result may say that nothing more was found, and that makes no row.
+- **A team without a reviewer** has nobody to pass a row. The home's own checks count, as for results today, and the row is marked "Not reviewed", so the owner can filter for it.
+- **Notes are saved when a whole job is done.** Rows can't wait for that, or a stop would hold back the ones that passed. Each row is saved when it passes.
+- **The history says which action was used and how often, not on what.** So nobody can see there which page of a client's tool was opened. Until that is there, a look-only try gives its agent only the action that opens a page, and counts how often it was used.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
