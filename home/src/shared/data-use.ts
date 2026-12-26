@@ -1,7 +1,7 @@
 // Where an AI sends what it works with, whether that is used for training and how long it is kept, in words for the page.
 // Only what the vendors' own pages say. What they don't say is named too, never guessed.
 import { OLLAMA, OPENROUTER } from "./chat.ts";
-import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "./models.ts";
+import { GEMINI, GEMINI_FREE, GROK, GROQ, MINIMAX, MISTRAL, OPENAI } from "./models.ts";
 
 /** When this was last compared with the pages it comes from. */
 export const DATA_CHECKED = "December 25, 2026";
@@ -13,6 +13,8 @@ export const DATA_CHECKED = "December 25, 2026";
  * OpenRouter: https://openrouter.ai/docs/guides/routing/provider-selection, with what shared/chat.ts asks for.
  * Ollama: shared/chat.ts refuses models that run in its cloud.
  * OpenAI: https://developers.openai.com/api/docs/guides/your-data. Grok: https://docs.x.ai/developers/faq/security.
+ * Groq: https://console.groq.com/docs/legal/services-agreement, 4.2, and https://console.groq.com/docs/your-data.
+ * Mistral: https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training.
  * MiniMax: https://platform.minimax.io/protocol/terms-of-service.
  * Gemini: https://aistudio.google.com/docs/terms and https://aistudio.google.com/docs/usage-policies. */
 const TABLE: Record<string, string> = {
@@ -21,6 +23,8 @@ const TABLE: Record<string, string> = {
   [OPENROUTER]: "Goes to OpenRouter, and from there to a provider of the model. Only providers are used that say they don't collect it or train on it.",
   [OPENAI]: "Goes to OpenAI. With a key it isn't used for training unless you agree to that there. OpenAI keeps it for up to 30 days to look for misuse. It never gets what was read from Google Workspace.",
   [GROK]: "Goes to xAI. It isn't used for training unless you agree to that there. xAI keeps it for 30 days. It never gets what was read from Google Workspace.",
+  [GROQ]: "Goes to Groq, which is not the company that makes Grok. By its terms it may not use it for training. It keeps nothing, unless something goes wrong or looks like misuse: then for up to 30 days. It never gets what was read from Google Workspace.",
+  [MISTRAL]: "Goes to Mistral. It may improve its services with it unless you switch that off there, under Admin, Privacy. This app can't see how that is set, so Mistral never works for a client. How long it is kept isn't stated clearly.",
   [MINIMAX]: "Goes to MiniMax. Its terms allow it to improve its services with what it gets, so it never works for a client. How long it is kept isn't stated clearly.",
   [GEMINI]: "Goes to Google. With a paid key it isn't used for training. Google keeps it for 55 days to look for misuse. It never gets what was read from Google Workspace.",
   [GEMINI_FREE]: "Goes to Google, which uses it for training, and people there may read it. So it never works for a client. Google says not to send it anything sensitive, confidential or personal. In the EU, Switzerland and the UK, it allows only paid keys.",

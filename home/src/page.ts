@@ -751,6 +751,7 @@ function documentPage(d) {
 async function readFile(f) {
   if (!f) throw new Error("Choose a file first.");
   if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") return readPdf(f);
+  if (/\.(docx?|docm|xlsx?|xlsm)$/i.test(f.name)) return readOffice(f);
   if (f.size > 400000) throw new Error("This file is too big. A file can hold at most 100,000 characters of text.");
   const bytes = new Uint8Array(await f.arrayBuffer());
   const as = (kind, strict) => new TextDecoder(kind, { fatal: strict }).decode(bytes);
@@ -791,6 +792,15 @@ async function readPdf(f) {
   return parts.join("\n\n");
 }
 
+/** The text of a Word or Excel file, read right here as well. */
+async function readOffice(f) {
+  let office;
+  try { office = await import("/office/office.mjs"); } catch { throw new Error("The part that reads Word and Excel files didn't load. Check your connection and reload the page."); }
+  const text = await office.officeText(new Uint8Array(await f.arrayBuffer()), 100000);
+  if (text.length > 100000) throw new Error("This file holds more than 100,000 characters of text. Split it up, or save only the part the team needs.");
+  return text;
+}
+
 /** A picture, made small enough for an AI. Drawing it anew also leaves out where and when a photo was taken. */
 async function readPicture(f) {
   if (!f) throw new Error("Choose a picture first.");
@@ -826,7 +836,7 @@ function documentForm(t, d, kind) {
   const file = kind === "file", at = "#/team/" + (d ? d.team.id : t.id);
   const back = d ? at + "/document/" + d.id : at;
   form(d ? (file ? "Replace " : "Change ") + d.title : file ? "Add a file" : "Add a note", back, "Save", [
-    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Of a PDF only the text is kept, and you see it after saving. Word and Excel files don't work yet: save them as PDF or .csv. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
+    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.docx,.xlsx,.docm,.xlsm,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "Word and Excel files, PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Only the text is kept, and you see it after saving. What is hidden in an Excel file is left out. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
     { name: "title", label: "Name", max: 120, optional: file, value: d && d.title, hint: file ? "Empty: the file's own name." : "The lead chooses by the name and the first words. For example: opening hours." },
     file ? null : { name: "text", label: "Note", max: 10000, long: true, value: d && d.text, hint: "Facts the team may need. Something everyone must always keep to is a rule." },
   ], async (v) => {
@@ -1092,7 +1102,7 @@ const MODELS = {
   Codex: ["The one for the level", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
   Ollama: ["The one chosen on the computer", "The ones on your computers."],
   MiniMax: ["The one for the level", "MiniMax-M4 costs about five times as much as the Flash one."],
-  Gemini: ["The one for the level", "The ones this app knows the price of."],
+  ...Object.fromEntries(["OpenAI", "Gemini", "Grok", "Groq", "Mistral"].map((ai) => [ai, ["The one for the level", "The ones this app knows the price of."]])),
   "Gemini free key": ["The one for the level", "The ones that are free to use."],
   OpenRouter: ["", "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Empty means the one you chose with the key."],
 };
@@ -1114,7 +1124,7 @@ function agentForm(t, a, o) {
   const had = a && a.mainAi !== "any" ? [{ ai: a.mainAi, model: a.mainModel, effort: a.mainEffort }, ...a.backups] : [];
   const ais = t.ais.map((x) => x.ai).map((x) => ({ value: x, text: x }));
   // Plans first, then what costs money, then the model on a computer. Only what this team may use already.
-  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "OpenAI", "Gemini", "Grok", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "OpenAI", "Gemini", "Grok", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
+  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "OpenAI", "Gemini", "Grok", "Groq", "Mistral", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "OpenAI", "Gemini", "Grok", "Groq", "Mistral", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
   const one = (i) => i.ai0.value !== "any";
   const suggest = (i) => {
     const list = good.filter((x) => x !== i.ai0.value);

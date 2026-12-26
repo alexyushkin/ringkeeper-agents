@@ -2,7 +2,7 @@
 import { OLLAMA, OPENROUTER, fits, look } from "../../home/src/shared/chat.ts";
 import { practiceAi } from "./ai.ts";
 import type { Ai } from "./ai.ts";
-import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "../../home/src/shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, GROQ, MINIMAX, MISTRAL, OPENAI } from "../../home/src/shared/models.ts";
 import { VENDOR_NAMES, vendorOf, wrongKey } from "../../home/src/shared/vendors.ts";
 import { chatAi, send, serviceOf } from "./chat-ai.ts";
 import type { Chosen } from "./chat-ai.ts";
@@ -14,13 +14,13 @@ import type { Settings } from "./store.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 
 /** What the user types, and what it is called. */
-export const NAMES: Record<string, string> = { one: "Practice AI one", two: "Practice AI two", claude: CLAUDE, codex: CODEX, openrouter: OPENROUTER, openai: OPENAI, gemini: GEMINI, grok: GROK, minimax: MINIMAX, "gemini-free": GEMINI_FREE, ollama: OLLAMA };
+export const NAMES: Record<string, string> = { one: "Practice AI one", two: "Practice AI two", claude: CLAUDE, codex: CODEX, openrouter: OPENROUTER, openai: OPENAI, gemini: GEMINI, grok: GROK, groq: GROQ, mistral: MISTRAL, minimax: MINIMAX, "gemini-free": GEMINI_FREE, ollama: OLLAMA };
 /** These are asked directly, so the user chooses a model. */
 export const DIRECT = [OPENROUTER, ...VENDOR_NAMES, OLLAMA];
 
 export function named(which: string): string {
   const name = Object.hasOwn(NAMES, which) ? NAMES[which] : undefined;
-  if (!name) throw new Refused("The AI should be one, two, claude, codex, openrouter, openai, gemini, grok, minimax, gemini-free or ollama.");
+  if (!name) throw new Refused("The AI should be one, two, claude, codex, openrouter, openai, gemini, grok, groq, mistral, minimax, gemini-free or ollama.");
   return name;
 }
 

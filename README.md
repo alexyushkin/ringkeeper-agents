@@ -70,7 +70,7 @@ The newest version also has files for a Mac. Don't count on them yet: they aren'
 None of these has been tried with the real service yet, only with made-up ones. In `helper/`:
 
 - `npm run helper -- ai openrouter --model maker/model` uses [OpenRouter](https://openrouter.ai/models). It asks for your key, which stays on this computer. Each question costs money, so the key must have a spending limit. You set it on OpenRouter.
-- `npm run helper -- ai openai --limit 5` uses the models of ChatGPT with a key, `ai grok --limit 5` Grok, `ai gemini --limit 5` a paid Gemini key, and `ai minimax --limit 5` MiniMax. The limit is in US dollars. This computer counts what each question costs and stops before it. `ai gemini-free` uses a free Gemini key. MiniMax and the free key only do your own work, never a client's.
+- `npm run helper -- ai openai --limit 5` uses the models of ChatGPT with a key, `ai grok --limit 5` Grok, `ai gemini --limit 5` a paid Gemini key, `ai groq --limit 5` Groq, `ai mistral --limit 5` Mistral, and `ai minimax --limit 5` MiniMax. The limit is in US dollars. This computer counts what each question costs and stops before it. `ai gemini-free` uses a free Gemini key. Mistral, MiniMax and the free key only do your own work, never a client's.
 - `npm run helper -- ai ollama --model name` uses a model on this computer, through [Ollama](https://ollama.com). It is free and nothing leaves the computer, but it needs a strong one.
 
 `npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid keys, then the free ones.
@@ -85,7 +85,7 @@ Your home is always there for Claude, also while your computer is off. The work 
 
 ## When no computer is on
 
-Work waits, and the page says for which computer. Or your home goes on by itself: press **Add a key** under **When no computer is on** and choose the AI: OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax or OpenRouter. You can add several, and when one is out of money or doesn't answer, the next one goes on. Make a key just for this. Your home keeps it locked, never shows it again, counts what it costs and stops before the limit you choose. OpenRouter's limit is set on OpenRouter.
+Work waits, and the page says for which computer. Or your home goes on by itself: press **Add a key** under **When no computer is on** and choose the AI: OpenAI (the models of ChatGPT), Gemini, Grok, Groq, Mistral, MiniMax or OpenRouter. You can add several, and when one is out of money or doesn't answer, the next one goes on. Make a key just for this. Your home keeps it locked, never shows it again, counts what it costs and stops before the limit you choose. OpenRouter's limit is set on OpenRouter.
 
 A ChatGPT or Claude plan can't do this. Each works only in its own program on a computer. A key is paid for by use, apart from any plan.
 

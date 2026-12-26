@@ -330,7 +330,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - PDFs and pictures were tested with made-up ones. The real Claude Code and Codex passed a picture on to a made-up AI, but no real AI has looked at one. How much of a plan a picture uses isn't measured.
 - A PDF in Chinese, Japanese or Korean may come out with missing text, if it doesn't bring its own table of letters. You see the text after saving. Tables lose their columns.
 - A key or a private detail that can be seen in a picture isn't noticed, neither when you add it nor later.
-- Pictures on web pages can't be looked at, and Word and Excel files can't be read.
+- Pictures on web pages can't be looked at. Word and Excel files that you add are read since 0.1.12, only their text: no pictures, charts or comments, and nothing that is hidden in a sheet. Those behind a link on the web can't be read.
 - Pages that only show something after running a script look empty, and the AI hears that. Pages behind a sign-in can't be read.
 - A site's wishes for programs (robots.txt) aren't looked at. A page is opened only because an agent needs it for a job, but this should be decided before others use it.
 - A member with the web still sees what its job says, and the notes and files you gave it. Client data in there could end up in a search or in a short address. Give such a member only what it needs.
@@ -492,6 +492,13 @@ From the vendors' own pages: [OpenAI's prices](https://developers.openai.com/api
 
 Tested with made-up services, also on Cloudflare's simulator. No real key of these has been tried.
 
+**Groq and Mistral, on December 25, 2026.** The owner asked for two or three more vendors besides Gemini, ChatGPT and MiniMax. With Grok these are the three.
+
+- **Groq may work for clients**, after a tick. [Its agreement](https://console.groq.com/docs/legal/services-agreement) says it may not train on what it gets, and [it keeps nothing](https://console.groq.com/docs/your-data) except up to 30 days for faults and misuse. So nothing from Google Workspace goes there. Its two models can't look at pictures: such a job goes to a backup, or says so. It promises a fixed shape only for questions without tools.
+- **Mistral never works for a client.** [It may learn from questions until that is switched off there](https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training), no page says how the switch stands at first, and the app can't see it.
+- **MiniMax's address in the US is left out**, although it keeps nothing by default. Its terms couldn't be read, and the owner's MiniMax key is only for own projects.
+- **Kimi and DeepSeek are left out.** Both may learn from questions. OpenRouter has their models from providers that don't.
+
 ## M5: updates
 
 - **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
@@ -605,9 +612,9 @@ The owner asked for this on 25 December 2026. It replaces the rule that a backup
 - **One level lower only for urgent work, and only when nothing works at its own level.** An AI with a model of the user's own isn't lowered. At a limit it doesn't help, because the whole AI rests.
 - **Each team has a list of AIs it may use.** A client's team keeps those that were connected when it was made, or at the update. A new one stays off until the user ticks it. The user's own teams may use a new plan at once. Choosing an AI for a member allows it for the team, and the form says so. Another team for a client that has one starts with what was allowed for that client, not with what was connected since. The same goes for thinking up a team for that client.
 - **The page says where each AI sends the team's data**, whether it is used for training and how long it is kept, with the date this was checked (`home/src/shared/data-use.ts`). What a vendor doesn't say is named as not stated. ChatGPT Plus and Pro use it for training until the user switches that off, and Claude has such a setting too. The official programs don't tell the helper how it stands, so the page can only say where to look.
-- **MiniMax and the free Gemini key never work for a client**, because they may learn from what they get. Nobody can tick or choose them there, the home never hands them such a job, and the helper refuses it too. The user says which kind of Gemini key it is, because no program can tell.
-- **MiniMax, Gemini, OpenAI and Grok never get what was read from Google Workspace.** A job that needs it waits for another AI, or goes to a backup the user chose. This stays until Google's own rules for it are checked.
-- **One connector for MiniMax, Gemini, OpenAI and Grok** (`home/src/shared/vendors.ts`, `home/src/shared/chat.ts`). Addresses, models and prices are a fixed list in the code. The user can't type an address, so a key goes only to its own vendor. A model whose price isn't in the list isn't used.
+- **Mistral, MiniMax and the free Gemini key never work for a client**, because they may learn from what they get. Nobody can tick or choose them there, the home never hands them such a job, and the helper refuses it too. The user says which kind of Gemini key it is, because no program can tell.
+- **None of the vendors with a key gets what was read from Google Workspace.** A job that needs it waits for another AI, or goes to a backup the user chose. This stays until Google's own rules for it are checked.
+- **One connector for all vendors with a key** (`home/src/shared/vendors.ts`, `home/src/shared/chat.ts`). Addresses, models and prices are a fixed list in the code. The user can't type an address, so a key goes only to its own vendor. A model whose price isn't in the list isn't used.
 - **They can't be the first AI of a computer.** Adding a computer stays short, and they are added afterwards in the app. The helper refuses a client's job for the two that learn, also from an older home that doesn't know the rule.
 - **What their pages leave open**, so the first real question has to show it: if Gemini takes `max_completion_tokens` in this format, and if MiniMax counts its thinking in the answer's tokens. The count takes the higher number, and never counts a question for free unless the service clearly refused it before any work.
 - **Prices were read on December 25, 2026.** Where one rises on a known day, the higher one counts already. Prices have to be looked at again with each version.

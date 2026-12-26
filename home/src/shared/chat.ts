@@ -2,7 +2,7 @@
 // Ollama on the same computer. The helper and the home both use this, so it needs nothing from either: whoever uses it says how to send.
 // Checked on December 25, 2026 against https://openrouter.ai/docs (chat completions, tool calling, structured outputs,
 // provider routing, errors, limits) and https://docs.ollama.com (api/chat, api/tags, context-length, cloud).
-import { upTo } from "./models.ts";
+import { MISTRAL, upTo } from "./models.ts";
 import type { Effort } from "./models.ts";
 import { costOf, mostFor } from "./spend.ts";
 import type { Price, Purse } from "./spend.ts";
@@ -148,11 +148,15 @@ function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
   if (vendorOf(s.name)) {
     if (code === 401 || code === 403) return { status: "trouble", what: "key_refused" };
     // OpenAI says with a 429 too that the money is gone: https://developers.openai.com/api/docs/guides/error-codes and .../spend-limits.
-    const spent = code === 429 && ["credit_balance_exhausted", "insufficient_quota", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "api_key_spend_limit_exceeded"].some((x) => x === error?.code || x === error?.type);
+    // Groq says it with a 400: https://console.groq.com/docs/spend-limits. Mistral's 402 can also mean the limit there.
+    const is = (...words: string[]) => words.some((x) => [error?.code, error?.type, said?.code, said?.type].includes(x));
+    const spent = (code === 429 && is("credit_balance_exhausted", "insufficient_quota", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "api_key_spend_limit_exceeded"))
+      || (code === 400 && is("blocked_api_access")) || (code === 402 && s.name === MISTRAL);
     if (code === 402 || spent) return { status: "limit", message: `The key for ${s.name} has no credit left${spent ? ", or it reached the limit you set there" : ""}.` };
     if (code === 429) return { status: "limit", until: Date.now() + wait, message: `${s.name} takes no more questions from this key for now.` };
     if ([408, 500, 502, 503, 504, 524, 529].includes(code)) return busy(s, wait);
-    if (code === 404) return notThis(`${s.name} doesn't have the model ${s.model}. Choose another model.`);
+    // Mistral says that with a 400: https://docs.mistral.ai/resources/error-glossary.
+    if (code === 404 || (code === 400 && is("1500", "invalid_model"))) return notThis(`${s.name} doesn't have the model ${s.model}. Choose another model.`);
     return { status: "failed", message: `${s.name} didn't take the question.` };
   }
   if (isLocal(s)) {
@@ -185,22 +189,25 @@ const shapeOf = (q: ChatQuestion) => ({ type: "json_schema", json_schema: { name
 /** What xAI counts a dollar in: https://docs.x.ai/developers/rest-api-reference/inference/chat-completions. */
 const TICKS = 10_000_000_000;
 
+/** Mistral writes its thinking and its answer as a list of pieces: https://docs.mistral.ai/capabilities/reasoning. */
+const wordsIn = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (c?.type === "text" && typeof c.text === "string" ? c.text : "")).join("") : "");
+
 /** One question to a vendor. Only what their own pages name is sent. */
 async function vendorTurn(s: Service, q: ChatQuestion, messages: Json[], finish: boolean, send: Send, signal: AbortSignal): Promise<Turn> {
-  const { shapes, says } = vendorOf(s.name)!;
+  const { shapes, says, most = "max_completion_tokens", forgets } = vendorOf(s.name)!;
   const effort = q.tools.length && vendorModel(s.name, s.model)?.toolsUnthinking ? "none" : s.effort;
   const got = await ask(s, "/chat/completions", {
-    model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT, ...says, ...(effort ? { reasoning_effort: effort } : {}),
-    ...(q.tools.length ? { tools: toolList(q.tools), ...(shapes ? { tool_choice: finish ? "none" : "auto" } : {}) } : {}),
-    ...(finish && shapes ? { response_format: shapeOf(q) } : {}),
+    model: s.model, messages, stream: false, [most]: MOST_OUT, ...says, ...(effort ? { reasoning_effort: effort } : {}),
+    ...(q.tools.length ? { tools: toolList(q.tools), ...(shapes === true ? { tool_choice: finish ? "none" : "auto" } : {}) } : {}),
+    ...(finish && (shapes === true || (shapes && !q.tools.length)) ? { response_format: shapeOf(q) } : {}),
   }, send, signal);
   const choice = object(Array.isArray(got.choices) ? got.choices[0] : null), message = object(choice?.message);
   if (!message) throw failed(`${s.name}'s answer wasn't complete.`);
   const u = object(got.usage) ?? {}, input = known(u.prompt_tokens), all = known(u.total_tokens), out = known(u.completion_tokens), ticks = known(u.cost_in_usd_ticks);
   return {
-    // Whole, as it came: both want what they were thinking back when their tools have answered.
-    message: { ...message, role: "assistant" },
-    text: typeof message.content === "string" ? message.content : "", calls: finish ? [] : callsIn(message), cut: choice!.finish_reason === "length",
+    // Whole, as it came: most want what they were thinking back when their tools have answered.
+    message: { ...(forgets ? { content: message.content ?? "", ...(message.tool_calls?.length ? { tool_calls: message.tool_calls } : {}) } : message), role: "assistant" },
+    text: wordsIn(message.content), calls: finish ? [] : callsIn(message), cut: choice!.finish_reason === "length",
     // Neither page says whether the thinking is in the number for what came out. The whole always holds it.
     used: { input, cached: known(object(u.prompt_tokens_details)?.cached_tokens), output: out === undefined ? undefined : Math.max(out, (all ?? 0) - (input ?? 0)), ...(ticks === undefined ? {} : { cost: ticks / TICKS }) },
   };
@@ -280,6 +287,7 @@ function counts(price: Price, used: Used, said: number | undefined): number | un
 
 /** Asks, lets the AI use its tools, and gives back its answer in the shape. `noted` hears what every question took. */
 export async function chat(s: Service, q: ChatQuestion, send: Send, signal: AbortSignal, noted: (u: Used) => void = () => {}): Promise<ChatEnd> {
+  if (q.pictures.length && vendorModel(s.name, s.model)?.blind) return { status: "failed", what: "model", message: `The models of ${s.name} can't look at pictures. Choose another AI for this, or add a backup.` };
   const total: Used = { input: 0, cached: 0, output: 0, cost: 0 };
   let asked = 0;
   const one = async (messages: Json[], finish: boolean): Promise<Turn> => {
@@ -321,7 +329,7 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
     }
     if (q.tools.length) messages.push({ role: "user", content: "Now give your answer, in the shape you were told. You have no tools any more. Say what is missing." });
     let value = answerIn((await one(messages, true)).text, q.answer.shape);
-    if (value === undefined && vendorOf(s.name)?.shapes === false) {
+    if (value === undefined && vendorOf(s.name) && vendorOf(s.name)!.shapes !== true) {
       messages.push({ role: "user", content: "That wasn't the answer. Write only one JSON object of the shape you were told, without any other words, and use no tools." });
       value = answerIn((await one(messages, true)).text, q.answer.shape);
     }

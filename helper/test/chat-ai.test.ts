@@ -371,7 +371,7 @@ describe("the commands", () => {
       await Promise.all([
         no(pair("--ai", "ollama", "--model", "simple"), /can't use tools/),
         no(pair("--ai", "ollama", "--model", "far:cloud"), /not on this one/),
-        no(pair("--ai", "made-up"), /should be one, two, claude, codex, openrouter, openai, gemini, grok, minimax, gemini-free or ollama/),
+        no(pair("--ai", "made-up"), /should be one, two, claude, codex, openrouter, openai, gemini, grok, groq, mistral, minimax, gemini-free or ollama/),
       ]);
       assert.equal(new Store(folder).settings(), null);
 

@@ -1,11 +1,12 @@
-// How the helper asks OpenAI, Gemini, Grok and MiniMax, with stand-ins for all of them. No real service, no real key and no real money.
+// How the helper asks OpenAI, Gemini, Grok, Groq, Mistral and MiniMax, with stand-ins for all of them. No real service, no real key and no real money.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { readItem } from "../../home/src/shared/check.ts";
-import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "../../home/src/shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, GROQ, MINIMAX, MISTRAL, OPENAI } from "../../home/src/shared/models.ts";
 import type { Effort } from "../../home/src/shared/models.ts";
+import { chat } from "../../home/src/shared/chat.ts";
 import { isCounted, vendorOf, wrongKey } from "../../home/src/shared/vendors.ts";
 import { answerFor } from "../../home/test/fake-services.ts";
 import { FakeVendors, VENDOR_KEY as KEY } from "../../home/test/fake-vendors.ts";
@@ -24,7 +25,7 @@ const member: Brief = {
   done: [], decisions: [], questions: [], members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], tools: [], asks: [], web: { open: "", search: false },
 };
 const never = new AbortController().signal;
-const ALL = [MINIMAX, GEMINI, GEMINI_FREE, OPENAI, GROK];
+const ALL = [MINIMAX, GEMINI, GEMINI_FREE, OPENAI, GROK, GROQ, MISTRAL];
 const prices: Tool = { name: "prices", about: "Finds prices.", input: { properties: { of: { type: "string" } }, required: ["of"] }, run: async () => `Flour costs 3. The key is ${KEY}` };
 
 let vendors: FakeVendors;
@@ -59,7 +60,7 @@ for (const name of ALL) describe(name, () => {
     good(await ask(name));
     const [q] = vendors.questions;
     assert.equal(vendors.questions.length, 1);
-    assert.deepEqual([q.model, q.max_completion_tokens, !!q.response_format], [vendorOf(name)!.models[0].id, 16_000, shapes]);
+    assert.deepEqual([q.model, q[vendorOf(name)!.most ?? "max_completion_tokens"], !!q.response_format], [vendorOf(name)!.models[0].id, 16_000, !!shapes]);
     assert.equal(vendors.asked[0].key, `Bearer ${KEY}`);
   });
 
@@ -97,7 +98,7 @@ for (const name of ALL) describe(name, () => {
 
   test("it thinks as hard as chosen, or the next lower one it knows", async () => {
     good(await ask(name, { effort: "max" }));
-    assert.equal(vendors.questions[0].reasoning_effort, [MINIMAX, OPENAI].includes(name) ? "max" : "xhigh");
+    assert.equal(vendors.questions[0].reasoning_effort, [MINIMAX, OPENAI].includes(name) ? "max" : [GROQ, MISTRAL].includes(name) ? "high" : "xhigh");
   });
 
   test("a wrong key is found without a question", async () => {
@@ -124,9 +125,27 @@ describe("what only one of them does", () => {
     }
   });
 
+  test("Groq and Mistral say in their own ways that the money is gone, or that a model is", async () => {
+    for (const [ai, does] of [[GROQ, { code: 400, why: "blocked_api_access" }], [MISTRAL, { code: 402, why: "2313" }]] as [string, VendorDoes][]) {
+      vendors.does = () => does;
+      const a = await ask(ai);
+      assert.ok(a.status === "limit" && a.until === undefined && /reached the limit you set there/.test(a.message), JSON.stringify(a));
+      assert.equal(spentBy(folder, ai)!.dollars, 0);
+    }
+    vendors.does = () => ({ code: 400, why: "1500" });
+    assert.match(JSON.stringify(await ask(MISTRAL)), /Mistral doesn't have the model mistral-large-4-0/);
+  });
+
+  test("Groq can't look at pictures, says so, and isn't asked", async () => {
+    const s = { ...serviceOf(GROQ, { model: "", key: KEY }), url: vendors.url };
+    const a = await chat({ ...s, model: "openai/gpt-oss-120b" }, { text: "Look.", pictures: [{ name: "a.jpg", data: "AAAA" }], answer: { name: "x", shape: {} }, tools: [], use: async () => "" }, async () => assert.fail("asked"), never);
+    assert.ok(a.status === "failed" && a.what === "model" && /can't look at pictures/.test(a.message), JSON.stringify(a));
+    assert.equal(vendors.asked.length, 0);
+  });
+
   test("a key goes to nobody else, as far as its beginning tells", () => {
-    for (const [ai, key] of [[OPENAI, "sk-ant-"], [OPENAI, "sk-or-"], [OPENAI, "xai-"], [GROK, "AIza"], [GEMINI, "xai-"], [MINIMAX, "sk-or-"], ["OpenRouter", "sk-"]]) assert.notEqual(wrongKey(ai, key + "ab12".repeat(12)), "", `${ai} ${key}`);
-    for (const [ai, key] of [[OPENAI, "sk-proj-"], [GROK, "xai-"], [GEMINI, "AIza"], [GEMINI_FREE, "AIza"], [MINIMAX, "sk-"], ["OpenRouter", "sk-or-"]]) assert.equal(wrongKey(ai, key + "ab12".repeat(12)), "", `${ai} ${key}`);
+    for (const [ai, key] of [[OPENAI, "sk-ant-"], [OPENAI, "sk-or-"], [OPENAI, "xai-"], [GROK, "AIza"], [GEMINI, "xai-"], [MINIMAX, "sk-or-"], [GROK, "gsk_"], [GROQ, "xai-"], ["OpenRouter", "sk-"]]) assert.notEqual(wrongKey(ai, key + "ab12".repeat(12)), "", `${ai} ${key}`);
+    for (const [ai, key] of [[OPENAI, "sk-proj-"], [GROK, "xai-"], [GROQ, "gsk_"], [GEMINI, "AIza"], [GEMINI_FREE, "AIza"], [MINIMAX, "sk-"], ["OpenRouter", "sk-or-"]]) assert.equal(wrongKey(ai, key + "ab12".repeat(12)), "", `${ai} ${key}`);
   });
 });
 
@@ -208,7 +227,7 @@ describe("where the key goes", () => {
     try {
       for (const v of ["https://far.example.com", "http://127.0.0.1.example.com", ""]) {
         process.env[set] = v;
-        assert.deepEqual(ALL.map((n) => new URL(serviceOf(n, { model: "" }).url).host), ["api.minimax.io", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com", "api.openai.com", "api.grok.com"]);
+        assert.deepEqual(ALL.map((n) => new URL(serviceOf(n, { model: "" }).url).host), ["api.minimax.io", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com", "api.openai.com", "api.grok.com", "api.groq.com", "api.mistral.ai"]);
       }
     } finally {
       delete process.env[set];

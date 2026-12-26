@@ -33,6 +33,8 @@ const PLACES: Record<string, string> = {
   openai: "https://platform.openai.com/api-keys",
   gemini: "https://aistudio.google.com/apikey",
   grok: "https://console.x.ai/team/default/api-keys",
+  groq: "https://console.groq.com/keys",
+  mistral: "https://console.mistral.ai/api-keys",
   minimax: "https://platform.minimax.io/console/keys",
   ollama: "https://ollama.com/download",
   guide: "https://github.com/alexyushkin/ringkeeper-agents#readme",
