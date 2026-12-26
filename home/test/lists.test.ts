@@ -179,6 +179,9 @@ describe("the same thing is in the list once", () => {
     bring({ Name: "Mill on the Hill", Website: "old-mill.example" });
     bring({ Name: "Hill Mill", Website: "new-mill.example" });
     assert.deepEqual([page().rows, page().pairs.length], [1, 0], "both of its websites are still known");
+    home.clock.now += DAY;
+    for (const site of ["old-mill.example", "new-mill.example", "old-mill.example", "new-mill.example"]) bring({ Name: "Another name", Website: site }, { from: `https://${site}/`, date: (home.clock.now += DAY, iso()) });
+    assert.deepEqual([page().rows, page().pairs.length], [1, 0], "also after the news went back and forth");
   });
 
   test("two companies in a directory nobody knows stay two, and the user is asked", () => {

@@ -353,13 +353,17 @@ export class Lists {
       cells[c.id] = next;
       changed = true;
     }
-    if (changed) this.write(l, r, cells, { run: how.run, reviewed: how.reviewed && !!r.reviewed });
+    if (changed) {
+      const was = cellsOf(r);
+      this.write(l, r, cells, { run: how.run, reviewed: how.reviewed && !!r.reviewed });
+      this.alias(l, r, was, cells);
+    }
     return { changed, beside };
   }
 
   /** Two rows become one. Nothing either of them had is lost, and what the user typed or checked counts most. */
   private join(l: List, to: Row, from: Row): void {
-    const cells = cellsOf(to), other = cellsOf(from), was = this.keys(l, cells), before = this.known(l, cells);
+    const cells = cellsOf(to), other = cellsOf(from), was = cellsOf(to);
     for (const c of l.columns) {
       const now = cells[c.id], next = other[c.id];
       if (!has(next)) continue;
@@ -375,11 +379,16 @@ export class Lists {
       this.keepValue(l, to.id, c.id, wins || rest.mark === "assumed" ? "was" : "also", rest, (wins ? to : from).run_id as number | null);
     }
     this.write(l, to, cells, { reviewed: !!from.reviewed && !!to.reviewed });
-    // If it is known by something else now, what it was known by before leads to it too.
-    if (was.same && was.same !== this.keys(l, cells).same) {
-      this.sql(`INSERT INTO list_rows (team_id, list_id, id, cells, same_key, name_key, reviewed, into_row, changed_at)
-        SELECT ?, ?, MAX(id) + 1, ?, ?, ?, 0, ?, ? FROM list_rows WHERE team_id = ? AND list_id = ?`, l.team, l.id, before, was.same, was.name, to.id, this.now(), l.team, l.id);
-    }
+    this.alias(l, to, was, cells);
+  }
+
+  /** If a row is known by something else now, what it was known by before leads to it too. Not when the user typed the new
+   * one: the old one may have been wrong. */
+  private alias(l: List, r: Row, was: Cells, now: Cells): void {
+    const { same, name } = this.keys(l, was);
+    if (!same || same === this.keys(l, now).same || this.sql("SELECT 1 FROM list_rows WHERE team_id = ? AND list_id = ? AND same_key = ? AND into_row = ? LIMIT 1", l.team, l.id, same, r.id).length) return;
+    this.sql(`INSERT INTO list_rows (team_id, list_id, id, cells, same_key, name_key, reviewed, into_row, changed_at)
+      SELECT ?, ?, MAX(id) + 1, ?, ?, ?, 0, ?, ? FROM list_rows WHERE team_id = ? AND list_id = ?`, l.team, l.id, this.known(l, was), same, name, r.id, this.now(), l.team, l.id);
   }
 
   private equal(l: List, column: number, a: string, b: string): boolean {
