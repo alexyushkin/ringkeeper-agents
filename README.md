@@ -97,6 +97,8 @@ Open a team, press **What it can use** on a member and choose **The web**. It ca
 
 On a team's page you can add notes, text files, PDFs and pictures. The lead gives each job the ones it needs. A PDF is turned into text and a picture is made smaller in your browser, before anything is sent to your home. A scanned PDF has no text: add its pages as pictures.
 
+A team can also make pictures, with Codex and a paid ChatGPT plan. Open the team, change a member and tick **Can make pictures**.
+
 ## Your clients' tools
 
 With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:

@@ -141,6 +141,7 @@ export class Google {
     }
     // Without the details no computer can look for a change any more. The user still can.
     this.raw("DELETE FROM looks WHERE action_id IN (SELECT id FROM actions WHERE run_id = ?)", run);
+    this.raw(`DELETE FROM made WHERE ${OF_JOB} AND SUBSTR(data, 1, 2) = ?`, run, LOCKED);
     this.raw("DELETE FROM rules WHERE run_id = ? AND SUBSTR(text, 1, 2) = ?", run, LOCKED);
     this.raw("DELETE FROM events WHERE run_id = ? AND SUBSTR(text, 1, 2) = ?", run, LOCKED);
     this.raw("UPDATE google SET gone_at = ? WHERE run_id = ?", this.now(), run);

@@ -1,6 +1,6 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK } from "./types.ts";
+import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_PAINTED } from "./types.ts";
 import { readPlan } from "./plan.ts";
 import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, Source, Verdict } from "./types.ts";
 
@@ -123,6 +123,8 @@ export function readChanges(v: unknown): Proposal[] {
 
 function readGiven(v: unknown, before: number): GivenJob {
   if (!isObject(v)) throw new Problem("A job isn't readable.");
+  const picture = v.picture === true;
+  if (picture && Number(v.items) > MAX_PAINTED) throw new Problem(`One job can make at most ${MAX_PAINTED} pictures.`);
   return {
     member: text(v.member, "Who the job is for", 200),
     title: text(v.title, "The job's title", 500),
@@ -134,6 +136,7 @@ function readGiven(v: unknown, before: number): GivenJob {
       return n;
     }))],
     reads: [...new Set(list(v.reads, "The notes and files for a job").map((n) => whole(n, "The number of a note or file", 1, 1_000)))],
+    ...(picture ? { picture } : {}),
   };
 }
 

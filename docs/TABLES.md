@@ -10,7 +10,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | helpers | Each computer, its hashed key or pairing code, its AIs, the models they have, what is wrong with them, since when and when that is tried again, and which are out of capacity until when | the home |
 | clients | A client or project. The user's own work is one too | the home |
 | teams | Name, limits and the AIs it may use. A client can have several teams | one client |
-| agents | One row per version of each agent: instructions, level, main AI and its backups in order, with the model and effort chosen for each. An agent keeps its number for good | one team |
+| agents | One row per version of each agent: instructions, level, main AI and its backups in order, with the model and effort chosen for each, and whether it can make pictures. An agent keeps its number for good | one team |
 | runs | One request, its limits, time worked and waited, status and answer | one team |
 | tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on, which jobs must be finished first, and which AI does it | one run |
 | progress | Every version of each result, saved at once, and where it stands: new, passed, sent back, dropped, or waiting for the user | one job |
@@ -59,15 +59,17 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | Table | Holds | Belongs to | When |
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
+| made | A picture an agent made, in parts, for one version of a result | one job | 0.1.9 |
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 34, twenty more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 35, twenty-one more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
 - **checks**, because several checkers can judge the same version, and none may see another's verdict before giving its own.
 - **documents**, because notes outlast a run and belong to the whole team. Files are kept, listed on jobs and shared in the same way, so both are in one table.
+- **made**, apart from progress, because a picture is far bigger than a text and is only read when somebody looks at it.
 - **questions**, because the work waits for each one until it is answered.
 - **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
 - **agent_accounts** and **accounts**, because one tick stands for whatever an account can look up, and the home can only tell what is new if it knows what was there.

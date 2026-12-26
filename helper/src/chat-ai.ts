@@ -6,7 +6,7 @@ import { request as locked } from "node:https";
 import { join } from "node:path";
 import { OLLAMA, OPENROUTER, OPENROUTER_URL, chat, chosenOnly, effortFor, fits, installed, look } from "../../home/src/shared/chat.ts";
 import type { ChatTool, Send, Service } from "../../home/src/shared/chat.ts";
-import { stepName } from "./ai.ts";
+import { filesOf, stepName } from "./ai.ts";
 import type { Ai } from "./ai.ts";
 import { isEffort, isModel } from "../../home/src/shared/models.ts";
 import type { Effort } from "../../home/src/shared/models.ts";
@@ -113,7 +113,7 @@ export function chatAi(standard: Service, settings: string): Ai {
       }
       const { name, shape } = shapeFor(brief);
       const { tools, use } = offer ? await reach(offer, signal) : { tools: [], use: async () => "" };
-      const pictures = brief.reads.flatMap((r) => (r.file ? [{ name: r.file, data: readFileSync(join(folder, r.file)).toString("base64") }] : []));
+      const pictures = filesOf(brief).map((name) => ({ name, data: readFileSync(join(folder, name)).toString("base64") }));
       const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools, use }, send, signal, (u) => noteUse(settings, `${s.name} ${s.model}`, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), u));
       return end.status === "ok" ? { ...end, model: s.model, ...(s.effort ? { effort: s.effort } : {}) } : model ? chosenOnly(end) : end;
     },

@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.9
+
+- **Your team can make pictures.** Change a member and tick **Can make pictures**. Then ask for one, such as a sign or a drawing for a page. You see it with the result and can save it, and the reviewer looks at it before you do.
+- **Codex makes them**, whatever AI the member uses otherwise. It needs a paid ChatGPT plan. At its limit for pictures the job waits, and says so.
+
+Update both your home and the app on your computers. Update your home first.
+
 ## 0.1.8
 
 - **An open page shows the new version by itself.** Until now, a page that stayed open while your home was updated went on as the old one, without what was new: bold text in answers, or the button to delete work. It now loads again after an update, but not while you are typing.

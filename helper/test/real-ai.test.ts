@@ -1,7 +1,7 @@
 // How the helper runs Claude and Codex and reads what they print, with stand-ins for both programs. Whether the real
 // programs keep to these limits is shown by check/locks.ts, on a computer where they are installed.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,8 @@ export interface FakeSetting {
   models?: "broken";
   /** Which tools it uses, in every step. The answers become the text of its result. */
   uses?: { name: string; input: object }[];
+  /** The pictures it makes, one after the other, in base64. */
+  paints?: string[];
 }
 
 const FAKE = fileURLToPath(new URL("./fake-program.ts", import.meta.url));
@@ -213,6 +215,35 @@ test("codex isn't used while the user's own instructions would reach every job",
   assert.equal(log(f).length, 0);
   writeFileSync(own, "\n");
   assert.equal((await ask("codex", f)).status, "ok");
+});
+
+test("codex makes a picture only in a step that is one. It is taken out of Codex's own folder, and its place is not in the text", async () => {
+  const f = fresh(), made = join(process.env.CODEX_HOME!, "generated_images");
+  const png = (mark: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, mark]).toString("base64");
+  const paint: Brief = { ...member, picture: true };
+  mkdirSync(join(made, "another-chat"), { recursive: true });
+  set(f, { paints: [png(1), png(2)] });
+  const a = await ask("codex", f, paint);
+  assert.ok(a.status === "ok");
+  assert.equal(a.picture?.toString("base64"), png(2));
+  assert.equal(readItem(a.value).text, "Saved as the picture");
+  assert.deepEqual(readdirSync(made), ["another-chat"]);
+  const args = log(f)[0].args.join(" ");
+  assert.ok(args.includes("--enable image_generation") && !args.includes("--disable image_generation") && args.includes('direct_only_tool_namespaces=["image_gen"]'));
+  for (const must of ["--disable shell_tool", "--disable view_image", '":root" = "deny"', 'approval_policy="never"']) assert.ok(args.includes(must), must);
+  assert.match(log(f)[0].asked, /image tool/);
+  // Something else than a picture, or none at all.
+  set(f, { paints: [Buffer.from("<svg/>").toString("base64")] });
+  assert.ok(!("picture" in await ask("codex", f, paint)));
+  assert.deepEqual(readdirSync(made), ["another-chat"]);
+  // At its limit it leaves nothing behind either.
+  set(f, { paints: [png(3)], at: { 2: "limit" } });
+  assert.equal((await ask("codex", f, paint)).status, "limit");
+  assert.deepEqual(readdirSync(made), ["another-chat"]);
+  // A step that isn't a picture can't make one.
+  set(f, {});
+  await ask("codex", f);
+  assert.ok(log(f).at(-1)!.args.join(" ").includes("--disable image_generation") && !log(f).at(-1)!.args.includes("--enable"));
 });
 
 test("codex says which models the plan has: only those that can be chosen, the best first, and none without a plan's sign-in", async () => {

@@ -291,7 +291,7 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
   try {
     const text = `${q.text}${q.pictures.length ? `\n\nThe pictures are attached, in this order: ${q.pictures.map((p) => p.name).join(", ")}.` : ""}\n\nYour answer is one JSON object of this shape, and nothing else:\n${JSON.stringify(q.answer.shape)}`;
     const messages: Json[] = [!isLocal(s)
-      ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${p.data}` } }))] : text }
+      ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/${p.name.endsWith(".png") ? "png" : "jpeg"};base64,${p.data}` } }))] : text }
       : { role: "user", content: text, ...(q.pictures.length ? { images: q.pictures.map((p) => p.data) } : {}) }];
     for (let round = 0; q.tools.length && round < ROUNDS; round++) {
       const t = await one(messages, false);

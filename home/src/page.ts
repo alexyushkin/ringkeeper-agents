@@ -99,7 +99,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}.made{margin:.5rem 0}.made>a{display:inline-block}.made img{max-height:30rem;width:auto}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
 .client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
@@ -551,6 +551,7 @@ function teamPage(t) {
         el("p", { class: "soft" }, LEVELS[a.level] + " · uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
         a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
+        a.pictures ? el("p", { class: "soft" }, "Can make pictures, with Codex") : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
@@ -1110,6 +1111,8 @@ function agentForm(t, a, o) {
     ...BACKUPS.map((label, n) => ({ name: "ai" + (n + 1), label: ["If it can't go on, use", "Then", "Then"][n], value: had[n + 1] ? had[n + 1].ai : "", options: [{ value: "", text: "No backup" }, ...ais], after: ["ai0", "ai1", "ai2"].slice(0, n + 1), when: (i) => one(i) && (!n || (i.ai1.value !== "" && (n < 2 || i.ai2.value !== ""))),
       hint: n ? "" : "It goes on when the AI is at its limit, down, signed out, has a refused key or can't start its model. Never because an AI refused a job or a check failed. You are still told what to fix." })),
     { button: "Suggest backups", press: suggest, after: "ai0", when: one },
+    ...(!a || a.role === "member") && ((a && a.pictures) || t.ais.some((x) => x.ai === "Codex" && x.connected)) ? [{ name: "pictures", type: "checkbox", value: !!(a && a.pictures), label: "Can make pictures",
+      hint: "Codex makes them, whatever AI is chosen above, so this also allows Codex for this team. One picture uses about 3 to 5 times as much of your ChatGPT plan as other questions do. ChatGPT's free plan can't make any." }] : [],
     { group: "exact", title: "Choose exact models" },
     { in: "exact", note: "Light is " + t.levels.words.light + ".", after: "level", when: (i) => i.level.value === "light" }, { in: "exact", note: "Standard is " + t.levels.words.standard + ".", after: "level", when: (i) => i.level.value === "standard" }, { in: "exact", note: "Strong is " + t.levels.words.strong + ".", after: "level", when: (i) => i.level.value === "strong" },
     { in: "exact", note: "Checked on " + t.levels.checked + ". With a model of your own, the level no longer counts for that AI.", after: "ai0", when: one }, { in: "exact", note: "Choose one AI above to pick its model yourself.", after: "ai0", when: (i) => !one(i) },
@@ -1117,7 +1120,7 @@ function agentForm(t, a, o) {
   ], (v) => {
     const chosen = (n) => { const ai = v["ai" + n]; return { ai, model: v["ai" + n + "Model" + ai] || "", effort: v["ai" + n + "Effort"] || "" }; }, any = v.ai0 === "any", main = chosen(0), backups = [];
     for (const n of [1, 2, 3]) { if (any || !v["ai" + n]) break; backups.push(chosen(n)); }
-    return api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, level: v.level, mainAi: v.ai0, mainModel: any ? "" : main.model, mainEffort: any ? "" : main.effort, backups, ...(a ? { id: a.id, version: a.version } : {}) });
+    return api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, level: v.level, mainAi: v.ai0, mainModel: any ? "" : main.model, mainEffort: any ? "" : main.effort, backups, ...("pictures" in v ? { pictures: v.pictures } : {}), ...(a ? { id: a.id, version: a.version } : {}) });
   },
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
     a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
@@ -1207,7 +1210,7 @@ function result(r, j, d) {
     el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
   return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
-    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d),
+    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d), madeBox(r.id, d),
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
@@ -1216,12 +1219,19 @@ function result(r, j, d) {
     d.asks.map((c) => changeBox(c)));
 }
 
+/** The picture of a result, with a button to keep it. */
+const madeBox = (run, d) => {
+  if (!d.picture) return null;
+  const src = "/api/runs/" + run + "/pictures/" + d.picture, name = (d.title.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "picture") + ".png";
+  return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text, loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
+};
+
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
 function versionsPage(run, all) {
   main.className = "form";
   main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
     ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)), madeHow(v),
-      v.title === all[0].title ? null : el("h3", {}, bold(v.title)), formatted(v.text),
+      v.title === all[0].title ? null : el("h3", {}, bold(v.title)), madeBox(run, v), formatted(v.text),
       v.said.length ? el("ul", {}, v.said.map((s) => el("li", {}, el("p", { class: "answer" }, (s.by === "You" ? { ok: "You accepted it" }[s.verdict] || "You " + said[s.verdict] : s.by + " " + said[s.verdict]) + (s.notes ? ": " + s.notes : ".")), el("p", { class: "soft" }, time(s.at))))) : null)));
 }
 

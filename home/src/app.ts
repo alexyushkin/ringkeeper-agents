@@ -10,12 +10,12 @@ import { Problem } from "./shared/check.ts";
 import { VERSION } from "./shared/version.ts";
 import { claudeRoute, isClaudes } from "./connector.ts";
 import { START_KEY, readEvent } from "./starts.ts";
-import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
+import type { Ending, FinishJob, Found, GiveBack, MadePart, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "setUrgent" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "made" | "madePicture" | "madeShown" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
   | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
@@ -198,6 +198,12 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const data = await call("pictureShown", Number(picture[1]), Number(picture[2]));
     return data ? new Response(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), { headers: { ...SAFE, "Content-Type": "image/jpeg" } }) : problem("That picture isn't here any more.", 404);
   }
+  const made = /^\/api\/runs\/(\d{1,12})\/pictures\/(\d{1,12}\/\d{1,3}\/\d{1,6})$/.exec(pathname);
+  if (made && request.method === "GET") {
+    const found = await call("madeShown", Number(made[1]), made[2]);
+    // One version never changes, so the page doesn't load it anew each time something else on it does.
+    return found ? new Response(found.data as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "Content-Type": "image/png", ...(found.keep ? { "Cache-Control": "private, max-age=3600" } : {}) } }) : problem("That picture isn't here any more.", 404);
+  }
   const work = /^\/api\/runs\/(\d{1,12})\/(?:decide|results\/(\d{1,12})\/(\d{1,3}))$/.exec(pathname);
   if (work && !work[2] && request.method === "POST") return json(await call("decide", Number(work[1]), await body(request)));
   if (work?.[2] && request.method === "GET") {
@@ -275,6 +281,8 @@ async function helperRoute(
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));
   if (at === "POST /helper/picture") return json(await call("picture", helper, Number(sent.job), Number(sent.handover), Number(sent.n)));
+  if (at === "POST /helper/made") return json(await call("made", helper, sent as unknown as MadePart));
+  if (at === "POST /helper/made-picture") return json(await call("madePicture", helper, Number(sent.job), Number(sent.handover), String(sent.made), Number(sent.part)));
   if (at === "POST /helper/alive") return json(await call("alive", helper, Number(sent.job), Number(sent.handover)));
   return problem("Not found.", 404);
 }

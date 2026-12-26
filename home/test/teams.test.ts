@@ -293,7 +293,7 @@ describe("teams are kept apart", () => {
     const id = edit("copy-agent", { team: a, id: mia, to: b });
     const copy = core.agentPage(b, id)!;
     assert.deepEqual({ ...copy, id: 0 }, {
-      id: 0, name: "Mia (2)", role: "member", version: 1, instructions: "The newest way", level: "standard", mainAi: "any", mainModel: "", mainEffort: "", backups: [], skills: [{ id: 1, version: 1, title: "Compare prices", text: "Per kilo" }],
+      id: 0, name: "Mia (2)", role: "member", version: 1, instructions: "The newest way", level: "standard", mainAi: "any", mainModel: "", mainEffort: "", backups: [], pictures: false, skills: [{ id: 1, version: 1, title: "Compare prices", text: "Per kilo" }],
     });
     // From now on they are two: a change to one leaves the other alone.
     edit("save-skill", { team: b, agent: id, id: 1, version: 1, title: "Compare prices", text: "Per box" });

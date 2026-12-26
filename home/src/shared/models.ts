@@ -86,3 +86,7 @@ export function withModel(ai: string, model: unknown, effort?: unknown): string 
   const more = [isModel(model) ? (ai === "Claude" && CLAUDE_MODELS.find((m) => m.id === model)?.name) || model : "", isEffort(effort) ? `${EFFORT_NAMES[effort]} effort` : ""].filter(Boolean);
   return more.length ? `${ai} (${more.join(", ")})` : ai;
 }
+
+/** The AI that makes pictures, whatever AI the agent uses for the rest. Tried for real on December 25, 2026 with version
+ * 0.174.0 of its program and a ChatGPT plan. What a picture takes from the plan: https://learn.chatgpt.com/docs/pricing. */
+export const PAINTER = "Codex";

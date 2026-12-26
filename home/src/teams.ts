@@ -3,7 +3,7 @@
 // owner: docs/TABLES.md. A change never touches work already given out: a job keeps the versions it started with.
 import { checkable, close, MAX_RULE, opposite, sameRule } from "./learn.ts";
 import type { Row, Sql, Value } from "./core.ts";
-import { CLAUDE_MODELS, LEVELS_CHECKED, MAX_BACKUPS, NEEDS_YES, OWN_ONLY, PAID, isEffort, isLevel, isModel, levelWords } from "./shared/models.ts";
+import { CLAUDE_MODELS, LEVELS_CHECKED, MAX_BACKUPS, NEEDS_YES, OWN_ONLY, PAID, PAINTER, isEffort, isLevel, isModel, levelWords } from "./shared/models.ts";
 import type { Backup, Effort, Level, Model } from "./shared/models.ts";
 import { backupsOf } from "./switching.ts";
 import { SCHEDULE_TABLES, Schedules } from "./schedules.ts";
@@ -42,10 +42,14 @@ interface ChosenAi {
   model: string;
   effort: Effort | "";
   backups: Backup[];
+  /** The user lets it make pictures, which is a yes to the AI that makes them. */
+  pictures: boolean;
 }
-const ANY_AI: ChosenAi = { level: "standard", main: "any", model: "", effort: "", backups: [] };
-const aiOf = (a: Row): ChosenAi => ({ level: isLevel(a.level) ? a.level : "standard", main: String(a.main_ai), model: String(a.main_model), effort: isEffort(a.main_effort) ? a.main_effort : "", backups: backupsOf(a) });
-const shownAi = (a: Row) => { const { level, main, model, effort, backups } = aiOf(a); return { level, mainAi: main, mainModel: model, mainEffort: effort, backups }; };
+const ANY_AI: ChosenAi = { level: "standard", main: "any", model: "", effort: "", backups: [], pictures: false };
+/** The AIs the user named for an agent, in one way or another. */
+const namedBy = (a: Row) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai), ...(a.pictures ? [PAINTER] : [])].filter((ai) => ai !== "any");
+const aiOf = (a: Row): ChosenAi => ({ level: isLevel(a.level) ? a.level : "standard", main: String(a.main_ai), model: String(a.main_model), effort: isEffort(a.main_effort) ? a.main_effort : "", backups: backupsOf(a), pictures: !!a.pictures });
+const shownAi = (a: Row) => { const { level, main, model, effort, backups, pictures } = aiOf(a); return { level, mainAi: main, mainModel: model, mainEffort: effort, backups, pictures }; };
 
 const MAX_NAME = 60;
 const MAX_INSTRUCTIONS = 10_000;
@@ -140,6 +144,8 @@ interface Gets {
   reads?: Listed[];
   tools?: string[];
   asks?: string[];
+  /** Each result of this job is a picture. */
+  picture?: true;
 }
 
 /** tools: what it looks up. asks: what it can only ask the user to change. */
@@ -160,7 +166,7 @@ export interface TeamPage extends TeamDocuments {
   name: string;
   client: { id: number; name: string };
   limits: Limits;
-  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; mainModel: string; mainEffort: Effort | ""; level: Level; backups: Backup[]; skills: string[];
+  agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; mainModel: string; mainEffort: Effort | ""; level: Level; backups: Backup[]; pictures: boolean; skills: string[];
     /** tools and asks: ticked one by one, or "web". accounts: ticked as a whole, less what is off. */
     tools: string[]; asks: string[]; accounts: (Ticked & { name: string })[]; tied: TiedTo }[];
   /** Which AIs may work for this team. by: the agents the user chose it for. data: where it sends what it works with. */
@@ -205,6 +211,7 @@ export interface AgentPage {
   mainModel: string;
   mainEffort: Effort | "";
   level: Level;
+  pictures: boolean;
   /** Who goes on when the main AI can't, in this order. */
   backups: Backup[];
   skills: { id: number; version: number; title: string; text: string }[];
@@ -249,13 +256,13 @@ export class Teams {
   // ---------- What a job is given ----------
 
   /** Written on the job when it is made. The home sends nothing that isn't on this list. rulesOf: take the rules of that list. */
-  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value): string {
+  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value, picture?: true): string {
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
       // A checker works from the team's rules alone.
       lessons: rulesOf === undefined ? this.lessons(teamId, agentId).map((r) => Number(r.id)) : [],
-      reads, tools: this.toGive(agentId), asks: this.tools(agentId, "asks"),
+      reads, tools: this.toGive(agentId), asks: this.tools(agentId, "asks"), ...(picture ? { picture } : {}),
     };
     return JSON.stringify(gets);
   }
@@ -271,6 +278,11 @@ export class Teams {
       }),
       rules: texts(gets.rules, null), lessons: texts(gets.lessons, agentId),
     };
+  }
+
+  /** Whether a job makes pictures. */
+  paints(list: Value): boolean {
+    return (JSON.parse(String(list)) as Gets).picture === true;
   }
 
   /** The notes and files on a job's list. */
@@ -753,8 +765,8 @@ export class Teams {
     if (before.name === name && before.instructions === how && JSON.stringify(ai) === JSON.stringify(aiOf(before))) return { id: Number(before.id) };
     if (Number(before.version) !== sent.version) throw new Problem(CHANGED);
     this.sql("UPDATE agents SET current = 0 WHERE id = ? AND version = ?", before.id, before.version);
-    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, main_model, main_effort, level, backups) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
-      before.id, Number(before.version) + 1, team, name, before.role, how, ai.main, ai.model, ai.effort, ai.level, JSON.stringify(ai.backups));
+    this.sql("INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, main_model, main_effort, level, backups, pictures) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
+      before.id, Number(before.version) + 1, team, name, before.role, how, ai.main, ai.model, ai.effort, ai.level, JSON.stringify(ai.backups), Number(ai.pictures));
     return { id: Number(before.id) };
   }
 
@@ -780,7 +792,9 @@ export class Teams {
       return { ai, model: this.model(ai, b.model, old ? [ai, old.model] : null), effort: effort(b.effort) };
     });
     if (new Set([main, ...backups.map((b) => b.ai)]).size <= backups.length) throw new Problem("Each backup has to be another AI than the main one and the other backups.");
-    return { level, main, model: this.model(main, sent.mainModel, was && [was.main, was.model]), effort: main === "any" ? "" : effort(sent.mainEffort), backups };
+    return { level, main, model: this.model(main, sent.mainModel, was && [was.main, was.model]), effort: main === "any" ? "" : effort(sent.mainEffort), backups,
+      // Only a member makes anything.
+      pictures: (sent.pictures === undefined ? !!was?.pictures : sent.pictures === true) && (!before || before.role === "member") };
   }
 
   /** Which AIs an agent without a chosen one may use for this team. Until the user ticks them, those that cost nothing extra.
@@ -790,7 +804,7 @@ export class Teams {
     const [t] = this.sql("SELECT t.ais, t.removed, c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team);
     const list = t.ais === null ? null : (JSON.parse(String(t.ais)) as string[]);
     const key = !!(t.own || t.removed) && this.sql("SELECT 1 FROM settings WHERE key = 'own'").length > 0;
-    const named = this.agents(team).flatMap((a) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai)]);
+    const named = this.agents(team).flatMap(namedBy);
     // The key of the home is one for OpenRouter.
     return (ai) => (!!t.own || !OWN_ONLY.includes(ai)) && (named.includes(ai) || (list ? list.includes(ai) : (key && ai === "OpenRouter") || !NEEDS_YES.includes(ai)));
   }
@@ -808,7 +822,7 @@ export class Teams {
   /** The AIs of one team for its page: what it may use, and who has one of their own. */
   private teamAis(team: number): TeamPage["ais"] {
     const may = this.mayUse(team), connected = this.connected();
-    const named = this.agents(team).flatMap((a) => [String(a.main_ai), ...backupsOf(a).map((b) => b.ai)].filter((ai) => ai !== "any").map((ai) => ({ ai, name: String(a.name) })));
+    const named = this.agents(team).flatMap((a) => namedBy(a).map((ai) => ({ ai, name: String(a.name) })));
     const own = this.isOwn(team);
     return [...new Set([...this.ais(), ...named.map((n) => n.ai)])].filter((ai) => own || !OWN_ONLY.includes(ai)).map((ai) => ({ ai, connected: connected.includes(ai), paid: PAID.includes(ai), on: may(ai), by: [...new Set(named.filter((n) => n.ai === ai).map((n) => n.name))], data: dataUse(ai) }));
   }
@@ -1171,8 +1185,8 @@ export class Teams {
     if (role === "member" && this.agents(team).filter((a) => a.role === "member").length >= MAX_MEMBERS) throw new Problem(`A team can have at most ${MAX_MEMBERS} members besides the lead.`);
     // "any": whichever AI the helper has. An agent set to one AI waits for a computer that has it.
     return Number(this.sql(
-      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, main_model, main_effort, level, backups)
-       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ?, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, ai.main, ai.model, ai.effort, ai.level, JSON.stringify(ai.backups))[0].id);
+      `INSERT INTO agents (id, version, team_id, name, role, current, instructions, main_ai, main_model, main_effort, level, backups, pictures)
+       SELECT COALESCE(MAX(id), 0) + 1, 1, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ? FROM agents RETURNING id`, team, name, role, how, ai.main, ai.model, ai.effort, ai.level, JSON.stringify(ai.backups), Number(ai.pictures))[0].id);
   }
 
   private skills(agent: number): Row[] {

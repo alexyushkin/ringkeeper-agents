@@ -9,9 +9,9 @@ import { NEVER_GOOGLE, OWN_ONLY } from "../../home/src/shared/models.ts";
 import type { Model } from "../../home/src/shared/models.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
-import type { GiveBack, Job, Proposal, UsedAction } from "../../home/src/shared/types.ts";
+import type { GiveBack, Job, Proposal, SaveAnswer, UsedAction } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
-import { askAi, briefFor, pictureFile } from "./ai.ts";
+import { askAi, briefFor, madeFor, pictureFile } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
 import { Maker, askingFor } from "./changes.ts";
 import { proposed } from "../../home/src/shared/question.ts";
@@ -354,6 +354,10 @@ export class Helper {
       } }));
       if (web) tools.push(web.tool);
       a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort));
+      // One that is made again may keep its picture, if only the words were wrong.
+      if (a.status === "ok" && job.picture && !a.picture && !job.fix?.some((f) => f.n === job.left[0] && f.picture)) {
+        a = { status: "failed", message: `${ai.name} made no picture. ChatGPT's free plan can't make any, and other plans only while they have room left for pictures.` };
+      }
     } catch (e) {
       if (!(e instanceof NoTools)) throw e;
       if (stopped.aborted || !this.state.jobs.includes(job)) return;
@@ -381,6 +385,7 @@ export class Helper {
           return this.queue(job, { to: "finish", body: { ...stamp, verdicts, ...all() } });
         }
         const n = job.left[0];
+        const made = job.picture && a.picture ? this.parts.store.keepPicture(job, n, a.picture) : null;
         const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
         const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name), ...namesIn(value, tools)]);
         // The home knows a tool by its name on the list. One that never answered, or a name nobody gave out, is no source, so
@@ -396,7 +401,9 @@ export class Helper {
           ...(wanted.length ? { changes: wanted.map((w) => ({ what: w.tool, details: w.input, why: w.why, outcome: "The user hasn't been asked yet. It hasn't happened.", said: "" })) } : {}) });
         job.decisions.push(...item.decisions);
         job.questions.push(...item.questions);
-        const list: Unsent[] = [{ to: "save", body: { ...stamp, n, item, ...(wanted.length ? { changes: wanted } : {}), ...all() } }];
+        const list: Unsent[] = [
+          ...Array.from({ length: made?.parts ?? 0 }, (_, i): Unsent => ({ to: "made", file: made!.file, body: { job: job.id, handover: job.handover, n, part: i + 1 } })),
+          { to: "save", body: { ...stamp, n, item, ...(made ? { parts: made.parts } : {}), ...(wanted.length ? { changes: wanted } : {}), ...all() } }];
         if (!job.left.length) list.push({ to: "finish", body: this.stamp(job) });
         this.parts.say(`Finished ${n} of ${job.items} in ${titled(job)}.`);
         return this.queue(job, ...list);
@@ -417,17 +424,22 @@ export class Helper {
 
   /** Puts the job's pictures into its folder, anew for each step: the AI may write there. Null when all is well. */
   private async pictures(job: Job, folder: string, stopped: AbortSignal): Promise<Answer | null> {
-    for (const r of [...(job.reads ?? [])]) {
-      if (!r.n) continue;
-      const key = `${job.id} ${job.handover} ${r.n}`;
+    const { client } = this.parts;
+    const all = [
+      // One that is gone: the user removed it or took it back in the meantime.
+      ...(job.reads ?? []).flatMap((r) => (r.n ? [{ key: `${r.n}`, file: pictureFile(r.n), get: () => client.picture(job.id, job.handover, r.n!), gone: () => void (job.reads = job.reads!.filter((x) => x !== r)) }] : [])),
+      ...madeFor(job).map(({ made, file }) => ({ key: made, file, get: () => this.madePicture(job, made), gone: null })),
+    ];
+    for (const p of all) {
+      const key = `${job.id} ${job.handover} ${p.key}`;
       while (!this.seen.has(key)) {
         if (stopped.aborted) return { status: "failed", message: "Stopped." };
         try {
-          const got = await this.parts.client.picture(job.id, job.handover, r.n);
+          const got = await p.get();
           if (got.status === "ok") this.seen.set(key, Buffer.from(got.data, "base64"));
           else if (got.status === "gone") {
-            // The user removed it or took it back in the meantime.
-            job.reads = job.reads!.filter((x) => x !== r);
+            if (!p.gone) return { status: "failed", message: "A picture for this job isn't in your home any more." };
+            p.gone();
             break;
           } else {
             this.movedOn(job.id, job.handover);
@@ -447,12 +459,30 @@ export class Helper {
       }
       const bytes = this.seen.get(key);
       if (!bytes) continue;
-      const file = join(folder, pictureFile(r.n));
+      const file = join(folder, p.file);
       // Whatever the AI put in its place, even a folder.
       rmSync(file, { recursive: true, force: true });
       writeFileSync(file, bytes, { mode: 0o600 });
     }
     return null;
+  }
+
+  /** A picture made for another job, put together from its parts. Each part is base64 by itself. */
+  private async madePicture(job: Job, made: string): Promise<Awaited<ReturnType<HomeClient["picture"]>>> {
+    const parts: Buffer[] = [];
+    for (let i = 1, of = 1; i <= of; i++) {
+      const got = await this.parts.client.madePicture(job.id, job.handover, made, i);
+      if (got.status !== "ok") return got;
+      parts.push(Buffer.from(got.data, "base64"));
+      of = got.parts;
+    }
+    return { status: "ok", data: Buffer.concat(parts).toString("base64") };
+  }
+
+  /** What is in the file of an unsent picture goes along only now. */
+  private async sendPart(u: Extract<Unsent, { to: "made" }>): Promise<SaveAnswer> {
+    const data = this.parts.store.picturePart(u.file, u.body.part);
+    return data === null ? { status: "rejected", message: "The picture isn't on this computer any more, so it has to be made again." } : this.parts.client.made({ ...u.body, data });
   }
 
   /** The home says which AI does a job. An older home doesn't, and knows only one. */
@@ -470,7 +500,7 @@ export class Helper {
       const u = this.state.unsent[0];
       let a;
       try {
-        a = await (u.to === "save" ? this.parts.client.save(u.body) : u.to === "finish" ? this.parts.client.finish(u.body) : this.parts.client.giveBack(u.body));
+        a = await (u.to === "save" ? this.parts.client.save(u.body) : u.to === "finish" ? this.parts.client.finish(u.body) : u.to === "made" ? this.sendPart(u) : this.parts.client.giveBack(u.body));
       } catch (e) {
         if (!(e instanceof Refused)) return this.noAnswer(e);
         a = { status: "rejected" as const, message: e.message };
@@ -487,7 +517,7 @@ export class Helper {
         const job = this.state.jobs.find((j) => j.id === u.body.job);
         this.parts.say(a.message);
         this.state.unsent = this.state.unsent.filter((x) => x.body.job !== u.body.job);
-        if (job) this.giveBack(job, { why: "failed", message: a.message, ...(u.body.used ? { used: u.body.used } : {}) });
+        if (job) this.giveBack(job, { why: "failed", message: a.message, ...("used" in u.body && u.body.used ? { used: u.body.used } : {}) });
         else this.keep();
       }
     }

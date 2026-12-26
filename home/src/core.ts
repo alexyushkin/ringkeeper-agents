@@ -20,11 +20,11 @@ import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { OPENROUTER } from "./shared/chat.ts";
 import type { Used } from "./shared/chat.ts";
-import { isEffort, isModel, readModels, withModel } from "./shared/models.ts";
+import { PAINTER, isEffort, isModel, readModels, withModel } from "./shared/models.ts";
 import type { Effort, Model } from "./shared/models.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
-import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, never, order, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
+import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, never, order, painterWay, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
 import type { Out, Pick, Stop } from "./switching.ts";
 import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
@@ -35,8 +35,8 @@ import { connectionOf } from "./accounts.ts";
 import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
-import { ENDINGS, EVENT_TITLE, SEEN, WEB } from "./shared/types.ts";
-import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
+import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, PNG, SEEN, WEB } from "./shared/types.ts";
+import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -91,7 +91,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS agents (id INTEGER NOT NULL, version INTEGER NOT NULL, team_id INTEGER NOT NULL, name TEXT NOT NULL,
     role TEXT NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT,
     main_model TEXT NOT NULL DEFAULT '', backup_model TEXT NOT NULL DEFAULT '',
-    main_effort TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT 'standard', backups TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (id, version)) WITHOUT ROWID`,
+    main_effort TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT 'standard', backups TEXT NOT NULL DEFAULT '[]', pictures INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, version)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
     ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0,
@@ -108,6 +108,9 @@ const TABLES = [
   // The user is asked about these all the time, so they are found without reading every job there ever was.
   `CREATE INDEX IF NOT EXISTS tasks_asking ON tasks (id) WHERE status IN ('asking', 'changing')`,
   `CREATE TABLE IF NOT EXISTS progress ${PROGRESS}`,
+  // The picture of one version of a result, in parts: one row can't hold a big one. They come before the result does.
+  `CREATE TABLE IF NOT EXISTS made (task_id INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, part INTEGER NOT NULL,
+    handover INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (task_id, n, version, part)) WITHOUT ROWID`,
   // What was said about one version of a result: by code, the reviewer (agent_id) or the user. n is 0 for the lead's answer.
   `CREATE TABLE IF NOT EXISTS checks (task_id INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, k INTEGER NOT NULL,
     by_whom TEXT NOT NULL, agent_id INTEGER, verdict TEXT NOT NULL, notes TEXT NOT NULL, made_at INTEGER NOT NULL, ai TEXT,
@@ -173,12 +176,13 @@ const TO_VERSION_8 = [
   "ALTER TABLE agents ADD COLUMN backup_model TEXT NOT NULL DEFAULT ''",
 ];
 
-/** From version 9: an agent had one backup and no level, and nothing said why another AI did a job. A table that was just
- * made has them already. */
-const TO_VERSION_10 = [
+/** From version 9: an agent had one backup and no level, and nothing said why another AI did a job. From version 10: no
+ * agent made pictures. A table that was just made has them already. */
+const NEW_COLUMNS = [
   ["runs", "urgent", "INTEGER NOT NULL DEFAULT 0"], ["teams", "ais", "TEXT"], ["checks", "ai", "TEXT"], ["progress", "why", "TEXT NOT NULL DEFAULT ''"],
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
+  ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -310,6 +314,7 @@ export interface ItemVersion {
   sameAi: string;
   savedAt: number;
   said: { by: string; verdict: string; notes: string; at: number }[];
+  picture?: string;
 }
 
 export interface RunPage {
@@ -406,7 +411,7 @@ export class Core {
     const version = this.setting("version");
     if (version === String(DATA)) return;
     if (version && !/\bknows\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'helpers'")[0].sql))) for (const change of TO_VERSION_8) this.sql(change);
-    if (version) for (const [table, column, kind] of TO_VERSION_10) {
+    if (version) for (const [table, column, kind] of NEW_COLUMNS) {
       if (!new RegExp(`\\b${column}\\b`).test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = ?", table)[0].sql))) this.sql(`ALTER TABLE ${table} ADD COLUMN ${column} ${kind}`);
     }
     if (version === "1") for (const change of TO_VERSION_2) this.sql(change);
@@ -416,9 +421,9 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9"].includes(String(version))) {
-      if (version !== "9") this.teams.hearAll();
-      this.teams.allowBefore(true);
+    if (["6", "7", "8", "9", "10"].includes(String(version))) {
+      if (Number(version) < 9) this.teams.hearAll();
+      if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
     }
     if (version && version !== "5") for (const change of TO_VERSION_5) this.sql(change);
@@ -665,7 +670,7 @@ export class Core {
 
   /** An older version of the helper says nothing, and gets no work that it couldn't do right. */
   private knowsNow(id: number, knows: string[]): void {
-    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort"].includes(k)));
+    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort", "pictures"].includes(k)));
     if (this.sql("SELECT knows FROM helpers WHERE id = ?", id)[0].knows !== now) this.sql("UPDATE helpers SET knows = ? WHERE id = ?", now, id);
   }
 
@@ -1001,7 +1006,7 @@ export class Core {
       // Its key goes too.
       if (this.google.of(id)) this.google.wipe(id);
       const jobs = "(SELECT id FROM tasks WHERE run_id = ?)";
-      for (const t of ["progress", "checks", "results", "uses"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
+      for (const t of ["progress", "made", "checks", "results", "uses"]) this.sql(`DELETE FROM ${t} WHERE task_id IN ${jobs}`, id);
       for (const t of ["questions", "events", "proposals"]) this.sql(`DELETE FROM ${t} WHERE run_id = ?`, id);
       this.sql("DELETE FROM looks WHERE action_id IN (SELECT id FROM actions WHERE run_id = ?)", id);
       this.sql("UPDATE actions SET details = '{}', why = '', note = '', said = '' WHERE run_id = ?", id);
@@ -1352,6 +1357,7 @@ export class Core {
       if (t.kind !== "member") return { status: "rejected", message: "This job has no results to save." };
       const wanted = readChanges(sent.changes);
       if (before && before.state !== "back") return { status: "already", message: "This was saved before." };
+      if (this.teams.paints(t.gets)) item = { ...item, picture: this.pictureFor(t, n, before, sent) };
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) item = { ...item, title: straighten(item.title), text: straighten(item.text), points: item.points.map((p) => ({ ...p, text: straighten(p.text) })) };
@@ -1374,6 +1380,75 @@ export class Core {
       this.signals.news = true;
       return { status: "saved", message: `Result ${n} is saved.` };
     });
+  }
+
+  // ---------- Pictures an agent makes ----------
+
+  /** One part of the picture for a result, sent before the result itself. Sent twice, it is stored once. */
+  made(helperId: number, sent: MadePart): SaveAnswer {
+    return this.guarded(() => {
+      const t = this.task(sent.job);
+      const n = whole(sent.n, "The result's number", 1, t ? Number(t.items) : 1);
+      const before = t && this.newest(t).get(n);
+      if (before && (Number(before.handover) === sent.handover || before.state !== "back")) return { status: "already", message: "This was saved before." };
+      if (!t || !this.holds(t, helperId, sent.handover)) return { status: "moved", message: MOVED };
+      if (t.kind !== "member" || !this.teams.paints(t.gets)) return { status: "rejected", message: "This job makes no pictures." };
+      const part = whole(sent.part, "The part of the picture", 1, MAX_MADE_PARTS), { data } = sent;
+      if (typeof data !== "string" || !data || data.length > (MADE_PART / 3) * 4 || data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || (part === 1 && !data.startsWith(PNG))) throw new Problem("The picture isn't readable.");
+      this.sql("INSERT OR REPLACE INTO made (task_id, n, version, part, handover, data) VALUES (?, ?, ?, ?, ?, ?)", t.id, n, Number(before?.version ?? 0) + 1, part, sent.handover, this.google.lock(t.run_id, data));
+      this.keepWorking(t, false);
+      return { status: "saved", message: `Part ${part} is saved.` };
+    });
+  }
+
+  /** The picture of a result that is saved now: all parts of it are here, from the same computer. A result that is made
+   * again without a new one keeps the one it had. */
+  private pictureFor(t: Row, n: number, before: Row | undefined, sent: SaveItem): string {
+    const version = Number(before?.version ?? 0) + 1;
+    const had = before && (JSON.parse(String(before.item)) as Item).picture;
+    if (sent.parts === undefined && had) {
+      this.sql("DELETE FROM made WHERE task_id = ? AND n = ? AND version = ?", t.id, n, version);
+      return had;
+    }
+    const parts = whole(sent.parts, "The number of parts of the picture", 1, MAX_MADE_PARTS);
+    // What another computer had begun to send for this version.
+    this.sql("DELETE FROM made WHERE task_id = ? AND n = ? AND version = ? AND (part > ? OR handover <> ?)", t.id, n, version, parts, sent.handover);
+    if (Number(this.sql("SELECT COUNT(*) AS n FROM made WHERE task_id = ? AND n = ? AND version = ?", t.id, n, version)[0].n) !== parts) throw new Problem("The picture didn't arrive whole.");
+    return `${t.id}/${n}/${version}`;
+  }
+
+  /** Whether each result of this job is a picture. */
+  private paints(t: Row): boolean {
+    return t.kind === "member" && this.teams.paints(t.gets);
+  }
+
+  /** The pictures made by agents that a job gets: those to check, those to make again, and those of the jobs it waited for. */
+  private madeOf(t: Row): string[] {
+    // Asked about every waiting job all the time, and most work has no pictures at all.
+    if (t.kind === "lead" || !this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND kind = 'member' AND json_extract(gets, '$.picture') LIMIT 1", t.run_id).length) return [];
+    const rows = t.kind === "review" ? this.toCheck(this.task(t.checks)!) : [...[...this.newest(t).values()].filter((p) => p.state === "back"),
+      ...this.sql("SELECT * FROM tasks WHERE run_id = ? AND status = 'done' AND id IN (SELECT value FROM json_each(?)) ORDER BY id", t.run_id, t.waits_for).flatMap((w) => [...this.newest(w).values()].filter((p) => p.state === "ok"))];
+    return rows.flatMap((p) => (JSON.parse(String(p.item)) as Item).picture ?? []);
+  }
+
+  private madeParts(made: string): string[] {
+    const [job, n, version] = made.split("/").map(Number);
+    return this.sql("SELECT data FROM made WHERE task_id = ? AND n = ? AND version = ? ORDER BY part", job, n, version).map((r) => String(r.data));
+  }
+
+  /** One part of a picture this job gets. Only those on the job itself, whatever number is asked for. */
+  madePicture(helperId: number, job: number, handover: number, made: string, part: number): { status: "ok"; data: string; parts: number } | { status: "gone" | "moved" } {
+    const t = this.task(job);
+    if (!t || !this.holds(t, helperId, handover)) return { status: "moved" };
+    const parts = this.madeOf(t).includes(made) ? this.madeParts(made) : [];
+    return Number.isInteger(part) && parts[part - 1] ? { status: "ok", data: parts[part - 1], parts: parts.length } : { status: "gone" };
+  }
+
+  /** The picture itself, for the page. keep: the browser may keep it for a while. */
+  madeShown(runId: number, made: string): { data: Uint8Array; keep: boolean } | null {
+    const t = this.task(Number(made.split("/")[0]));
+    const parts = t && Number(t.run_id) === runId ? this.madeParts(made) : [];
+    return parts.length ? { data: new Uint8Array(Buffer.concat(parts.map((p) => Buffer.from(p, "base64")))), keep: !this.google.ever(runId) } : null;
   }
 
   /** What the results given to this job name as a source without a link. Whoever builds on them may name it too. */
@@ -1690,7 +1765,8 @@ export class Core {
   /** The results a check is about: those not passed yet, as many as fit. They don't change while the check is open. */
   private toCheck(t: Row): Row[] {
     let size = 0;
-    return [...this.newest(t).values()].filter((p) => p.state === "new").filter((p, i) => (size += String(p.item).length) <= CHECK_AT_ONCE || i === 0);
+    const most = this.paints(t) ? MAX_JOB_PICTURES : Infinity;
+    return [...this.newest(t).values()].filter((p) => p.state === "new").filter((p, i) => i < most && ((size += String(p.item).length) <= CHECK_AT_ONCE || i === 0));
   }
 
   private linksToCheck(t: Row): boolean {
@@ -1853,7 +1929,7 @@ export class Core {
     return this.sql("SELECT p.*, h.name AS helper FROM progress p LEFT JOIN helpers h ON h.id = p.helper_id WHERE p.task_id = ? AND p.n = ? ORDER BY p.version DESC", job, n).map((p) => {
       const item = JSON.parse(String(p.item)) as Item;
       return {
-        version: Number(p.version), title: item.title, text: item.text, savedAt: Number(p.saved_at),
+        version: Number(p.version), title: item.title, text: item.text, savedAt: Number(p.saved_at), ...(item.picture ? { picture: item.picture } : {}),
         by: p.helper_id === null ? "You" : `${this.memberName(t)} · ${p.helper} · ${p.ai}`, ...this.madeHow(t, p),
         said: said.filter((c) => c.version === p.version).map((c) => ({
           by: c.by_whom === "user" ? "You" : c.by_whom === "code" ? "The home" : String(c.name), verdict: String(c.verdict), notes: String(c.notes), at: Number(c.made_at),
@@ -1893,6 +1969,8 @@ export class Core {
     if (move.do === "give_work") {
       const unknown = move.jobs.find((j) => !members.has(j.member.toLowerCase()));
       if (unknown) return { status: "rejected", message: `There is no member called ${unknown.member} in this team.` };
+      const cannot = move.jobs.find((j) => j.picture && !members.get(j.member.toLowerCase())!.pictures);
+      if (cannot) return { status: "rejected", message: `${cannot.member} can't make pictures.` };
     }
     if (move.do === "ask") {
       const asks = this.asksUsed(run.id);
@@ -1941,7 +2019,7 @@ export class Core {
       const reads = this.teams.documents.choose(Number(run.team_id), shelf, j.reads ?? []);
       ids.push(Number(this.sql(
         "INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, waits_for) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?, ?) RETURNING id",
-        run.id, m.id, m.version, this.google.lock(run.id, j.title), this.google.lock(run.id, j.instructions), j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
+        run.id, m.id, m.version, this.google.lock(run.id, j.title), this.google.lock(run.id, j.instructions), j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads, undefined, j.picture), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
       )[0].id));
       const first = (j.after ?? []).map((n) => `"${move.jobs[n - 1].title}"`);
       this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}${reads.length ? `, with ${and(reads.map(([, , title]) => `"${title}"`))} to read` : ""}.`, { task: Number(t.id), helper: helperId, ai });
@@ -2142,7 +2220,8 @@ export class Core {
     const a = this.agentOf(t), run = this.sql("SELECT team_id, urgent FROM runs WHERE id = ?", t.run_id)[0];
     const may = a.main_ai === "any" ? this.teams.connected().filter(this.teams.mayUse(Number(run.team_id))) : [];
     const work = this.workOf(t), can = (w: Pick) => !never(w.ai, work);
-    const all = waysOf(a, may).filter(can), less = run.urgent ? below(a.level) : null;
+    const paints = this.paints(t);
+    const all = (!paints ? waysOf(a, may) : this.teams.mayUse(Number(run.team_id))(PAINTER) ? painterWay(a) : []).filter(can), less = run.urgent && !paints ? below(a.level) : null;
     const computers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => this.reaches(Number(h.id), t));
     const { ways, outs } = choose(all, less ? waysOf(a, may, less).filter(can).map((w) => ({ ...w, lower: less })) : [], { now: this.now(), urgent: !!run.urgent, since: Number(t.created_at), computers, on: (h) => this.isOn(h, online) });
     const others = ways.filter((w) => this.switches(t, w));
@@ -2200,7 +2279,7 @@ export class Core {
   private reaches(helper: number, t: Row, anyVersion = false): boolean {
     if (!allowed(this.tiesOf(t), helper) || (!anyVersion && this.tooOld(helper, t))) return false;
     // The home has no tools at all. Whoever checks a result with links should be able to open them.
-    if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t);
+    if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t) && !this.needsNew(t).includes("pictures");
     // Every computer reaches the web by itself.
     const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind).filter((n) => n !== WEB));
     if (!look.length && !ask.length) return true;
@@ -2218,9 +2297,9 @@ export class Core {
     return needs.some((n) => !knows.includes(`"${n}"`));
   }
 
-  private needsNew(t: Row): ("events" | "models" | "effort")[] {
-    const ways = waysOf(this.agentOf(t), this.teams.connected());
-    return [...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
+  private needsNew(t: Row): ("events" | "models" | "effort" | "pictures")[] {
+    const paints = this.paints(t), ways = paints ? painterWay(this.agentOf(t)) : waysOf(this.agentOf(t), this.teams.connected());
+    return [...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
   }
 
   private clientOf(run: Value): number {
@@ -2464,12 +2543,14 @@ export class Core {
     // Another computer would be no help.
     const only = ties.length ? ` ${this.onlyThere(ties)}` : "";
     const old = helpers.length ? [] : all.filter((h) => this.reaches(Number(h.id), t, true));
-    if (old.length) return [`${this.needsNew(t).includes("events") ? "This work was started by an event" : `A model is chosen for ${this.memberName(t)}`}, and that needs a newer version on ${or(old.map((h) => String(h.name)))}. Update Ringkeeper Agents there.${only}`, { key: `old:${old[0].id}`, what: `${old[0].name}, which needs an update` }];
+    const news = old.length ? this.needsNew(t) : [];
+    if (old.length) return [`${news.includes("events") ? "This work was started by an event" : news.includes("pictures") ? "This work makes pictures" : `A model is chosen for ${this.memberName(t)}`}, and that needs a newer version on ${or(old.map((h) => String(h.name)))}. Update Ringkeeper Agents there.${only}`, { key: `old:${old[0].id}`, what: `${old[0].name}, which needs an update` }];
     if (!helpers.length) return [`${this.waitingForTools(t)}${only}`, { key: `tools:${this.clientOf(t.run_id)}`, what: "a computer that reaches its tools" }];
     // The key is made only once a computer could start, so before that it isn't what the job waits for.
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { outs, all: chosen, held } = this.waysFor(t, online);
-    const main = String(this.agentOf(t).main_ai), ai = main;
+    if (this.paints(t) && !chosen.length) return [`${this.memberName(t)} may not make pictures any more. Allow it again on the team's page, under Change, or stop this work.${only}`, { key: `allow:${t.run_id}`, what: "you to allow pictures again" }];
+    const main = this.paints(t) ? PAINTER : String(this.agentOf(t).main_ai), ai = main;
     const work = this.workOf(t), nots = (main === "any" ? this.teams.connected() : [main]).map((x) => never(x, work)).filter(Boolean);
     if (!chosen.length && nots.length && main !== "any") return [`${nots[0]}. Choose another AI for ${this.memberName(t)} on the team's page, under Change.${only}`, { key: `never:${t.run_id}`, what: "another AI for this work" }];
     const off = main === "any" ? this.teams.connected().filter((x) => !chosen.some((w) => w.ai === x) && !never(x, work)) : [];
@@ -2761,9 +2842,9 @@ export class Core {
       return last ? [{ n: 0, title: "", text: (JSON.parse(String(last.data)) as { text?: string }).text ?? "", sources: [], why: why(0, last.version) }] : [];
     }
     return [...this.newest(t).values()].filter((p) => p.state === "back").map((p) => {
-      const { title, text, sources } = JSON.parse(String(p.item)) as Item;
+      const { title, text, sources, picture } = JSON.parse(String(p.item)) as Item;
       const wanted = this.changes.ofJob(t).filter((a) => a.n === p.n && a.status === "planned").map((a): Proposal => ({ tool: String(a.tool), input: JSON.parse(String(a.details)) as Proposal["input"], why: String(a.why) }));
-      return { n: Number(p.n), title, text, sources, why: why(p.n, p.version), ...(wanted.length ? { changes: wanted } : {}) };
+      return { n: Number(p.n), title, text, sources, why: why(p.n, p.version), ...(wanted.length ? { changes: wanted } : {}), ...(picture ? { picture } : {}) };
     });
   }
 
@@ -2788,8 +2869,8 @@ export class Core {
       goal: unnamed(String(run.request)), title: unnamed(String(job.title)), instructions: unnamed(String(job.instructions)), items: 1, done: [], left: [1],
       decisions: [], questions: [], members: [], jobsLeft: 0, results: [],
       check: items.map((p): ToCheck => {
-        const { title, text, points, sources } = JSON.parse(String(p.item)) as Item;
-        return { n: Number(p.n), title, text, points: points.map((x) => x.text), sources: sources.map((s) => (s.url ? s : { ...s, title: unnamed(s.title) })), ...(planned.some((a) => a.n === p.n) ? { changes: this.changes.told(planned.filter((a) => a.n === p.n)).map((c) => ({ what: c.what, details: unnamedIn(c.details), why: unnamed(c.why) })) } : {}),
+        const { title, text, points, sources, picture } = JSON.parse(String(p.item)) as Item;
+        return { n: Number(p.n), title, text, ...(picture ? { picture } : {}), points: points.map((x) => x.text), sources: sources.map((s) => (s.url ? s : { ...s, title: unnamed(s.title) })), ...(planned.some((a) => a.n === p.n) ? { changes: this.changes.told(planned.filter((a) => a.n === p.n)).map((c) => ({ what: c.what, details: unnamedIn(c.details), why: unnamed(c.why) })) } : {}),
           before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
       }),
       // Only what the user wrote or added. The list was made without the notes of agents.
@@ -2823,9 +2904,9 @@ export class Core {
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
-      goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), done, left,
+      goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), ...(this.paints(t) ? { picture: true as const } : {}), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
-      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.looksIn(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks") })) : [],
+      members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.looksIn(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks"), ...(m.pictures ? { pictures: true as const } : {}) })) : [],
       ...(lead && this.proposal(run.id) ? { design: true } : {}),
       jobsLeft: lead && !this.proposal(run.id) ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(

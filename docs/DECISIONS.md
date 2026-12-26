@@ -604,6 +604,20 @@ The owner asked for this on 25 December 2026. It replaces the rule that a backup
 - **A result says which AI, model and effort made it and why it switched.** If the same AI wrote and checked it, it says that. With OpenRouter and Ollama another model counts as another AI. The checker hears none of it.
 - Not tried with real AIs yet: the levels, the efforts and every reason to switch except a limit.
 
+## Pictures as a result
+
+- **One tick on a member: Can make pictures.** Nothing else to choose. The lead then knows that this member can, and gives out a picture like any other job, at most 10 in one job.
+- **Codex makes them, whatever AI the member uses otherwise.** It is the only connected program that can. So the tick is also your yes to Codex for that team, and the page says so. There is no backup: at a limit the job waits.
+- **It needs a paid ChatGPT plan.** The free one can't make pictures. OpenAI counts them apart from questions, and that limit can be reached while the plan still has room. The job then says so.
+- **The original is kept, up to 6 MB.** Saved homes get bigger with it.
+- **Who sees it:** you, the reviewer, the member that makes it again, and a member whose job waited for it. The lead only knows that there is one, and nobody else gets it.
+- **Sent back only for its words, a result keeps its picture.** A new one is made only if the member makes one.
+- **Codex gets one more tool in that step, and no more access.** The lock check has a part of its own for it: a picture outside the job's folder can't be opened.
+- **Codex puts pictures into a folder of its own.** The helper takes the picture out and deletes that folder. If the computer is cut off in that moment, the folder stays there.
+- **From Google:** a picture made in work that read from Google Workspace is locked and deleted with everything else of that work.
+
+One real picture was made with Codex on December 25, 2026, before this was built: one question, 27 seconds, 1.7 MB. The way from there through a team into the home is tested with made-up AIs, and with the real Codex program led by a made-up AI.
+
 ## Using the teams from Claude
 
 The user's own Claude can give work and read results. Checked on 25 December 2026 against claude.com/docs/connectors/building and the protocol's own pages (versions 2026-07-28 and 2025-11-25).
