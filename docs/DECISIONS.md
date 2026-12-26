@@ -332,7 +332,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - A key or a private detail that can be seen in a picture isn't noticed, neither when you add it nor later.
 - Pictures on web pages can't be looked at. Word and Excel files that you add are read since 0.1.12, only their text: no pictures, charts or comments, and nothing that is hidden in a sheet. Those behind a link on the web can't be read.
 - Pages that only show something after running a script look empty, and the AI hears that. Pages behind a sign-in can't be read.
-- A site's wishes for programs (robots.txt) aren't looked at. A page is opened only because an agent needs it for a job, but this should be decided before others use it.
+- A site's wishes for programs (robots.txt) are followed since 0.1.13, for the name `ringkeeperagents` and for everybody ([the rules](https://www.rfc-editor.org/rfc/rfc9309.html)). A page you name in your own request is opened anyway, because then it is you who asks for it. Tried with made-up sites only.
 - A member with the web still sees what its job says, and the notes and files you gave it. Client data in there could end up in a search or in a short address. Give such a member only what it needs.
 
 - Approved changes ran against a stand-in, and against Connect's own code with made-up clients. None has been made in a real service yet. Real AIs asked for one in the third real run, against a stand-in service.
@@ -344,14 +344,14 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 - The helper's connection to Connect ran against Connect's own code, with made-up clients and tools, on one Windows computer. It hasn't run against an installed Connect with a real service, and no real AI has used one of these tools yet.
 - The lock on the job's folder is Claude's and Codex's own. `npm run check-locks` tests it with the real programs and a made-up AI, but was only run on one Windows computer. On Mac and Linux it hasn't been tried. With the real AIs: Codex tried all four places on December 24, 2026 and got into none. Claude did the same that day: it got into none, and could use only its own folder.
 - The lock check with tools ran with the real programs and a made-up AI, on one Windows computer. The real AIs haven't used a tool yet, and Claude signed in with a plan may get something the made-up sign-in doesn't. If it does, the helper notices and doesn't use the answer.
-- Codex may change its options between versions. The lock check has to be run again after an update. Later the helper could do that by itself.
+- Claude and Codex may change between versions. Since 0.1.13 the helper runs the lock check by itself, once for each version, before it gives that version any work. It takes about 10 seconds, asks no real AI and uses nothing of a plan. If something gets out, that AI isn't used there and you are told. If the check itself can't run, the AI is used as before. Both installed programs passed it on one Windows computer on December 25, 2026.
 - How much of a plan long files use isn't measured. A job with 10 results sends its files 10 times.
 - The home can't tell whether two computers use the same plan. If the main AI runs out on one and another computer that is on has it too, that one tries first and may find the same limit.
 - An AI may recognize its own style. The home can't prevent that. A reviewer on another AI than the maker helps.
 - For M4: a lesson drawn from Gmail, Drive or other Google Workspace content may fall under Google's 30 day limit, even after the user accepts it. Check Google's rules before building it.
 - The app keeps its keys in the system's own key store. The helper as a command, such as on a server, still keeps them in a file only the user's account can read.
-- With several teams busy, a computer stays with the one it works for until none of that team's jobs is under way. Somebody with one computer and a very long request may want the others to get a turn.
-- A stopped helper keeps its jobs for up to 5 minutes. It could hand them back when stopped on purpose.
+- With several teams busy, a computer changes to the team that has waited longest after 10 minutes, once the jobs it has are finished. A single long job isn't cut off for that.
+- A helper that is stopped on purpose hands its jobs back at once. One that is cut off, or can't reach the home, keeps them for up to 5 minutes.
 
 ## Measured on Cloudflare
 
@@ -630,8 +630,11 @@ The owner asked for this on 25 December 2026. It replaces the rule that a backup
 ## Pictures as a result
 
 - **One tick on a member: Can make pictures.** Nothing else to choose. The lead then knows that this member can, and gives out a picture like any other job, at most 10 in one job.
-- **Codex makes them, whatever AI the member uses otherwise.** It is the only connected program that can. So the tick is also your yes to Codex for that team, and the page says so. There is no backup: at a limit the job waits.
-- **It needs a paid ChatGPT plan.** The free one can't make pictures. OpenAI counts them apart from questions, and that limit can be reached while the plan still has room. The job then says so.
+- **Codex makes them, whatever AI the member uses otherwise.** So the tick is also your yes to Codex for that team, and the page says so. At a limit the job waits, unless OpenRouter may go on.
+- **With Codex it needs a paid ChatGPT plan.** The free one can't make pictures.
+- **OpenRouter makes them too, since 0.1.13,** also with every computer off. It does so if it is the member's AI or one of its backups, or if any AI may be used and Codex can't. If it is the member's main AI, Codex isn't asked unless it is a backup. For a client it needs your tick, as for everything else.
+- **One model paints there: Krea 2 Medium, about 3 cents a picture.** There is nothing to choose. The member's own model writes the description and says what the picture shows, but doesn't see it. A result asks for two pictures at most. [Its only provider keeps nothing](https://openrouter.ai/api/v1/endpoints/zdr), and every request asks for that, whatever the work is. The price is from [its list](https://openrouter.ai/api/v1/images/models/krea/krea-2-medium/endpoints), read on December 25, 2026. What was charged is counted with everything else, and the key's own limit stops it.
+- **Not tried for real:** no picture has been made through OpenRouter yet. Its pages don't say in which format this model answers, nor how a refusal looks. PNG, JPEG and WebP are taken, and anything else isn't kept.
 - **The original is kept, up to 6 MB.** Saved homes get bigger with it.
 - **Who sees it:** you, the reviewer, the member that makes it again, and a member whose job waited for it. The lead only knows that there is one, and nobody else gets it.
 - **Sent back only for its words, a result keeps its picture.** A new one is made only if the member makes one.

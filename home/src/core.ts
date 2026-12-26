@@ -39,7 +39,7 @@ import { connectionOf } from "./accounts.ts";
 import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
-import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, PNG, SEEN, WEB } from "./shared/types.ts";
+import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, SEEN, WEB, pictureKind } from "./shared/types.ts";
 import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
@@ -53,6 +53,10 @@ export const HOLD = 5 * MINUTE;
 export const CODE_LASTS = 10 * MINUTE;
 /** A job that fails this many times in a row, with nothing saved in between, stops and asks for the user. */
 export const MAX_FAILURES = 3;
+/** How long a computer stays with one team while another one waits. */
+const TURN = 10 * MINUTE;
+/** So much of pictures the home asks about by itself. It has 128 MB for everything, and needs each picture several times over. */
+const OWN_PICTURES = 15_000_000;
 /** How long every computer that could do a job has to be off before the home does it itself, with the user's money. */
 export const ALONE = MINUTE;
 /** How long the home works by itself in one day at most. All day would use up most of what Cloudflare gives an account
@@ -686,7 +690,7 @@ export class Core {
 
   /** An older version of the helper says nothing, and gets no work that it couldn't do right. */
   private knowsNow(id: number, knows: string[]): void {
-    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort", "pictures"].includes(k)));
+    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort", "pictures", "painters"].includes(k)));
     if (this.sql("SELECT knows FROM helpers WHERE id = ?", id)[0].knows !== now) this.sql("UPDATE helpers SET knows = ? WHERE id = ?", now, id);
   }
 
@@ -1361,19 +1365,26 @@ export class Core {
         if (!this.reaches(helperId, t)) return undefined;
         if (own && t.status === "waiting" && this.othersOn(t, online)) return undefined;
         const { ways, outs } = this.waysFor(t, online);
-        const [way] = ways.filter((w) => canUse(h, w, now)).toSorted((a, b) => Number(!!a.lower) - Number(!!b.lower) || a.at - b.at || order(a.ai) - order(b.ai) || busy(t, a.ai) - busy(t, b.ai));
+        const [way] = ways.filter((w) => canUse(h, w, now) && (own || w.ai === PAINTER || !this.paints(t) || String(h.knows).includes('"painters"'))).toSorted((a, b) => Number(!!a.lower) - Number(!!b.lower) || a.at - b.at || order(a.ai) - order(b.ai) || busy(t, a.ai) - busy(t, b.ai));
         return way && { way, outs };
       };
+      // Two teams get turns: after a while the other one's older jobs go first, and a computer that is at several jobs lets
+      // them end instead of taking more.
+      const turns = JSON.parse(this.setting("turns") ?? "{}") as Record<string, { team: number; since: number }>;
+      const turn = turns[helperId];
+      const theirTurn = (w: Row) => !!turn && w.team_id !== turn.team && now - turn.since >= TURN && now - Number(w.created_at) >= TURN;
+      const ready = (w: Row) => !!wayFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online) && this.hasKey(w);
       const t =
         // Its own unfinished job first: the helper was restarted, or our last answer never reached it.
         mine.find((m) => !holding.includes(Number(m.id)) && wayFor(m) && this.hasKey(m)) ??
         // One computer works for one team at a time, so no AI ever works next to another team's files.
         this.sql(
-          `SELECT t.*, r.limits FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting' AND (? IS NULL OR r.team_id = ?)
+          `SELECT t.*, r.limits, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting'
            AND NOT (t.helper_id IS ? AND t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
-          mine[0]?.team_id ?? null, mine[0]?.team_id ?? null, helperId, JSON.stringify(holding),
-        ).find((w) => wayFor(w) && this.canStart(w) && !this.othersFirst(w, helperId, online) && this.hasKey(w));
-      if (!t) return { status: "nothing" };
+          helperId, JSON.stringify(holding),
+        ).toSorted((x, y) => Number(theirTurn(y)) - Number(theirTurn(x))).find((w) => (!mine.length || w.team_id === mine[0].team_id || theirTurn(w)) && ready(w));
+      if (!t || (mine.length && t.team_id !== mine[0].team_id)) return { status: "nothing" };
+      if (turn?.team !== t.team_id) this.set("turns", JSON.stringify({ ...turns, [helperId]: { team: Number(t.team_id), since: now } }));
       const { way, outs } = wayFor(t)!;
       const ai = way.ai;
       const from = num(t.helper_id);
@@ -1463,7 +1474,7 @@ export class Core {
       if (!t || !this.holds(t, helperId, sent.handover)) return { status: "moved", message: MOVED };
       if (t.kind !== "member" || !this.teams.paints(t.gets)) return { status: "rejected", message: "This job makes no pictures." };
       const part = whole(sent.part, "The part of the picture", 1, MAX_MADE_PARTS), { data } = sent;
-      if (typeof data !== "string" || !data || data.length > (MADE_PART / 3) * 4 || data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || (part === 1 && !data.startsWith(PNG))) throw new Problem("The picture isn't readable.");
+      if (typeof data !== "string" || !data || data.length > (MADE_PART / 3) * 4 || data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || (part === 1 && !pictureKind(data))) throw new Problem("The picture isn't readable.");
       this.sql("INSERT OR REPLACE INTO made (task_id, n, version, part, handover, data) VALUES (?, ?, ?, ?, ?, ?)", t.id, n, Number(before?.version ?? 0) + 1, part, sent.handover, this.google.lock(t.run_id, data));
       this.keepWorking(t, false);
       return { status: "saved", message: `Part ${part} is saved.` };
@@ -1503,6 +1514,14 @@ export class Core {
   private madeParts(made: string): string[] {
     const [job, n, version] = made.split("/").map(Number);
     return this.sql("SELECT data FROM made WHERE task_id = ? AND n = ? AND version = ? ORDER BY part", job, n, version).map((r) => String(r.data));
+  }
+
+  /** How much the pictures this job gets hold together, as base64. */
+  private madeSize(t: Row): number {
+    return this.madeOf(t).reduce((sum, made) => {
+      const [job, n, version] = made.split("/").map(Number);
+      return sum + Number(this.sql("SELECT SUM(LENGTH(data)) AS n FROM made WHERE task_id = ? AND n = ? AND version = ?", job, n, version)[0].n);
+    }, 0);
   }
 
   /** One part of a picture this job gets. Only those on the job itself, whatever number is asked for. */
@@ -2121,6 +2140,9 @@ export class Core {
         this.jobTo(held, "waiting", { note: `${text}.`, givenBack: true });
         // It is tried again a few times. That is said once.
         if (was?.what !== wrong) this.event(Number(t.run_id), `${text}. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
+      } else if (sent.why === "limit" && sent.what === "stopped") {
+        this.jobTo(held, "waiting", { note: `${h.name} was stopped. Any computer can carry on.`, givenBack: true });
+        this.event(Number(t.run_id), `${h.name} was stopped. "${t.title}" waits.`, { task: Number(t.id), helper: helperId, ai });
       } else if (sent.why === "limit") {
         const until = Math.min(Math.max(Number(sent.until) || 0, this.now() + MINUTE), this.now() + 7 * DAY);
         this.rest(h, { ...restsOf(h), [ai]: until });
@@ -2290,7 +2312,8 @@ export class Core {
     const may = a.main_ai === "any" ? this.teams.connected().filter(this.teams.mayUse(Number(run.team_id))) : [];
     const work = this.workOf(t), can = (w: Pick) => !never(w.ai, work);
     const paints = this.paints(t);
-    const all = (!paints ? waysOf(a, may) : this.teams.mayUse(Number(run.team_id))(PAINTER) ? painterWay(a) : []).filter(can), less = run.urgent && !paints ? below(a.level) : null;
+    const allowed = this.teams.mayUse(Number(run.team_id));
+    const all = (!paints ? waysOf(a, may) : painterWay(a, this.teams.connected().filter(allowed)).filter((w) => allowed(w.ai))).filter(can), less = run.urgent && !paints ? below(a.level) : null;
     const computers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => this.reaches(Number(h.id), t));
     const { ways, outs } = choose(all, less ? waysOf(a, may, less).filter(can).map((w) => ({ ...w, lower: less })) : [], { now: this.now(), urgent: !!run.urgent, since: Number(t.created_at), computers, on: (h) => this.isOn(h, online) });
     const others = ways.filter((w) => this.switches(t, w));
@@ -2348,7 +2371,7 @@ export class Core {
   private reaches(helper: number, t: Row, anyVersion = false): boolean {
     if (!allowed(this.tiesOf(t), helper) || (!anyVersion && this.tooOld(helper, t))) return false;
     // The home has no tools at all. Whoever checks a result with links should be able to open them.
-    if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t) && !this.needsNew(t).includes("pictures");
+    if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t) && this.madeSize(t) <= OWN_PICTURES;
     // Every computer reaches the web by itself.
     const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind).filter((n) => n !== WEB));
     if (!look.length && !ask.length) return true;
@@ -2366,9 +2389,9 @@ export class Core {
     return needs.some((n) => !knows.includes(`"${n}"`));
   }
 
-  private needsNew(t: Row): ("events" | "models" | "effort" | "pictures")[] {
-    const paints = this.paints(t), ways = paints ? painterWay(this.agentOf(t)) : waysOf(this.agentOf(t), this.teams.connected());
-    return [...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
+  private needsNew(t: Row): ("events" | "models" | "effort" | "pictures" | "painters")[] {
+    const paints = this.paints(t), ways = paints ? painterWay(this.agentOf(t), this.teams.connected()) : waysOf(this.agentOf(t), this.teams.connected());
+    return [...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(paints && ways.every((w) => w.ai !== PAINTER) ? ["painters" as const] : []), ...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
   }
 
   private clientOf(run: Value): number {
@@ -2620,7 +2643,7 @@ export class Core {
     if (!this.google.of(t.run_id) && this.readsGoogle(t) && helpers.some((h) => online.includes(Number(h.id)) && this.can(h, t, online) && !this.busy(h))) return "Getting a key for what is read from Google. If this stays, the home has nowhere to keep keys: in Cloudflare it needs a KV namespace with the binding KEYS.";
     const { outs, all: chosen, held } = this.waysFor(t, online);
     if (this.paints(t) && !chosen.length) return [`${this.memberName(t)} may not make pictures any more. Allow it again on the team's page, under Change, or stop this work.${only}`, { key: `allow:${t.run_id}`, what: "you to allow pictures again" }];
-    const main = this.paints(t) ? PAINTER : String(this.agentOf(t).main_ai), ai = main;
+    const main = this.paints(t) ? chosen[0].ai : String(this.agentOf(t).main_ai), ai = main;
     const work = this.workOf(t), nots = (main === "any" ? this.teams.connected() : [main]).map((x) => never(x, work)).filter(Boolean);
     if (!chosen.length && nots.length && main !== "any") return [`${nots[0]}. Choose another AI for ${this.memberName(t)} on the team's page, under Change.${only}`, { key: `never:${t.run_id}`, what: "another AI for this work" }];
     const off = main === "any" ? this.teams.connected().filter((x) => !chosen.some((w) => w.ai === x) && !never(x, work)) : [];

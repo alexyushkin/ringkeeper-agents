@@ -2,6 +2,16 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.13
+
+- **Pictures without Codex, and with every computer off.** With an OpenRouter key, a member that can make pictures gets them there for about 3 cents each. Choose OpenRouter as its AI or as a backup, under **Change** on the team's page. No real picture has been made this way yet.
+- **Nobody waits behind a long request.** With several teams busy, a computer changes to the next team after 10 minutes.
+- **Stop a computer, and another one goes on at once.** Before, its jobs stood still for up to 5 minutes.
+- **After an update of Claude or Codex the app checks by itself that they stay in their folder.** It takes about 10 seconds and uses nothing of your plan.
+- **Agents respect sites that don't want programs to read them.** A page you name yourself is still opened.
+
+Update your home first, then the app on your computers.
+
 ## 0.1.12
 
 - **Word and Excel files.** Add them to a team like any other file. They are read on your device: only the text goes to your home. What is hidden in an Excel file is left out.

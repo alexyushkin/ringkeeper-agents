@@ -1,5 +1,5 @@
 // How the helper runs Claude and Codex and reads what they print, with stand-ins for both programs. Whether the real
-// programs keep to these limits is shown by check/locks.ts, on a computer where they are installed.
+// programs keep to these limits is shown by src/locks.ts, on a computer where they are installed.
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -15,6 +15,8 @@ import { question } from "../../home/src/shared/question.ts";
 import { EFFORTS } from "../../home/src/shared/models.ts";
 import type { Effort } from "../../home/src/shared/models.ts";
 import { resetTime } from "../src/real-ai.ts";
+import { letsOut } from "../src/locked.ts";
+import type { Program } from "../src/find.ts";
 import { World, newFolder, removeFolder, until } from "./kit.ts";
 
 export interface FakeSetting {
@@ -368,4 +370,28 @@ test("claude and codex on one computer: claude reaches its limit, codex does the
   } finally {
     await w.close();
   }
+});
+
+describe("the look after an update", () => {
+  test("once for each version, and only one that was seen letting an AI out is refused", async () => {
+    const folder = newFolder();
+    try {
+      const program = (version: string): Program => [process.execPath, "-e", `console.log("${version} (made up)")`, "--"];
+      let result: "held" | "got out" | "not known" = "held", looks = 0;
+      const look = (version: string) => letsOut("claude", program(version), folder, async () => (looks++, result));
+      assert.deepEqual(await Promise.all([look("2.1.0"), look("2.1.0")]), [null, null]);
+      assert.equal(await look("2.1.0"), null);
+      assert.equal(looks, 1);
+      result = "got out";
+      assert.equal(await look("2.2.0"), "2.2.0");
+      assert.equal(await look("2.2.0"), "2.2.0");
+      result = "not known";
+      assert.equal(await look("2.3.0"), null);
+      assert.equal(await look("2.3.0"), null);
+      assert.equal(looks, 3);
+      assert.equal(await letsOut("claude", program("no number"), folder, async () => assert.fail("looked")), null);
+    } finally {
+      await removeFolder(folder);
+    }
+  });
 });

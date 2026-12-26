@@ -9,6 +9,7 @@ import type { OwnAsk } from "./own.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 import { Problem } from "./shared/check.ts";
 import { VERSION } from "./shared/version.ts";
+import { pictureKind } from "./shared/types.ts";
 import { claudeRoute, isClaudes } from "./connector.ts";
 import { START_KEY, readEvent } from "./starts.ts";
 import type { Ending, FinishJob, Found, GiveBack, MadePart, SaveItem, Seen, ToolReport } from "./shared/types.ts";
@@ -203,7 +204,11 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (made && request.method === "GET") {
     const found = await call("madeShown", Number(made[1]), made[2]);
     // One version never changes, so the page doesn't load it anew each time something else on it does.
-    return found ? new Response(found.data as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "Content-Type": "image/png", ...(found.keep ? { "Cache-Control": "private, max-age=3600" } : {}) } }) : problem("That picture isn't here any more.", 404);
+    if (!found) return problem("That picture isn't here any more.", 404);
+    const kind = pictureKind(btoa(String.fromCharCode(...found.data.subarray(0, 24)))) ?? "png";
+    // The page names it as a PNG, which most are.
+    const named: Record<string, string> = kind === "png" ? {} : { "Content-Disposition": `inline; filename="picture.${kind === "jpeg" ? "jpg" : kind}"` };
+    return new Response(found.data as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, "Content-Type": `image/${kind}`, ...named, ...(found.keep ? { "Cache-Control": "private, max-age=3600" } : {}) } });
   }
   const work = /^\/api\/runs\/(\d{1,12})\/(?:decide|results\/(\d{1,12})\/(\d{1,3}))$/.exec(pathname);
   if (work && !work[2] && request.method === "POST") return json(await call("decide", Number(work[1]), await body(request)));

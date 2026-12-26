@@ -149,8 +149,11 @@ describe("on this computer", () => {
   test("unlinked on this computer: the home deletes what was read there, and a stopped helper's copies go at once", async () => {
     const a = await begin(true);
     await until("the first result", () => w.home.sql("SELECT COUNT(*) AS n FROM progress")[0].n === 1 && fake.ran.length === 2);
+    // Its home didn't answer, or it would have handed the job back and kept nothing.
+    w.home.net.down = true;
     a.helper.stop();
     await a.done;
+    w.home.net.down = false;
     assert.ok(everything(a.folder).includes(SECRET));
     const r = runHelper(["unlink", "Harbor Bakery", "--folder", a.folder], fake.folder);
     assert.equal(await r.ended, 0, r.out());

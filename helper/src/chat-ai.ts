@@ -114,8 +114,8 @@ export function chatAi(standard: Service, settings: string): Ai {
       const { name, shape } = shapeFor(brief);
       const { tools, use } = offer ? await reach(offer, signal) : { tools: [], use: async () => "" };
       const pictures = filesOf(brief).map((name) => ({ name, data: readFileSync(join(folder, name)).toString("base64") }));
-      const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, tools, use }, send, signal, (u) => noteUse(settings, `${s.name} ${s.model}`, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), u));
-      return end.status === "ok" ? { ...end, model: s.model, ...(s.effort ? { effort: s.effort } : {}) } : model ? chosenOnly(end) : end;
+      const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, paint: !!brief.picture, tools, use }, send, signal, (u) => noteUse(settings, `${s.name} ${s.model}`, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), u));
+      return end.status === "ok" ? { status: "ok", value: end.value, ...(end.picture ? { picture: Buffer.from(end.picture, "base64") } : {}), model: s.model, ...(s.effort ? { effort: s.effort } : {}) } : model ? chosenOnly(end) : end;
     },
   };
 }

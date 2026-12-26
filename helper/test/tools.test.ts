@@ -1,6 +1,6 @@
 // The tools an AI gets for a job: only those on the job's list, only while it works, and only for looking things up.
 // The stand-ins for Claude and Codex reach them the way the real programs do. That the real ones can, and get nothing
-// else, is shown by check/locks.ts.
+// else, is shown by src/locks.ts.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";

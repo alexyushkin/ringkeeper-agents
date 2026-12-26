@@ -11,10 +11,13 @@ export interface RealAiParts {
   settings: string;
   /** null when it isn't installed. */
   program: Program | null;
+  /** The version of the program that lets an AI out of its folder, or null (locked.ts). */
+  letsOut?: () => Promise<string | null>;
 }
 
 type Trouble = Extract<Answer, { status: "trouble" }>;
 export const unsafe = (detail: string): Trouble => ({ status: "trouble", what: "unsafe", detail });
+export const open = (program: string, version: string) => unsafe(`${program} ${version} let a made-up AI out of its job's folder when the helper tried it, so it isn't used here. Update ${program}, then start the helper again.`);
 export const SIGNED_OUT: Trouble = { status: "trouble", what: "signed_out" };
 
 /** Asks the official program about its sign-in. It answers by itself, without asking an AI. The sign-in is never read

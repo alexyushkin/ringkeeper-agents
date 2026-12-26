@@ -6,8 +6,9 @@ import { ALONE, OWN_DAY } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import type { OwnWork } from "../src/own.ts";
 import { Problem } from "../src/shared/check.ts";
+import { VERSION } from "../src/shared/version.ts";
 import type { Job } from "../src/shared/types.ts";
-import { FakeServices, KEY, answerFor } from "./fake-services.ts";
+import { FakeServices, KEY, answerFor, paints } from "./fake-services.ts";
 import { PASSWORD, ownWork, plainHome } from "./local-home.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
@@ -564,5 +565,69 @@ describe("when the key is the problem", () => {
     home.clock.now = tomorrow;
     await works();
     assert.equal(page(run).status, "done");
+  });
+});
+
+describe("a picture with every computer off", () => {
+  const mia = () => core.teamPage(1)!.agents.find((x) => x.name === "Mia")!;
+  const begin = async () => {
+    await add();
+    core.edit("save-agent", { team: 1, id: mia().id, version: mia().version, name: "Mia", instructions: "Draws.", pictures: true, mainAi: "any" });
+    router.does = paints;
+    return ask("A sign for a made-up bakery");
+  };
+  const sign = (run: number) => page(run).jobs.find((j) => j.kind === "member")!;
+
+  test("it is made, kept in parts and shown, and nobody on the way may keep it", async () => {
+    const run = await begin();
+    await works();
+    assert.equal(page(run).status, "done", waits(run));
+    const [d] = sign(run).done;
+    assert.equal(Buffer.from(core.madeShown(run, d.picture!)!.data).toString("base64"), router.draws({}));
+    assert.deepEqual(router.drawn, [{ model: "krea/krea-2-medium", prompt: "A loaf on a sign", aspect_ratio: "3:2", response_format: "b64_json", provider: { data_collection: "deny", zdr: true } }]);
+    assert.ok(router.questions.every((q) => !JSON.stringify(q).includes("iVBORw0KGgo") || q.messages.some((m: { role: string }) => m.role === "user")));
+  });
+
+  test("a JPEG is shown as one, and saved under its own ending", async () => {
+    router.draws = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)]).toString("base64");
+    const run = await begin();
+    await works();
+    const there = plainHome(home, own), site = { password: PASSWORD, now: () => home.clock.now }, same = { "Sec-Fetch-Site": "same-origin", "X-Page": VERSION };
+    const me = await handle(new Request("https://home.example.test/sign-in", { method: "POST", headers: same, body: `password=${PASSWORD}` }), site, there);
+    const got = await handle(new Request(`https://home.example.test/api/runs/${run}/pictures/${sign(run).done[0].picture}`, { headers: { ...same, Cookie: me.headers.get("Set-Cookie")!.split(";")[0] } }), site, there);
+    assert.deepEqual([got.headers.get("content-type"), got.headers.get("content-disposition")], ["image/jpeg", 'inline; filename="picture.jpg"']);
+  });
+
+  test("no picture is no result: refused, it is tried a few times and then said", async () => {
+    router.draws = () => 400;
+    const run = await begin();
+    await works(40);
+    assert.equal(sign(run).done.length, 0);
+    assert.match(events(run) + waits(run) + JSON.stringify(page(run)), /made no picture/);
+    assert.ok(router.drawn.length <= 6, `${router.drawn.length} asked for`);
+  });
+
+  test("something that is no picture isn't kept, and one result asks for two at most", async () => {
+    router.draws = () => Buffer.from("<html>not a picture</html>").toString("base64");
+    const run = await begin();
+    router.does = (body) => (JSON.stringify(body).includes("This result is a picture.") && body.messages.length < 9 ? { calls: [{ name: "make_picture", input: { description: "Again", shape: "1:1" } }] } : paints(body));
+    await own.step(), await own.step();
+    const heard = JSON.stringify(router.questions.at(-1));
+    assert.match(heard, /couldn't be used/);
+    assert.match(heard, /No more pictures can be made/);
+    assert.equal(router.drawn.length, 2);
+    assert.equal(sign(run).done.length, 0);
+  });
+
+  test("nobody there who makes it: it waits and is tried again, and the AI isn't blamed for it", async () => {
+    router.draws = () => 404;
+    const run = await begin();
+    await works();
+    assert.match(waits(run), /OpenRouter/);
+    assert.ok(!events(run).includes("made no picture"));
+    router.draws = () => "iVBORw0KGgoAAAAA";
+    home.clock.now += 20 * 60_000;
+    await works();
+    assert.equal(page(run).status, "done", waits(run));
   });
 });

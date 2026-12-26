@@ -11,7 +11,7 @@ import { isEffort, isModel } from "../../home/src/shared/models.ts";
 import type { Effort, Model } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
 import { MAX_MADE, PNG } from "../../home/src/shared/types.ts";
-import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, readLines, resetTime, unsafe } from "./real-ai.ts";
+import { SIGNED_OUT, atLimit, busy, lookAtSignIn, noModel, noteUse, open, readLines, resetTime, unsafe } from "./real-ai.ts";
 import type { RealAiParts } from "./real-ai.ts";
 import { KEY_SETTING, SERVICE } from "./tools.ts";
 import type { Offer } from "./tools.ts";
@@ -26,7 +26,7 @@ const OFF = [
   "skill_mcp_dependency_install", "sleep_tool", "tool_suggest", "view_image", "workspace_dependencies",
 ];
 /** For a step that is a picture: only this comes back. The AI is told of it straight away, because the code runner through
- * which it would otherwise find it is off. It can open pictures in the job's folder and none outside, as check/locks.ts shows. */
+ * which it would otherwise find it is off. It can open pictures in the job's folder and none outside, as locks.ts shows. */
 const PAINT = "image_generation";
 const TOLD: Record<string, string> = { "features.code_mode.direct_only_tool_namespaces": '["image_gen"]' };
 
@@ -120,16 +120,18 @@ function personalInstructions(): string | null {
   return null;
 }
 
-export function codexAi({ settings, program }: RealAiParts): Ai {
+export function codexAi({ settings, program, letsOut }: RealAiParts): Ai {
   const ready = async () => {
     const { ok, out, err } = await lookAtSignIn(program, ["login", "status"], {});
     if (!ok) return SIGNED_OUT;
     if (!/Logged in using ChatGPT/i.test(`${out}\n${err}`)) return unsafe("Codex isn't signed in with a ChatGPT plan here, so it could be charged per use. Run codex logout, then codex login, and choose Sign in with ChatGPT.");
     const file = personalInstructions();
-    return file ? unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`) : null;
+    if (file) return unsafe(`Codex adds your personal instructions in ${file} to every job, so one client's notes could reach another client's team. Move or empty that file.`);
+    const version = await letsOut?.();
+    return version ? open("Codex", version) : null;
   };
   /** Codex's own list, which it gets for the plan it is signed in with. Only names are read from it. A model of another
-   * kind isn't told about a job's tools the way the helper gives them, as check/locks.ts showed, so it isn't offered. */
+   * kind isn't told about a job's tools the way the helper gives them, as locks.ts showed, so it isn't offered. */
   const models = async (): Promise<Model[]> => {
     if (await ready()) return [];
     const { ok, out } = await lookAtSignIn(program, ["debug", "models"], {});

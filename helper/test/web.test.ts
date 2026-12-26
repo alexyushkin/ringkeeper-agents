@@ -13,6 +13,7 @@ import { question } from "../../home/src/shared/question.ts";
 import { MAX_TOOL_TEXT, ToolSays, offerTools } from "../src/tools.ts";
 import { INTERNET, OPEN, Web, isPublic, openPage } from "../src/web.ts";
 import type { Reach } from "../src/web.ts";
+import { allows } from "../src/robots.ts";
 import { World, quickAi, sleep, until } from "./kit.ts";
 import { readPdf } from "../src/pdf.ts";
 import { makePdf } from "./pdfs.ts";
@@ -44,9 +45,16 @@ describe("a page as text", () => {
 
 type Site = (path: string, headers: Record<string, unknown>) => { status?: number; type?: string; body?: string | Buffer; headers?: Record<string, string>; wait?: number };
 let site: Site;
+/** What the sites say in their robots.txt. */
+let robots: ReturnType<Site> = { status: 404 };
+let wished = 0;
 let seen: { host: string; path: string; headers: Record<string, unknown> }[];
 let port: string;
 const server = createServer((req, res) => {
+  if (req.url === "/robots.txt") {
+    wished++;
+    return void res.writeHead(robots.status ?? 200, robots.headers).end(robots.body ?? "");
+  }
   seen.push({ host: req.headers.host!, path: req.url!, headers: req.headers });
   const a = site(req.url!, req.headers);
   setTimeout(() => res.writeHead(a.status ?? 200, { ...(a.type === "" ? {} : { "Content-Type": a.type ?? "text/html; charset=utf-8" }), ...a.headers }).end(a.body ?? "<p>Hello</p>"), a.wait ?? 0);
@@ -190,6 +198,44 @@ describe("what is opened", () => {
     setTimeout(() => stop.abort(), 50);
     await assert.rejects(asked);
     assert.ok(Date.now() - began < 2_000);
+  });
+});
+
+describe("what a site asks of programs", () => {
+  test("the group that names this one, or else the one for all; the longest rule counts, and of two the one that allows", () => {
+    const can = (robots: string, path: string) => allows(robots, `https://bakery.example${path}`);
+    const all = "# hi\nUser-agent: *\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\nDisallow: /a*b*c\nDisallow: /caf\u00e9\nDisallow:\n";
+    for (const [path, yes] of [["/", true], ["/private", false], ["/private/x", false], ["/private/open/1", true], ["/x/list.pdf", false], ["/x/list.pdf?x=1", true], ["/a-b-c-d", false], ["/a-c-b", true], ["/caf%C3%A9/menu", false]] as const) assert.equal(can(all, path), yes, path);
+    assert.equal(can("User-agent: other\nDisallow: /", "/x"), true);
+    assert.equal(can(`${all}\nUser-Agent: Other\nuser-agent: RingkeeperAgents/2\nDisallow: /only\n`, "/private"), true);
+    assert.equal(can("User-agent: ringkeeperagents\nDisallow: /\n\nUser-agent: *\nAllow: /", "/x"), false);
+    assert.equal(can("User-agent: *\nDisallow: /same\nAllow: /same", "/same"), true);
+    for (const odd of ["", "<html>Not found</html>", "Disallow: /", "User-agent: *"]) assert.equal(can(odd, "/x"), true, odd);
+    const began = Date.now();
+    can(`User-agent: *\nDisallow: /${"*a".repeat(5_000)}$`, `/${"a".repeat(4_000)}b`);
+    assert.ok(Date.now() - began < 1_000);
+  });
+
+  test("a page a site doesn't want read isn't opened, asked once for a site, unless the user named it", async () => {
+    // A made-up name nobody used before: what a site says is kept for an hour.
+    names["shy.example"] = names["down.example"] = "127.0.0.1";
+    robots = { body: "User-agent: *\nDisallow: /members" };
+    const page = at("/members/list", "shy.example"), use = (w: Web, address: string) => w.tool.run({ address }, never);
+    const before = wished;
+    try {
+      const w = new Web(job(), reach());
+      await assert.rejects(use(w, page), says(/asks programs not to read this page/));
+      assert.match(await use(w, at("/open", "shy.example")), /Hello/);
+      assert.deepEqual([wished - before, seen.map((s) => s.path)], [1, ["/open"]]);
+      // Also when another page sends on to it.
+      site = (path) => (path === "/on" ? { status: 302, headers: { Location: page } } : {});
+      await assert.rejects(use(w, at("/on", "shy.example")), says(/asks programs not to/));
+      assert.match(await use(new Web(job({ goal: `Read ${page}, please` }), reach()), page), /Hello/);
+      robots = { status: 503 };
+      await assert.rejects(use(w, at("/", "down.example")), says(/had a problem \(503\)/));
+    } finally {
+      robots = { status: 404 };
+    }
   });
 });
 
