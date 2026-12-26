@@ -102,6 +102,8 @@ With these choices:
 4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
 5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
 
+   One is agreed already and comes after the pilot and lists: comparing and switching models, below.
+
 **Not now:** running code, permanent work folders, browser control, direct access to databases, a dashboard, or a wizard that designs whole teams. The box that proposes a team from a description has been there since M4. It stays as it is.
 
 **No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
@@ -148,6 +150,29 @@ Work that read from Google saves nothing to a list. Text in a row is information
 - **"Nothing more to find" can be sent back** like any result. The job is then as long again as it was.
 - **A link is passed on from a list only if code opened that page.** Otherwise an address an AI made up could be opened by way of a list.
 - **A row is saved in the same moment as the reviewer's yes**, so a stop can't fall between the two.
+
+**Comparing and switching models, for later.** The owner decided this on December 26, 2026. It comes after the pilot and lists, and isn't built yet. It is a part of Ringkeeper Agents and no tool of its own.
+
+- **Compare:** the owner picks finished jobs they checked by hand, and has them made again with another model or level, from the same inputs and saved sources. Nothing is changed or sent anywhere, and the original results stay.
+- **The owner's checked answers count first:** what was right, wrong or missed. A reviewer may help, but isn't told which model made what.
+- **At least 20 jobs of the same kind** before anything is recommended. Fewer are only a hint, and the page says so.
+- **It shows quality, time, and the cost**, in dollars for keys or as a share of use for plans. Unknown stays unknown.
+- **Client jobs go only to AIs that client already allows.** A cheaper price never changes that.
+- **Before a comparison** it shows how many questions it needs and the most it can cost, and waits for the owner's yes.
+- **Switching needs the owner's approval:** all teams, chosen teams, or all except some. Agents whose model the owner picked keep it, unless the owner includes them. It uses the table of levels, not a second system.
+- **After a switch, one press goes back.** If more results are sent back than before, the owner is told.
+- **Models are never switched automatically.**
+
+What it will need is kept from now on, for each result: the model, the effort, the time, the use, whether it was sent back, and what the owner corrected. Time and use are kept since 0.1.19, one line of numbers for each question, also for one that failed.
+
+**What isn't kept yet**, and has to be settled before it is built:
+
+- What was on a web page, or what a client's tool answered. Only the link or the tool's name and the time are kept, so making a job again would read everything anew.
+- Notes, files and lists as they were when a job got them. Only how they are now.
+- That the owner checked a result and found nothing to change. Accepting, editing and sending back are kept, and a list's row can be marked as checked.
+- How much of a plan a question took. Claude's and Codex's programs only tell the tokens.
+- Which model Codex used, if none was chosen for it. Its program doesn't say.
+- Anything of deleted work, and the content of work that read from Google after 30 days.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 

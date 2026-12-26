@@ -216,7 +216,9 @@ describe("the money", () => {
   });
 
   test("what a free key costs isn't made up", async () => {
-    good(await ask(GEMINI_FREE));
+    const a = await ask(GEMINI_FREE);
+    good(a);
+    assert.deepEqual(a.took, { input: 1000, cached: 400, output: 500 });
     assert.match(readFileSync(join(folder, "ai-use.log"), "utf8"), /Gemini free key gemini-4-hydrogen result-2 input=1000 cached=400 output=500 dollars=unknown/);
   });
 });

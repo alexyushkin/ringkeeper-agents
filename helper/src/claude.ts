@@ -88,7 +88,7 @@ export function claudeAi({ settings, program, letsOut }: RealAiParts): Ai {
       if (wrong) return wrong;
       const ran = await runProgram(program![0], [...program!.slice(1), ...claudeArgs(shapeFor(brief).shape, offer, brief.web.search, model, effort)], question(brief), folder, signal, { more: claudeSettings(offer), ...(found && brief.web.search ? { line: searched(found) } : {}) });
       if (ran.stopped === "time") return { status: "failed", message: "Claude took too long." };
-      const a = readClaude(ran.out, settings, brief, model, offer);
+      const took: Answer["took"] = {}, said = readClaude(ran.out, settings, brief, model, took, offer), a: Answer = said.status === "trouble" ? said : { ...said, took };
       return a.status === "ok" && effort ? { ...a, effort } : a;
     },
   };
@@ -111,7 +111,7 @@ export function searched(found: Found): (line: string) => void {
   };
 }
 
-function readClaude(out: string, settings: string, brief: Brief, model: string, offer?: Offer): Answer {
+function readClaude(out: string, settings: string, brief: Brief, model: string, took: object, offer?: Offer): Answer {
   const events = readLines(out);
   const start = events.find((e) => e.type === "system" && e.subtype === "init");
   const end = events.findLast((e) => e.type === "result");
@@ -125,11 +125,11 @@ function readClaude(out: string, settings: string, brief: Brief, model: string, 
   if ([...tools, ...(brief.web.search ? [SEARCH] : [])].some((t) => !start.tools.includes(t))) return { status: "failed", message: "Claude didn't get the tools for this job." };
   // The short name of a model is part of its full one. Anything else would be quietly another model.
   if (typeof start.model === "string" && !start.model.includes(model)) return noModel(`Claude started ${isModel(start.model) ? start.model : "another model"} instead of the chosen ${model}, so its answer wasn't used.`);
-  noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
+  Object.assign(took, noteUse(settings, CLAUDE, brief.kind === "member" ? `result-${brief.n}` : stepName(brief), {
     // Claude counts what it stores and what it reads from its store apart. Here "input" is everything, as Codex counts it.
     input: typeof end.usage?.input_tokens === "number" ? end.usage.input_tokens + (end.usage.cache_creation_input_tokens ?? 0) + (end.usage.cache_read_input_tokens ?? 0) : undefined,
     cached: end.usage?.cache_read_input_tokens, output: end.usage?.output_tokens,
-  });
+  }));
   if (!end.is_error) {
     return end.structured_output === undefined ? { status: "failed", message: "Claude's answer wasn't readable." } : { status: "ok", value: end.structured_output, ...(isModel(start.model) ? { model: start.model } : { model }) };
   }

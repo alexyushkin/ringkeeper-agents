@@ -6,6 +6,7 @@ import type { Trouble } from "../../home/src/shared/trouble.ts";
 import { stepName } from "../../home/src/shared/brief.ts";
 import type { Brief } from "../../home/src/shared/brief.ts";
 import type { Effort, Model } from "../../home/src/shared/models.ts";
+import type { Took } from "../../home/src/shared/types.ts";
 import { NotStarted, runProgram } from "./program.ts";
 import { offerTools } from "./tools.ts";
 import type { Note, Offer, Tool } from "./tools.ts";
@@ -13,7 +14,8 @@ import type { Note, Offer, Tool } from "./tools.ts";
 export { briefFor, filesOf, madeFor, pictureFile, stepName } from "../../home/src/shared/brief.ts";
 export type { Brief };
 
-export type Answer =
+/** What the question took, as far as the program says. Also of one that failed: it may have used something too. */
+export type Answer = { took?: Omit<Took, "ms"> } & (
   | { status: "ok"; value: unknown; /** What it made, for a step that is a picture. */ picture?: Buffer; /** The model that answered, where that is known. */ model?: string; /** How hard it was told to think. */ effort?: Effort }
   /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does.
    * down: the AI's service doesn't answer, so nothing is used up and it can be back in a moment. */
@@ -21,7 +23,7 @@ export type Answer =
   /** It can't be used on this computer until the user fixes something. The job itself is fine. */
   | { status: "trouble"; what: Trouble; /** Shown on this computer only. Written here, never taken from what the program said. */ detail?: string }
   /** model: the AI can't start the chosen model. The answer of an AI that didn't want to do the job is only failed. */
-  | { status: "failed"; message: string; what?: "model" };
+  | { status: "failed"; message: string; what?: "model" });
 
 /** The addresses a search returned, while the AI still works. Never one the AI wrote itself. */
 export type Found = (addresses: string[]) => void;

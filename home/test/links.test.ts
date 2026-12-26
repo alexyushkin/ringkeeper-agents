@@ -248,6 +248,24 @@ describe("who gets the job", () => {
     assert.equal(home.sql("SELECT * FROM uses").length, 0, "it goes with the work");
   });
 
+  test("time and use are kept for each question, also one that failed, and what nobody said stays unknown", () => {
+    const a = pair("Laptop A");
+    says(a, link(client, ["airtable__list_orders"]));
+    const run = ask(a);
+    let job = next(a)!;
+    back(a, job, { why: "limit", until: home.clock.now + HOUR, took: { ms: 900 } } as never);
+    back(a, job, { why: "limit", took: { ms: 900 } } as never);
+    home.clock.now += 2 * HOUR;
+    job = next(a)!;
+    const save = () => core.save(a, { job: job.id, handover: job.handover, ai: "ai-one", model: "model-a", effort: "high", n: 1, item: { title: "T", text: "T", points: [], sources: [], decisions: [], questions: [] }, took: { ms: 1200, input: 500, cached: "many", output: -3, cost: 0.02 } } as never);
+    assert.deepEqual([save().status, save().status], ["saved", "already"]);
+    const rows = () => home.sql("SELECT n, version, ai, model, effort, ended, ms, input, cached, output, cost FROM took WHERE task_id = ? ORDER BY k", job.id).map((r) => Object.values(r));
+    assert.deepEqual(rows(), [[0, 0, "ai-one", "", "", "limit", 900, null, null, null, null], [1, 1, "ai-one", "model-a", "high", "ok", 1200, 500, null, null, 0.02]]);
+    core.stop(run);
+    core.deleteRun(run);
+    assert.equal(home.sql("SELECT * FROM took").length, 0, "it goes with the work");
+  });
+
   test("a source of a result the job was given may be named again. One of any other job never counts", () => {
     const a = pair("Laptop A");
     says(a, link(client, ["airtable__list_orders"]));

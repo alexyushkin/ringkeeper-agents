@@ -404,6 +404,7 @@ export interface SaveItem {
   parts?: number;
   changes?: Proposal[];
   used?: UsedAction[];
+  took?: Took;
 }
 
 export interface FinishJob {
@@ -417,6 +418,7 @@ export interface FinishJob {
   /** Only for the reviewer's job: one for each result. */
   verdicts?: Verdict[];
   used?: UsedAction[];
+  took?: Took;
 }
 
 /** The helper gives a job back without finishing it. What was saved stays saved. */
@@ -437,6 +439,19 @@ export interface GiveBack {
   until?: number;
   message: string;
   used?: UsedAction[];
+  took?: Took;
+}
+
+/** What one step took of an AI. What isn't there isn't known, and is never shown as nothing. */
+export interface Took {
+  /** From the question to the answer, with everything it looked up meanwhile. */
+  ms: number;
+  /** Tokens: all it read, what of that the provider had stored, and what it wrote. */
+  input?: number;
+  cached?: number;
+  output?: number;
+  /** In US dollars, for a key. How much of a plan it took, no program says. */
+  cost?: number;
 }
 
 /** What a job did with one action since the last time the helper told, and what the filter kept from the AI: how many

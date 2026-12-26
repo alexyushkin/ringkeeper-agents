@@ -10,7 +10,7 @@ import type { Model } from "../../home/src/shared/models.ts";
 import { rowsTool } from "../../home/src/shared/rows.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
-import type { GiveBack, Job, Proposal, SaveAnswer, UsedAction } from "../../home/src/shared/types.ts";
+import type { GiveBack, Job, Proposal, SaveAnswer, Took, UsedAction } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 import { askAi, briefFor, madeFor, pictureFile } from "./ai.ts";
 import type { Ai, Answer } from "./ai.ts";
@@ -363,7 +363,8 @@ export class Helper {
       if (!worked) u.failed++;
       for (const [kind, n] of Object.entries(hidden)) u.hidden[kind] = (u.hidden[kind] ?? 0) + n;
     };
-    const all = () => (uses.size ? { used: [...uses.values()] } : {});
+    let took: Took | undefined;
+    const all = () => ({ ...(uses.size ? { used: [...uses.values()] } : {}), ...(took ? { took } : {}) });
     /** The tools that gave an answer, now or for an earlier result of this job. Only those can be a source. */
     const used = new Set([...job.done, ...(job.fix ?? [])].flatMap((d) => d.sources.filter((s) => !s.url).map((s) => s.title)));
     try {
@@ -381,7 +382,9 @@ export class Helper {
           throw e;
         }
       }, (links) => web?.found(links)));
-      a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort, web ? (all) => web.found(all) : undefined));
+      const began = Date.now(), none = await this.pictures(job, folder, stopped);
+      a = none ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort, web ? (all) => web.found(all) : undefined));
+      if (!none && !(a.status === "trouble")) took = { ...a.took, ms: Date.now() - began };
       // One that is made again may keep its picture, if only the words were wrong.
       if (a.status === "ok" && job.picture && !a.picture && !job.fix?.some((f) => f.n === job.left[0] && f.picture)) {
         a = { status: "failed", message: `${ai.name} made no picture.${ai.name === PAINTER ? " ChatGPT's free plan can't make any, and other plans only while they have room left for pictures." : ""}` };
@@ -526,7 +529,7 @@ export class Helper {
   private aiName = (job: Job) => job.ai ?? this.parts.ais[0].name;
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: this.aiName(job) });
 
-  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "report" | "message" | "used">): void {
+  private giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "report" | "message" | "used" | "took">): void {
     this.letGo(job);
     this.queue(job, { to: "give-back", body: { ...this.stamp(job), ...how } });
   }
@@ -554,7 +557,7 @@ export class Helper {
         const job = this.state.jobs.find((j) => j.id === u.body.job);
         this.parts.say(a.message);
         this.state.unsent = this.state.unsent.filter((x) => x.body.job !== u.body.job);
-        if (job) this.giveBack(job, { why: "failed", message: a.message, ...("used" in u.body && u.body.used ? { used: u.body.used } : {}) });
+        if (job) this.giveBack(job, { why: "failed", message: a.message, ...("used" in u.body && u.body.used ? { used: u.body.used } : {}), ...("took" in u.body && u.body.took ? { took: u.body.took } : {}) });
         else this.keep();
       }
     }

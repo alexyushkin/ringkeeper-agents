@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.19
+
+- **Your home keeps how long each question to an AI took and how much it used**: tokens, and the cost in dollars if you use a key. You don't see it anywhere yet. It is kept so that AIs can be compared later on your own work. What a program doesn't say stays unknown.
+
+Update both your home and the app on your computers. Only work done after both are updated is counted.
+
 ## 0.1.18
 
 - **Lists.** A team can keep a table now, such as suppliers with their website, phone number and prices. Each result that passed the reviewer becomes a row. Press **Add a list** on the team's page, describe what should be in it, and an AI proposes the columns.
