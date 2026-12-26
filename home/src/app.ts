@@ -7,6 +7,7 @@ import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassw
 import type { OwnAsk } from "./own.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
 import { Problem } from "./shared/check.ts";
+import { VERSION } from "./shared/version.ts";
 import { claudeRoute, isClaudes } from "./connector.ts";
 import { START_KEY, readEvent } from "./starts.ts";
 import type { Ending, FinishJob, Found, GiveBack, SaveItem, Seen, ToolReport } from "./shared/types.ts";
@@ -53,7 +54,7 @@ const SAFE = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json" } });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json", "X-Home": VERSION } });
 const page = (body: string, status = 200, extra: Record<string, string> = {}) =>
   new Response(body, { status, headers: { ...SAFE, "Content-Type": "text/html; charset=utf-8", ...extra } });
 const asset = (body: string, type: string) => new Response(body, { headers: { ...SAFE, "Content-Type": `${type}; charset=utf-8`, "Cache-Control": "no-cache" } });
@@ -137,6 +138,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "GET /") return page(signedIn ? homePage() : signInPage());
   if (!pathname.startsWith("/api/")) return page(notFoundPage(), 404);
   if (!signedIn) return problem("You're signed out. Reload the page and sign in.", 401);
+  // Pages from before 0.1.8 don't notice that the home was updated. This answer makes them load again, as the new page.
+  if (/^GET \/api\/(overview|runs\/\d+)$/.test(at) && request.headers.get("Sec-Fetch-Site") === "same-origin" && !request.headers.has("X-Page")) return problem("Your home was updated. Reload the page.", 401);
   if (at === "GET /api/live") return sameOrigin(request) ? home.live(request, "page") : problem("That didn't come from this page.", 403);
   if (request.method !== "GET" && !sameOrigin(request)) return problem("That didn't come from this page.", 403);
 

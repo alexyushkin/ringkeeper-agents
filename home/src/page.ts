@@ -2,6 +2,7 @@
 // wrote can run here or draw a button.
 
 import { ON_PHONE, PHONE_FOR_AI } from "./shared/on-phone.ts";
+import { VERSION } from "./shared/version.ts";
 import { AI_GUIDE, textForAi } from "./shared/with-ai.ts";
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -129,11 +130,22 @@ self.addEventListener("notificationclick", (e) => {
 `;
 
 // Plain browser JavaScript, kept small. String.raw so backslashes stay as written.
-export const APP_JS = String.raw`
+export const APP_JS = `/** The version this page belongs to. */\nconst PAGE = "${VERSION}";` + String.raw`
 "use strict";
 const main = document.getElementById("main");
 const problemBox = document.getElementById("problem");
 const words = { waiting: "Waiting", working: "Working", checking: "Being checked", asking: "Needs you", changing: "Making a change", done: "Done", stopped: "Stopped", stuck: "Needs you", limit: "Reached its limit" };
+/** This page was made by an older version of the home than the one that answers now. */
+let old = false;
+/** Something typed here, or a code to copy, would be lost by loading the page again. */
+const keeps = () => draft.trim() || (pairing && pairing.until > Date.now()) || [...main.querySelectorAll("textarea, input")].some((i) => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
+/** After an update, an open page would go on as the old one. At most once a minute, in case both versions answer for a moment. */
+function renewed() {
+  if (!old || keeps() || Date.now() - Number(sessionStorage.getItem("renewed") || 0) < 60000) return false;
+  sessionStorage.setItem("renewed", Date.now());
+  location.reload();
+  return true;
+}
 let workAt = 1, shareWith = 0, pairing = null, draft = "", teamId = null, once = newOnce(), opened = new Set();
 
 function newOnce() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2); }
@@ -191,8 +203,9 @@ function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 async function api(path, body) {
   let r;
   try {
-    r = await fetch("/api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await fetch("/api/" + path, body === undefined ? { headers: { "X-Page": PAGE } } : { method: "POST", headers: { "X-Page": PAGE, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch { throw new Error("Can't reach your home. Check this device's internet connection."); }
+  if (r.headers.get("X-Home")) old = r.headers.get("X-Home") !== PAGE;
   if (r.status === 401) { location.reload(); throw new Error("You're signed out."); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.problem || "The home had a problem. Try again in a minute.");
@@ -1491,7 +1504,7 @@ async function show() {
   const page = pageFor(hash);
   try {
     const data = await page.load();
-    if (turn !== showing) return;
+    if (turn !== showing || renewed()) return;
     openForm = "";
     page.draw(data);
     if (page.form) openForm = hash;

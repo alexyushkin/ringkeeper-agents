@@ -9,6 +9,7 @@ import { handle, pairingCode } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import * as page from "../src/page.ts";
 import { TOOLS } from "../src/connector.ts";
+import { VERSION } from "../src/shared/version.ts";
 import { PASSWORD, plainHome } from "./local-home.ts";
 import { Phone } from "./phone.ts";
 import { testHome } from "./memory.ts";
@@ -28,7 +29,7 @@ const send = (method: string, path: string, opts: { body?: unknown; headers?: Re
   handle(
     new Request(URL_ + path, {
       method,
-      headers: { ...(opts.from === null ? {} : { "Sec-Fetch-Site": opts.from ?? "same-origin" }), ...opts.headers },
+      headers: { ...(opts.from === null ? {} : { "Sec-Fetch-Site": opts.from ?? "same-origin", "X-Page": VERSION }), ...opts.headers },
       body: opts.body === undefined ? undefined : typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
     }),
     { password, now: () => t.clock.now }, home,
@@ -299,6 +300,34 @@ describe("the page", () => {
   test("its script is valid and shows text only as text", () => {
     assert.doesNotThrow(() => new Function(page.APP_JS));
     assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(page.APP_JS));
+  });
+
+  test("a page that stayed open loads again after an update, but never loses what is typed or a code", async () => {
+    const me = await signIn();
+    assert.equal((await send("GET", "/api/overview", { headers: me })).headers.get("X-Home"), VERSION);
+    // A page from before 0.1.8 doesn't say its version. Told that it is signed out, it loads again.
+    const { id } = await (await send("POST", "/api/runs", { headers: me, body: { team: 1, request: "Find 2 suppliers", once: "open-page-1" } })).json() as { id: number };
+    const old = (path: string) => handle(new Request(URL_ + path, { headers: { ...me, "Sec-Fetch-Site": "same-origin" } }), { password, now: () => t.clock.now }, home);
+    for (const path of ["/api/overview?work=1", `/api/runs/${id}`]) assert.equal((await old(path)).status, 401);
+
+    // The page's own lines, with a made-up browser around them.
+    const code = page.APP_JS.replace(/\r/g, ""), from = code.indexOf("/** This page was made by an older"), lines = code.slice(from, code.indexOf("let workAt", from));
+    const box = { value: "", defaultValue: "", type: "text" }, kept = new Map<string, string>();
+    let loads = 0;
+    const p = new Function("main", "sessionStorage", "location", `let draft = "", pairing = null; ${lines}; return { set: (o, d, c) => { old = o; draft = d; pairing = c; }, renewed };`)(
+      { querySelectorAll: () => [box] }, { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: unknown) => kept.set(k, String(v)) }, { reload: () => loads++ },
+    ) as { set(old: boolean, draft: string, code: { until: number } | null): void; renewed(): boolean };
+    p.set(false, "", null);
+    assert.equal(p.renewed(), false);
+    p.set(true, "Find ten", null);
+    assert.equal(p.renewed(), false);
+    p.set(true, "", { until: Date.now() + 60_000 });
+    assert.equal(p.renewed(), false);
+    p.set(true, "", { until: Date.now() - 1 });
+    box.value = "half an answer";
+    assert.equal(p.renewed(), false);
+    box.value = "";
+    assert.deepEqual([p.renewed(), p.renewed(), loads], [true, false, 1], "once, not again and again");
   });
 
   test("its script uses only names that exist, and never changes a fixed one", () => {
