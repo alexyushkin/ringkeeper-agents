@@ -207,7 +207,7 @@ const about = (ms: number) => {
   const whole = Math.max(1, Math.round(n));
   return `about ${whole} ${unit}${whole === 1 ? "" : "s"}`;
 };
-const cleanAis = (ais: string[]) => [...new Set(ais.slice(0, 10).map((a) => oneLine(a, 40)).filter(Boolean))];
+const cleanAis = (ais: string[]) => [...new Set(ais.slice(0, 20).map((a) => oneLine(a, 40)).filter(Boolean))];
 const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
 const num = (v: Value | undefined) => (v == null ? null : Number(v));
 const some = (v: unknown): unknown => v ?? {};

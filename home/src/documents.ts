@@ -247,7 +247,7 @@ export class Documents {
   private clean(v: unknown, what: string, max: number): string {
     if (typeof v !== "string" || !v.trim()) throw new Problem(`${what} is empty.`);
     // A Word file, a picture or a PDF holds these. Text never does.
-    if (/[\0-\x08\x0e-\x1f]/.test(v) || /^(?:%PDF|\{\\rtf)/.test(v)) throw new Problem(`${what} isn't plain text. Text files such as .txt, .md and .csv work, and PDFs with text in them. Word and Excel files don't work yet: save them as PDF or .csv.`);
+    if (/[\0-\x08\x0e-\x1f]/.test(v) || /^(?:%PDF|\{\\rtf)/.test(v)) throw new Problem(`${what} isn't plain text. Word and Excel files (.docx and .xlsx), PDFs with text in them, and text files such as .txt, .md and .csv work.`);
     if (v.length > max) throw new Problem(`${what} is too long (${v.length} characters, at most ${max}). ${max === MAX_FILE ? "Split it up, or leave out what the team doesn't need." : "Shorten it."}`);
     if (hideSecrets(v) !== v) throw new Problem(`${what} seems to hold a key or password. Take it out: an agent never needs one.`);
     return v.trim();

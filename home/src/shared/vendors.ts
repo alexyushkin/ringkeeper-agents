@@ -1,7 +1,7 @@
 // The AIs that are asked with a key of the user's in the format OpenAI made. Each is one entry here: its address, its
 // models and what they cost. The user can't type an address, so a key goes to its own vendor and nowhere else.
 // Checked on December 25, 2026. Nobody has tried any of them for real yet.
-import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI, PAID } from "./models.ts";
+import { GEMINI, GEMINI_FREE, GROK, GROQ, MINIMAX, MISTRAL, OPENAI, PAID } from "./models.ts";
 import type { Effort } from "./models.ts";
 import type { Price } from "./spend.ts";
 
@@ -13,17 +13,24 @@ export interface VendorModel {
   efforts: readonly Effort[];
   /** It uses tools only when it doesn't think. */
   toolsUnthinking?: true;
+  /** It can't look at pictures. */
+  blind?: true;
 }
 export interface Vendor {
   url: string;
   /** The first one does the work when nothing else is chosen. */
   models: readonly VendorModel[];
-  /** It promises an answer in the shape it is given. Without that, a wrong one is asked for once more. */
-  shapes: boolean;
+  /** It promises an answer in the shape it is given, or only when it has no tools. Without that, a wrong one is asked for
+   * once more. */
+  shapes: boolean | "without tools";
   /** Where the user makes a key. */
   keys: string;
   /** Tokens for thinking come on top of the longest answer. This many are set aside for them. */
   thinking?: number;
+  /** What it calls the longest answer, if not max_completion_tokens. */
+  most?: "max_tokens";
+  /** Its pages don't say that it takes back what it was thinking, so only what it said and asked for goes back. */
+  forgets?: true;
   /** What every question to it says besides. */
   says?: Record<string, unknown>;
 }
@@ -72,11 +79,33 @@ const grok: Vendor = {
   ],
 };
 
-const VENDORS: Record<string, Vendor> = { [OPENAI]: openai, [GEMINI]: gemini, [GROK]: grok, [MINIMAX]: minimax, [GEMINI_FREE]: gemini };
+/** https://console.groq.com/docs/api-reference, .../docs/models, .../docs/structured-outputs and .../docs/spend-limits. Not to be
+ * mixed up with Grok. Whether the thinking is in the number for what came out isn't stated, so more is set aside, up to
+ * the longest answer there is. */
+const groq: Vendor = {
+  url: "https://api.groq.com/openai/v1", shapes: "without tools", keys: "https://console.groq.com/keys", thinking: 50_000, forgets: true,
+  models: [
+    { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", price: { input: 0.33, cached: 0.17, output: 0.71, picture: 0 }, efforts: ["low", "medium", "high"], blind: true },
+    { id: "openai/gpt-oss-20b", name: "GPT-OSS 20B", price: { input: 0.17, cached: 0.09, output: 0.36, picture: 0 }, efforts: ["low", "medium", "high"], blind: true },
+  ],
+};
+
+/** https://docs.mistral.ai/api/endpoint/chat, .../models, .../capabilities/reasoning and https://mistral.ai/pricing. Its pages name two
+ * different words for the shape of an answer, so it is only told in the question. Small has no lower price for what it keeps
+ * in mind. The most a picture counts as is stated only for older models: this is a guess on the high side. */
+const mistral: Vendor = {
+  url: "https://api.mistral.ai/v1", shapes: false, keys: "https://console.mistral.ai/api-keys", most: "max_tokens",
+  models: [
+    { id: "mistral-large-4-0", name: "Mistral Large 4", price: { input: 0.7, cached: 0.07, output: 2.1, picture: 20_000 }, efforts: ["low", "medium", "high"] },
+    { id: "mistral-small-4-0-26-03", name: "Mistral Small 4", price: { input: 0.15, cached: 0.15, output: 0.6, picture: 20_000 }, efforts: ["high"] },
+  ],
+};
+
+const VENDORS: Record<string, Vendor> = { [OPENAI]: openai, [GEMINI]: gemini, [GROK]: grok, [GROQ]: groq, [MISTRAL]: mistral, [MINIMAX]: minimax, [GEMINI_FREE]: gemini };
 export const vendorOf = (ai: string): Vendor | undefined => (Object.hasOwn(VENDORS, ai) ? VENDORS[ai] : undefined);
 export const VENDOR_NAMES = Object.keys(VENDORS);
 /** How a key begins, where that says whose it is. */
-const STARTS: [RegExp, string, string[]][] = [[/^sk-or-/, "OpenRouter", ["OpenRouter"]], [/^sk-ant-/, "Anthropic", []], [/^xai-/, GROK, [GROK]], [/^AIza/, "Google", [GEMINI, GEMINI_FREE]]];
+const STARTS: [RegExp, string, string[]][] = [[/^sk-or-/, "OpenRouter", ["OpenRouter"]], [/^sk-ant-/, "Anthropic", []], [/^xai-/, GROK, [GROK]], [/^gsk_/, GROQ, [GROQ]], [/^AIza/, "Google", [GEMINI, GEMINI_FREE]]];
 /** What is wrong with a key by its looks, so that it never goes to another vendor. Empty: nothing. */
 export function wrongKey(ai: string, key: string): string {
   if (ai === "OpenRouter") return /^sk-or-[\w-]{20,}$/.test(key) ? "" : "That isn't an OpenRouter key. It starts with sk-or-.";

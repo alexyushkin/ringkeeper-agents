@@ -351,6 +351,21 @@ describe("the page", () => {
     assert.ok(!page.APP_JS.includes('"Rename"'));
   });
 
+  test("clients fold up as soon as the list would get long, and stay as the user left them", () => {
+    type El = { tag: string; at: Record<string, any>; kids: unknown[] };
+    const from = page.APP_JS.indexOf("const folds = "), to = page.APP_JS.indexOf("// ---------- Setting up a team");
+    const el = (tag: string, at: object, ...kids: unknown[]): El => ({ tag, at, kids: kids.flat(9) });
+    const list = new Function("el", "button", "plural", page.APP_JS.slice(from, to) + "return teamList;")(el, () => null, (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`);
+    const home = (...teams: number[]) => ({ clients: teams.map((_, i) => ({ id: i + 1, name: `Client ${i + 1}` })), teams: teams.flatMap((n, i) => Array.from({ length: n }, (_, k) => ({ id: i * 100 + k, clientId: i + 1, name: `Team ${k}`, members: [] }))) });
+    const clients = (o: object): El[] => list(o).kids.filter((k: El | null) => k?.tag === "details"), open = (o: object) => clients(o).map((c) => c.at.open);
+    assert.deepEqual([open(home(1)), open(home(3)), open(home(4)), open(home(1, 0))], [[true], [true], [false], [false, false]]);
+    assert.match(JSON.stringify(clients(home(2, 1, 0)).map((c) => c.kids[0])), /2 teams.*1 team".*No team yet/);
+    clients(home(1, 1))[1].at.ontoggle({ target: { open: true } });
+    assert.deepEqual(open(home(1, 1)), [false, true]);
+    clients(home(1, 1))[1].at.ontoggle({ target: { open: false } });
+    assert.deepEqual(open(home(1, 1)), [false, false]);
+  });
+
   test("uses plain words", () => {
     const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage(), page.claudePage(), page.claudeProblemPage("x"), JSON.stringify(TOOLS),
       page.allowPage({ app: "Claude", clients: [{ id: 1, name: "x" }], fields: {}, problem: "", ticked: [], perDay: "" })].join("\n")

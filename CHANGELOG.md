@@ -2,6 +2,21 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.12
+
+- **Word and Excel files.** Add them to a team like any other file. They are read on your device: only the text goes to your home. What is hidden in an Excel file is left out.
+- **Two more AIs with a key of yours: Groq and Mistral.** Groq may work for a client once you allow it there. Mistral only does your own work, because it may learn from what it gets. Groq is another company than Grok's.
+- **You can choose the exact model for OpenAI and Grok too,** for each agent, as for the others. Before, only the level could be chosen.
+
+Update your home first, then the app on your computers. No real key of the new AIs has been tried yet.
+
+## 0.1.11
+
+- **Clients fold up on the first page.** With more than one client, or more than three teams, you see each client's name and how many teams it has. Tap it to see the teams. Rename client is in there too.
+- **The box about Claude says what it is for:** Give work from Claude. Before, "Claude" stood there twice.
+
+Only your home changes. The app on your computers goes on as it is, and you can update it whenever you like.
+
 ## 0.1.10
 
 - **Your teams can work with every computer off, on more AIs.** In your home, under **When no computer is on**, add a key for OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax or OpenRouter. Add several, and the next one goes on when one is out of money. You choose how much each key may spend. Your home counts it and stops before that.

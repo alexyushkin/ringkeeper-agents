@@ -23,13 +23,14 @@ const HELP = `The Ringkeeper Agents helper does your team's work on this compute
                                  codex      Codex, on your own ChatGPT plan. Install Codex and sign in first.
                                  openrouter OpenRouter, with a key of yours that has a spending limit. Each question costs money.
                                  ollama     A model on this computer, through Ollama. Free, and nothing leaves this computer.
-                               Afterwards, with the ai command: openai, gemini, grok, minimax, gemini-free.
+                               Afterwards, with the ai command: openai, gemini, grok, groq, mistral,
+                                 minimax, gemini-free.
       --model <name>           Which model, for openrouter or ollama.
       --at-once <number>       How many jobs to do here at the same time, 1 to 10. 2 if left out.
   ai                           Show the AIs this computer uses.
   ai <which> [--model <name>]  Use this one too, or change its model. For openrouter it asks for the key.
       --new-key                Ask for another key.
-      --limit <dollars>        For openai, gemini, grok and minimax: the most it may spend from now on. Counted here.
+      --limit <dollars>        For those but gemini-free: the most it may spend from now on. Counted here.
   ai remove <which>            Stop using it here. This also deletes its key from this computer.
   link                         Show your clients in the home and in Ringkeeper Connect on this computer.
   link <client> <its name in Connect>

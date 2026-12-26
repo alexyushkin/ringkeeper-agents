@@ -54,7 +54,7 @@ export const allowPage = (o: { app: string; clients: { id: number; name: string 
 export const claudeProblemPage = (problem: string) => shell("Not connected", `<main class="narrow"><h1>Nothing was connected</h1><p>${escape(problem)}</p><p><a href="/">Go to your home</a></p></main>`);
 
 /** What Claude's address shows when somebody opens it in a browser. */
-export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
+export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Give work from Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
@@ -101,7 +101,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
 .answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}.made{margin:.5rem 0}.made>a{display:inline-block}.made img{max-height:30rem;width:auto}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
-.client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
+.client{margin:0;border-top:1px solid var(--line)}h2+.client{border-top:0}.client>summary{padding:.65rem 0}.client>summary h3{display:inline;margin-right:.6rem}.client>.under{margin-bottom:.9rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
 .item{padding-top:.5rem;padding-bottom:.5rem}.item+.item{border-top:1px dashed var(--line)}
 progress{width:100%;height:.6rem;accent-color:var(--main)}
@@ -378,12 +378,13 @@ function phonePage() {
 
 /** The user's own Claude: where it is connected, and what it may see. */
 function claudeBox(o) {
-  return el("section", {}, el("h2", {}, "Claude"), o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("h3", {}, a.name),
+  return el("section", {}, el("h2", {}, "Give work from Claude"),
+    el("p", { class: o.claude.length ? "soft" : "" }, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
+    o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("div", { class: "row" }, el("h3", {}, a.name), tag("online", "Connected")),
     el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client."),
     el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
     el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
-      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect")))))
-    : el("p", {}, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
+      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect"))))) : null,
     el("div", { class: "buttons" }, button("#/claude", o.claude.length ? "Connect another one" : "Connect Claude")));
 }
 function connectClaudePage() {
@@ -529,14 +530,20 @@ function askBox(o) {
     el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT), go);
 }
 
-/** Each client or project, and its teams under it. Every link says which of the two it is about. */
+/** What the user folded or unfolded, by client. Without that, only a short list is open: one client with up to three teams. */
+const folds = new Map();
+
+/** Each client or project, and its teams folded under it. Every link says which of the two it is about. */
 function teamList(o) {
+  const few = o.clients.length === 1 && o.teams.length <= 3;
   return el("section", {}, el("h2", {}, "Clients and their teams"),
     o.clients.map((c) => {
       const mine = o.teams.filter((t) => t.clientId === c.id);
-      return el("div", { class: "client" }, el("div", { class: "row" }, el("h3", {}, c.name), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client")),
+      const open = folds.has(c.id) ? folds.get(c.id) : few;
+      return el("details", { class: "client", open, ontoggle: (e) => { if (e.target.open !== open || folds.has(c.id)) folds.set(c.id, e.target.open); } },
+        el("summary", {}, el("h3", {}, c.name), el("span", { class: "soft" }, mine.length ? plural(mine.length, "team") : "No team yet")),
         el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("div", { class: "row" }, el("a", { href: "#/team/" + t.id }, t.name), el("a", { href: "#/team/" + t.id + "/name", "aria-label": "Rename the team " + t.name + ", for " + c.name }, "Rename team")), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
-        el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"))));
+        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client"))));
     }),
     el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
 }
@@ -744,6 +751,7 @@ function documentPage(d) {
 async function readFile(f) {
   if (!f) throw new Error("Choose a file first.");
   if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") return readPdf(f);
+  if (/\.(docx?|docm|xlsx?|xlsm)$/i.test(f.name)) return readOffice(f);
   if (f.size > 400000) throw new Error("This file is too big. A file can hold at most 100,000 characters of text.");
   const bytes = new Uint8Array(await f.arrayBuffer());
   const as = (kind, strict) => new TextDecoder(kind, { fatal: strict }).decode(bytes);
@@ -784,6 +792,15 @@ async function readPdf(f) {
   return parts.join("\n\n");
 }
 
+/** The text of a Word or Excel file, read right here as well. */
+async function readOffice(f) {
+  let office;
+  try { office = await import("/office/office.mjs"); } catch { throw new Error("The part that reads Word and Excel files didn't load. Check your connection and reload the page."); }
+  const text = await office.officeText(new Uint8Array(await f.arrayBuffer()), 100000);
+  if (text.length > 100000) throw new Error("This file holds more than 100,000 characters of text. Split it up, or save only the part the team needs.");
+  return text;
+}
+
 /** A picture, made small enough for an AI. Drawing it anew also leaves out where and when a photo was taken. */
 async function readPicture(f) {
   if (!f) throw new Error("Choose a picture first.");
@@ -819,7 +836,7 @@ function documentForm(t, d, kind) {
   const file = kind === "file", at = "#/team/" + (d ? d.team.id : t.id);
   const back = d ? at + "/document/" + d.id : at;
   form(d ? (file ? "Replace " : "Change ") + d.title : file ? "Add a file" : "Add a note", back, "Save", [
-    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Of a PDF only the text is kept, and you see it after saving. Word and Excel files don't work yet: save them as PDF or .csv. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
+    file ? { name: "file", type: "file", label: d ? "The new file" : "File", accept: ".pdf,.docx,.xlsx,.docm,.xlsm,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*", hint: "Word and Excel files, PDFs with text in them, and text files such as .txt, .md and .csv, up to 100,000 characters. Only the text is kept, and you see it after saving. What is hidden in an Excel file is left out. All of it goes along with every question of a job that gets it, so leave out what isn't needed." } : null,
     { name: "title", label: "Name", max: 120, optional: file, value: d && d.title, hint: file ? "Empty: the file's own name." : "The lead chooses by the name and the first words. For example: opening hours." },
     file ? null : { name: "text", label: "Note", max: 10000, long: true, value: d && d.text, hint: "Facts the team may need. Something everyone must always keep to is a rule." },
   ], async (v) => {
@@ -1085,7 +1102,7 @@ const MODELS = {
   Codex: ["The one for the level", "The ones your computers say your plan has. A new one shows up within a few hours, or when Ringkeeper Agents starts there."],
   Ollama: ["The one chosen on the computer", "The ones on your computers."],
   MiniMax: ["The one for the level", "MiniMax-M4 costs about five times as much as the Flash one."],
-  Gemini: ["The one for the level", "The ones this app knows the price of."],
+  ...Object.fromEntries(["OpenAI", "Gemini", "Grok", "Groq", "Mistral"].map((ai) => [ai, ["The one for the level", "The ones this app knows the price of."]])),
   "Gemini free key": ["The one for the level", "The ones that are free to use."],
   OpenRouter: ["", "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Empty means the one you chose with the key."],
 };
@@ -1107,7 +1124,7 @@ function agentForm(t, a, o) {
   const had = a && a.mainAi !== "any" ? [{ ai: a.mainAi, model: a.mainModel, effort: a.mainEffort }, ...a.backups] : [];
   const ais = t.ais.map((x) => x.ai).map((x) => ({ value: x, text: x }));
   // Plans first, then what costs money, then the model on a computer. Only what this team may use already.
-  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "OpenAI", "Gemini", "Grok", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "OpenAI", "Gemini", "Grok", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
+  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "OpenAI", "Gemini", "Grok", "Groq", "Mistral", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "OpenAI", "Gemini", "Grok", "Groq", "Mistral", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
   const one = (i) => i.ai0.value !== "any";
   const suggest = (i) => {
     const list = good.filter((x) => x !== i.ai0.value);
@@ -1427,7 +1444,7 @@ function restoredPage(r) {
       r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
       r.after ? el("li", {}, "Teams that start after another one are paused. Turn on the ones you want, on the team's page.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
-      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Claude.")),
+      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Give work from Claude.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
 }
 

@@ -31,6 +31,7 @@ export const LEVELS_CHECKED = "December 25, 2026";
  * Codex: https://learn.chatgpt.com/docs/models. Luna is for clear, repeatable tasks and starts with high, Astra for the hardest
  * work. Plus offers only light and medium for Astra.
  * OpenAI: https://developers.openai.com/api/docs/models. Grok: https://docs.x.ai/developers/models.
+ * Groq: https://console.groq.com/docs/models. Mistral: https://docs.mistral.ai/capabilities/reasoning.
  * MiniMax: https://platform.minimax.io/docs/guides/text-models-matrix. Gemini's levels only think less or more.
  * Standard is each AI's own standard model, so it works on every plan. */
 const TABLE: Record<string, Record<Level, { model: string; effort: Effort }>> = {
@@ -38,6 +39,8 @@ const TABLE: Record<string, Record<Level, { model: string; effort: Effort }>> = 
   Codex: { light: { model: "gpt-6-luna", effort: "high" }, standard: { model: "", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
   OpenAI: { light: { model: "gpt-6-luna", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
   Grok: { light: { model: "grok-4.3", effort: "low" }, standard: { model: "", effort: "medium" }, strong: { model: "grok-4.7", effort: "high" } },
+  Groq: { light: { model: "openai/gpt-oss-20b", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "openai/gpt-oss-120b", effort: "high" } },
+  Mistral: { light: { model: "mistral-small-4-0-26-03", effort: "low" }, standard: { model: "", effort: "medium" }, strong: { model: "mistral-large-4-0", effort: "high" } },
   MiniMax: { light: { model: "MiniMax-M3.1-Flash", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "MiniMax-M4", effort: "high" } },
 };
 /** For any other AI, such as OpenRouter and Ollama: the model the user chose for it, thinking less or more. Whoever asks it
@@ -55,15 +58,19 @@ export const GEMINI_FREE = "Gemini free key";
 /** The models of ChatGPT and Grok with a key. A ChatGPT plan is something else: that is Codex. */
 export const OPENAI = "OpenAI";
 export const GROK = "Grok";
+/** Open models that answer fast. Another company than the one that makes Grok. */
+export const GROQ = "Groq";
+export const MISTRAL = "Mistral";
 /** AIs that cost money for each question. Nobody uses one without the user's OK. */
-export const PAID: readonly string[] = ["OpenRouter", OPENAI, GEMINI, GROK, MINIMAX];
+export const PAID: readonly string[] = ["OpenRouter", OPENAI, GEMINI, GROK, GROQ, MISTRAL, MINIMAX];
 /** AIs no team uses until the user says yes: those that cost money, and the one that learns from what it gets. */
 export const NEEDS_YES: readonly string[] = [...PAID, GEMINI_FREE];
-/** They may learn from what they get, so they never work for a client. Nobody can switch that on. */
-export const OWN_ONLY: readonly string[] = [MINIMAX, GEMINI_FREE];
+/** They may learn from what they get, so they never work for a client. Nobody can switch that on. Mistral has a switch for
+ * it, but no page says how it stands at first, and the app can't see it. */
+export const OWN_ONLY: readonly string[] = [MISTRAL, MINIMAX, GEMINI_FREE];
 /** They never get what was read from Google Workspace: its rules don't let others keep it or learn from it. OpenAI and
- * Grok keep every question for 30 days, which can be longer than the home itself may. */
-export const NEVER_GOOGLE: readonly string[] = [OPENAI, GEMINI, GROK, MINIMAX, GEMINI_FREE];
+ * Grok keep every question for 30 days, and Groq some, which can be longer than the home itself may. */
+export const NEVER_GOOGLE: readonly string[] = [OPENAI, GEMINI, GROK, GROQ, MISTRAL, MINIMAX, GEMINI_FREE];
 /** One of an agent's backups. Empty: what its level says. */
 export interface Backup {
   ai: string;
@@ -83,7 +90,7 @@ const MOST = 100;
 /** The models a computer says its AIs have, by the AI's name. Whatever isn't one is left out. */
 export function readModels(v: unknown): Record<string, Model[]> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return {};
-  return Object.fromEntries(Object.entries(v).slice(0, 10).flatMap(([ai, all]) => (/^[\w .-]{1,40}$/.test(ai) && Array.isArray(all) ? [[ai, all.slice(0, MOST).flatMap((m: Partial<Model> | null) => (isModel(m?.id)
+  return Object.fromEntries(Object.entries(v).slice(0, 20).flatMap(([ai, all]) => (/^[\w .-]{1,40}$/.test(ai) && Array.isArray(all) ? [[ai, all.slice(0, MOST).flatMap((m: Partial<Model> | null) => (isModel(m?.id)
     ? [{ id: m.id, name: hideSecrets(String(m.name ?? "")).replace(/\s+/g, " ").trim().slice(0, 60) || m.id }] : []))]] : [])));
 }
 

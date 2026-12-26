@@ -58,7 +58,7 @@ Never ask for any of these. If one shows up in the chat anyway, don't repeat it,
 | The private build link | Cloudflare, under **Deploy Hooks** | The home, under **Updates** |
 | A private link that starts a team | The home, after **Make the link**. It is shown once | The service that should start the team, where it asks for a webhook address |
 | An OpenRouter key | OpenRouter, under Keys. It needs a spending limit | The app, or the home under **When no computer is on** |
-| An OpenAI, Gemini, Grok or MiniMax key | The vendor's own page. **Make a key** links to it | The app, under **Add or change an AI**, or the home under **When no computer is on** |
+| An OpenAI, Gemini, Grok, Groq, Mistral or MiniMax key | The vendor's own page. **Make a key** links to it | The app, under **Add or change an AI**, or the home under **When no computer is on** |
 
 The home's address isn't secret, but don't send it to anyone.
 
@@ -88,7 +88,7 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
    - **Claude** or **Codex**: their own Claude or ChatGPT plan, through the official program on that computer. The app says if it is missing or signed out, and helps with both. The person signs in inside the program's own window.
      Before a team works for a client, the person looks at one setting. In ChatGPT: **Settings**, **Data controls**, **Improve the model for everyone**. With Plus and Pro it is on until they switch it off, and then what they send is used for training. In Claude: **Settings**, **Privacy**, **Help Improve our AI models**.
    - **OpenRouter**: a key they pay for by use.
-   - **OpenAI**, **Gemini**, **Grok** and **MiniMax** come later, with a key they pay for by use, under **Add or change an AI**. MiniMax and a free Gemini key never work for a client, because they may learn from what they get. With a free Gemini key nothing sensitive, confidential or personal may be sent.
+   - **OpenAI**, **Gemini**, **Grok**, **Groq** (another company than Grok's), **Mistral** and **MiniMax** come later, with a key they pay for by use, under **Add or change an AI**. Mistral, MiniMax and a free Gemini key never work for a client, because they may learn from what they get. With a free Gemini key nothing sensitive, confidential or personal may be sent.
    - **A model on this computer**: free, through Ollama, for a strong computer.
    - **Practice AI**: made up and free. Good for a first look.
 5. Press **Add this computer**.
@@ -99,7 +99,7 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
 
 The home has a team to start with. Under **Ask a team** the person writes what it should do and presses **Ask the team**. Suggest something small, such as "Find 3 suppliers of paper bags". Work on their plan uses some of that plan.
 
-Under **Clients and their teams**, **Add a team** makes another one for that client, from a description, a ready one, or empty. **New client or project** makes one for a new client. Each team works for one client, and teams don't see each other's work.
+Under **Clients and their teams**, press the client, then **Add a team**. It makes another one for that client, from a description, a ready one, or empty. **New client or project** makes one for a new client. Each team works for one client, and teams don't see each other's work.
 
 ## Step 4: only if they want it
 

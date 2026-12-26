@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Core } from "../src/core.ts";
 import type { OwnWork } from "../src/own.ts";
 import { Problem } from "../src/shared/check.ts";
-import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "../src/shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, MINIMAX, MISTRAL, OPENAI } from "../src/shared/models.ts";
 import { VENDOR_NAMES, isCounted, vendorOf } from "../src/shared/vendors.ts";
 import { answerFor } from "./fake-services.ts";
 import { FakeVendors, VENDOR_KEY as KEY } from "./fake-vendors.ts";
@@ -102,7 +102,7 @@ describe("adding a key", () => {
   test("the page can say what each one is, before one is added", () => {
     const { ownAis } = core.overview();
     assert.deepEqual(ownAis.map((a) => a.ai), [...VENDOR_NAMES, "OpenRouter"]);
-    assert.deepEqual(ownAis.filter((a) => a.learns).map((a) => a.ai), [MINIMAX, GEMINI_FREE]);
+    assert.deepEqual(ownAis.filter((a) => a.learns).map((a) => a.ai), [MISTRAL, MINIMAX, GEMINI_FREE]);
     assert.ok(ownAis.every((a) => a.page.startsWith("https://") && a.data.length > 40));
   });
 });
