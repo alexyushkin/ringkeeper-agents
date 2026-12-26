@@ -3,6 +3,8 @@
 import { pickedFrom } from "./picked.ts";
 import type { Picked } from "./picked.ts";
 import { Problem, text, whole } from "./check.ts";
+import { readListPlan } from "./rows.ts";
+import type { ListPlan } from "./rows.ts";
 import { hideSecretsIn } from "./secrets.ts";
 import type { Limits } from "./types.ts";
 
@@ -23,6 +25,8 @@ export interface TeamPlan {
   /** In the time zone of whoever makes the team. */
   schedules: { request: string; picked: Omit<Picked, "tz"> }[];
   limits: Limits;
+  /** The lists it keeps: their columns, never a row. */
+  lists: ListPlan[];
   /** A first request to try. It isn't sent. */
   request: string;
 }
@@ -31,7 +35,7 @@ export const PLAN_LIMITS: Limits = { jobs: 20, atOnce: 2, minutes: 120, waitingD
 /** What the file of a team starts with. */
 const KIND = "ringkeeper-agents-team";
 const VERSION = 1;
-const MOST = { members: 12, skills: 10, schedules: 10 };
+const MOST = { members: 12, skills: 10, schedules: 10, lists: 10 };
 
 type Raw = Record<string, unknown>;
 const raw = (v: unknown): Raw => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : {});
@@ -77,7 +81,7 @@ export function readPlan(v: unknown, byAi = false): TeamPlan {
       throw e;
     }
   });
-  return { name: short(p.name, "The team's name"), about: maybe(p.about, "What the team is for", 500), lead, members, reviewer, schedules, limits, request: maybe(p.request, "The first request", 10_000) };
+  return { name: short(p.name, "The team's name"), about: maybe(p.about, "What the team is for", 500), lead, members, reviewer, schedules, limits, lists: some(p.lists, MOST.lists, "lists").map(readListPlan), request: maybe(p.request, "The first request", 10_000) };
 }
 
 /** The text of a file with this team. */

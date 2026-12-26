@@ -15,6 +15,8 @@ export interface Tool {
   web?: "any" | "links";
   /** It only stands for others: which one is meant, and with which fields. Or, as text, why none is. */
   means?: (input: Record<string, unknown>) => { tool: Tool; input: unknown } | string;
+  /** It finds rows of the team's own lists, in the home. A row names its own sources, so this is none. */
+  rows?: true;
   /** It says what there is, and asks no service. */
   quiet?: true;
   /** For the AI: what it finds, and how to ask. */
@@ -65,7 +67,7 @@ export function desk(tools: Tool[], signal: AbortSignal, hide: string[], note: N
       if (wrong) return no(`${wrong} Its fields: ${JSON.stringify(tool.input).slice(0, 4_000)}`);
     }
     if (wrong) return no(wrong);
-    const noted: Note = (...a) => { if (!a[0].asks && !a[0].quiet) note(...a); };
+    const noted: Note = (...a) => { if (!a[0].asks && !a[0].quiet && !a[0].rows) note(...a); };
     const enough = AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]);
     let text: string;
     try {

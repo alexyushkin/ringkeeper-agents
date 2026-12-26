@@ -1,6 +1,6 @@
 // What an AI is told for one step, made from the job. The helper and the home both use this.
 import { MAX_JOB_PICTURES } from "./types.ts";
-import type { Change, Feedback, Job, Proposal, Reading, Shelf, ToCheck } from "./types.ts";
+import type { Change, Feedback, FillList, Job, JobList, Proposal, Reading, RowValue, Shelf, ToCheck } from "./types.ts";
 
 /** What an AI is told for one step. No key, no address, no job number: nothing it could use to act by itself. */
 export interface Brief {
@@ -17,8 +17,14 @@ export interface Brief {
   lessons: string[];
   /** For the lead: what was done with the results, to learn from. Empty: it suggests nothing. */
   feedback: Feedback[];
-  /** For the lead: think up a team for what the user describes, and do none of it. */
-  design?: boolean;
+  /** For the lead: think up a team, or the columns of a list, for what the user describes, and do none of it. */
+  design?: boolean | "list";
+  /** The lists it can ask for rows. */
+  lists: JobList[];
+  /** This result is a row of this list. */
+  list: FillList | null;
+  /** Why the lead's last turn couldn't be used. */
+  wrong: string;
   /** It holds something from Google. */
   google?: boolean;
   title: string;
@@ -40,7 +46,7 @@ export interface Brief {
   /** For the lead: the notes and files it can give to a job. */
   shelf: Shelf[];
   /** This step was done before and came back: what it was, and why. */
-  fix: { title: string; text: string; links: string[]; why: string[]; changes?: Proposal[]; picture?: string } | null;
+  fix: { title: string; text: string; links: string[]; why: string[]; changes?: Proposal[]; picture?: string; rows?: RowValue[][] } | null;
   /** For the reviewer. It says nothing about who made them, because the home doesn't send that. */
   check: ToCheck[];
   others: string[];
@@ -81,9 +87,9 @@ export function briefFor(job: Job): Brief {
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], feedback: job.feedback ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
-    ...(job.design ? { design: true } : {}), ...(job.picture ? { picture: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
+    ...(job.design ? { design: job.design } : {}), lists: job.lists ?? [], list: job.list ?? null, wrong: job.wrong ?? "", ...(job.picture ? { picture: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...wanted(i.changes), ...(job.kind === "lead" && i.picture ? { picture: true as const } : file(i)) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: (job.reads ?? []).map(({ n, ...r }) => (n ? { ...r, file: pictureFile(n) } : r)), shelf: job.shelf ?? [],
-    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes), ...file(fix) } : null, check: (job.check ?? []).map(({ picture, ...c }) => ({ ...c, ...file({ picture }) })), others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },
+    fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes), ...file(fix), ...(fix.rows ? { rows: fix.rows } : {}) } : null, check: (job.check ?? []).map(({ picture, ...c }) => ({ ...c, ...file({ picture }) })), others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },
   };
 }

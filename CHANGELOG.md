@@ -2,6 +2,18 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.18
+
+- **Lists.** A team can keep a table now, such as suppliers with their website, phone number and prices. Each result that passed the reviewer becomes a row. Press **Add a list** on the team's page, describe what should be in it, and an AI proposes the columns.
+- **Nothing is in a list twice.** Your home compares each new row with the whole list. If it can't tell, it asks you under **Needs you** and remembers your answer. A row you deleted isn't added again.
+- **Rows stay up to date.** A newer source replaces an older value, and the old one is kept, so you can take it back. What you typed or checked is never replaced.
+- **You see how sure each value is**: from a source, assumed, unknown, or checked by you. You can search a list, change it and save it as a table for Excel or Google Sheets.
+- **Work ends early when there is nothing more to find**, instead of filling a list with weak rows.
+- **The client's data and the web are kept further apart.** An agent that reads the web no longer gets results, notes or lists that can hold the client's data. If a team has agents of both kinds, its page tells you what could still pass between them.
+- **Agents can open long web addresses that their own search found.** Before, those were refused.
+
+Update both your home and the app on your computers.
+
 ## 0.1.17
 
 - **Agents can open and search Notion now.** Both were missing from the list by mistake.

@@ -38,7 +38,7 @@ export const FIND = "find_action", USE = "use_action";
 /** Many tools that look something up, as two: one that finds the right ones by words, and one that uses one by its name.
  * Nothing else changes: a name that isn't among them doesn't work, and its fields are checked as always. */
 export function fewer(tools: Tool[]): Tool[] {
-  const looks = tools.filter((t) => !t.asks && !t.web);
+  const looks = tools.filter((t) => !t.asks && !t.web && !t.rows);
   if (looks.length <= MAX_TOOLS_LISTED) return tools;
   const from = [...new Set(looks.map((t) => t.about.split(":")[0]))].join(", ");
   const parts = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1).map((w) => w.replace(/(?:ies|es|s)$/, ""));
@@ -64,7 +64,7 @@ export function fewer(tools: Tool[]): Tool[] {
     },
     run: () => Promise.reject(new ToolSays("This doesn't work by itself.")),
   };
-  return [find, use, ...tools.filter((t) => t.asks || t.web)];
+  return [find, use, ...tools.filter((t) => t.asks || t.web || t.rows)];
 }
 
 async function read(req: IncomingMessage): Promise<Record<string, any> | null> {

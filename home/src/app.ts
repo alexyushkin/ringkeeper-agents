@@ -12,12 +12,12 @@ import { VERSION } from "./shared/version.ts";
 import { pictureKind } from "./shared/types.ts";
 import { claudeRoute, isClaudes } from "./connector.ts";
 import { START_KEY, readEvent } from "./starts.ts";
-import type { Ending, FinishJob, Found, GiveBack, MadePart, SaveItem, Seen, ToolReport } from "./shared/types.ts";
+import type { Ending, FinishJob, Found, GiveBack, MadePart, RowsAsk, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
 /** What the app may ask of the home's logic. */
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "setUrgent" | "carryOn" | "stop"
-  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "pictureShown" | "picture" | "made" | "madePicture" | "madeShown" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
+  | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "listPage" | "listFile" | "rows" | "pictureShown" | "picture" | "made" | "madePicture" | "madeShown" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
   | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
@@ -195,6 +195,16 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const found = team[2] ? await call(team[2] === "agents" ? "agentPage" : "documentPage", Number(team[1]), Number(team[3])) : await call("teamPage", Number(team[1]));
     return found ? json(found) : problem(`That ${team[2] === "agents" ? "agent" : team[2] ? "note or file" : "team"} isn't here any more.`, 404);
   }
+  const list = /^\/api\/teams\/(\d{1,12})\/lists\/(\d{1,12})(\/file)?$/.exec(pathname);
+  if (list && request.method === "GET") {
+    const gone = () => problem("That list isn't here any more.", 404), look = new URL(request.url).searchParams;
+    if (!list[3]) {
+      const found = await call("listPage", Number(list[1]), Number(list[2]), { only: look.get("only") ?? "", has: look.get("has") ?? "", page: Number(look.get("page") ?? 1), row: Number(look.get("row") ?? 0) });
+      return found ? json(found) : gone();
+    }
+    const f = await call("listFile", Number(list[1]), Number(list[2]));
+    return f ? new Response(f.text, { headers: { ...SAFE, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` } }) : gone();
+  }
   const picture = /^\/api\/teams\/(\d{1,12})\/documents\/(\d{1,12})\/picture$/.exec(pathname);
   if (picture && request.method === "GET") {
     const data = await call("pictureShown", Number(picture[1]), Number(picture[2]));
@@ -287,6 +297,7 @@ async function helperRoute(
   if (at === "POST /helper/save") return json(await call("save", helper, sent as unknown as SaveItem));
   if (at === "POST /helper/finish") return json(await call("finish", helper, sent as unknown as FinishJob));
   if (at === "POST /helper/give-back") return json(await call("giveBack", helper, sent as unknown as GiveBack));
+  if (at === "POST /helper/rows") return json(await call("rows", helper, sent as unknown as RowsAsk));
   if (at === "POST /helper/picture") return json(await call("picture", helper, Number(sent.job), Number(sent.handover), Number(sent.n)));
   if (at === "POST /helper/made") return json(await call("made", helper, sent as unknown as MadePart));
   if (at === "POST /helper/made-picture") return json(await call("madePicture", helper, Number(sent.job), Number(sent.handover), String(sent.made), Number(sent.part)));

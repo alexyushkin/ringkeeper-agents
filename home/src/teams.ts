@@ -13,6 +13,8 @@ import { START_TABLES, Starts } from "./starts.ts";
 import type { ShownStart } from "./starts.ts";
 import { DOCUMENT_TABLES, Documents } from "./documents.ts";
 import type { DocumentPage, Listed, TeamDocuments } from "./documents.ts";
+import { LIST_TABLES, Lists } from "./lists.ts";
+import type { Filling, ListLine } from "./lists.ts";
 import { Problem, text, whole } from "./shared/check.ts";
 import { PLAN_LIMITS, planFile, withoutClients } from "./shared/plan.ts";
 import type { PlannedAgent, TeamPlan } from "./shared/plan.ts";
@@ -32,6 +34,7 @@ export const LEAD = "You lead the team. Split the request into jobs, give them t
 export const MEMBER = "You research. For each result, say what you found, link every source, and say what you checked and what you assumed.";
 export const REVIEWER = "You check results made by someone else. Look whether each one does what the job asked, whether its sources fit what it says, and whether it keeps to the team's rules. Send back only what has to change.";
 const DESIGNER = "You think up a team of agents for what the user describes. You don't do the work itself.";
+const LIST_DESIGNER = "You think up the columns of a list that a team of agents will fill. You don't fill it yourself.";
 const OWN = "My own work";
 /** The AIs a helper can use. One that only an added computer has is offered too. */
 const KNOWN_AIS = ["Claude", "Codex"];
@@ -69,7 +72,8 @@ const MAX_AGENT_TOOLS = 20;
 export const TEAM_TABLES = [
   ...ACCOUNT_TABLES,
   // A team thought up from a description: run_id is the work that does it, data its answer, team_id what the user made of it.
-  `CREATE TABLE IF NOT EXISTS proposals (run_id INTEGER PRIMARY KEY, data TEXT, team_id INTEGER)`,
+  // list_of: it thinks up the columns of a list for that team instead.
+  `CREATE TABLE IF NOT EXISTS proposals (run_id INTEGER PRIMARY KEY, data TEXT, team_id INTEGER, list_of INTEGER)`,
   // Each change is a new version. A removed skill has no current version, and jobs that used it keep theirs.
   `CREATE TABLE IF NOT EXISTS skills (agent_id INTEGER NOT NULL, id INTEGER NOT NULL, version INTEGER NOT NULL, current INTEGER NOT NULL,
     title TEXT NOT NULL, text TEXT NOT NULL, made_at INTEGER NOT NULL, PRIMARY KEY (agent_id, id, version)) WITHOUT ROWID`,
@@ -94,6 +98,7 @@ export const TEAM_TABLES = [
   `CREATE TABLE IF NOT EXISTS ties (what TEXT NOT NULL, id INTEGER NOT NULL, connection TEXT NOT NULL, helpers TEXT NOT NULL,
     PRIMARY KEY (what, id, connection)) WITHOUT ROWID`,
   ...DOCUMENT_TABLES,
+  ...LIST_TABLES,
   ...SCHEDULE_TABLES,
   ...START_TABLES,
 ];
@@ -147,6 +152,13 @@ interface Gets {
   asks?: string[];
   /** Each result of this job is a picture. */
   picture?: true;
+  /** Each result of this job is a row of this list. */
+  list?: Filling;
+  /** The lists its member may ask for rows. */
+  looks?: number[];
+  /** Whether it can hold the client's data: from the client's tools, or from what was made with them. Jobs from before
+   * there were lists don't say. */
+  client?: boolean;
 }
 
 /** tools: what it looks up. asks: what it can only ask the user to change. */
@@ -163,6 +175,9 @@ export interface ShownRule {
 }
 
 export interface TeamPage extends TeamDocuments {
+  lists: ListLine[];
+  /** Members who read the web, and those who have the client's data. The lead tells both what to do in its own words. */
+  mixed: { web: string[]; client: string[] } | null;
   id: number;
   name: string;
   client: { id: number; name: string };
@@ -235,6 +250,7 @@ export class Teams {
   private readonly sql: Sql;
   private readonly now: () => number;
   readonly documents: Documents;
+  readonly lists: Lists;
   readonly schedules: Schedules;
   readonly starts: Starts;
   readonly accounts: Accounts;
@@ -243,6 +259,7 @@ export class Teams {
     this.sql = sql;
     this.now = now;
     this.documents = new Documents(sql, now);
+    this.lists = new Lists(sql, now);
     this.schedules = new Schedules(sql, now);
     this.starts = new Starts(sql, now);
     this.accounts = new Accounts(sql);
@@ -257,13 +274,14 @@ export class Teams {
   // ---------- What a job is given ----------
 
   /** Written on the job when it is made. The home sends nothing that isn't on this list. rulesOf: take the rules of that list. */
-  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value, picture?: true): string {
+  listFor(teamId: number, agentId: number, reads: Listed[] = [], rulesOf?: Value, more: Pick<Gets, "picture" | "list" | "looks" | "client"> = {}): string {
+    const tools = this.toGive(agentId), asks = this.tools(agentId, "asks");
     const gets: Gets = {
       skills: this.skills(agentId).map((s) => [Number(s.id), Number(s.version)]),
       rules: rulesOf === undefined ? this.rules(teamId).map((r) => Number(r.id)) : ((JSON.parse(String(rulesOf)) as Gets).rules ?? []),
       // A checker works from the team's rules alone.
       lessons: rulesOf === undefined ? this.lessons(teamId, agentId).map((r) => Number(r.id)) : [],
-      reads, tools: this.toGive(agentId), asks: this.tools(agentId, "asks"), ...(picture ? { picture } : {}),
+      reads, tools, asks, ...more, client: more.client === true || asks.length > 0 || tools.some((n) => n !== WEB) || reads.some((l) => this.clientNote(teamId, l)),
     };
     return JSON.stringify(gets);
   }
@@ -279,6 +297,53 @@ export class Teams {
       }),
       rules: texts(gets.rules, null), lessons: texts(gets.lessons, agentId),
     };
+  }
+
+  // ---------- The client's data, which never goes to a member who reads the web ----------
+
+  /** Whether a job had any of it. One from before, of which nothing was written down, counts if its team could have it. */
+  hadClient(teamId: number, list: Value): boolean {
+    const gets = JSON.parse(String(list)) as Gets;
+    return gets.client ?? ((gets.tools ?? []).some((n) => n !== WEB) || !!gets.asks?.length || this.clientTools(teamId));
+  }
+
+  /** Whether any agent of this team has the client's tools, also one that was removed. */
+  clientTools(team: number): boolean {
+    return this.sql("SELECT DISTINCT id FROM agents WHERE team_id = ?", team).some((a) => this.usesClient(Number(a.id)));
+  }
+
+  private usesClient(agent: number): boolean {
+    return this.tools(agent).some((n) => n !== WEB) || this.tools(agent, "asks").length > 0 || this.accounts.ticked(agent).length > 0;
+  }
+
+  readsWeb(agent: number): boolean {
+    return this.tools(agent).includes(WEB);
+  }
+
+  /** Whether a note can hold it. What the user wrote or added is theirs to give to anyone. */
+  clientNote(team: number, l: Listed): boolean {
+    const d = this.documents.from(team, l);
+    return !!d?.byAgent && (d.client ?? this.clientTools(d.team));
+  }
+
+  /** Whether the lead can see any in what the team keeps. */
+  leadSees(team: number, reads: Listed[]): boolean {
+    return this.lists.all(team).some((l) => l.client) || reads.some((l) => this.clientNote(team, l));
+  }
+
+  private mixed(team: number): TeamPage["mixed"] {
+    const members = this.agents(team).filter((a) => a.role === "member"), web = members.filter((a) => this.readsWeb(Number(a.id))).map((a) => String(a.name));
+    const client = this.agents(team).filter((a) => this.usesClient(Number(a.id))).map((a) => String(a.name));
+    return web.length && (client.length || this.lists.all(team).some((l) => l.client)) ? { web, client } : null;
+  }
+
+  /** The list a job fills, and those it may ask. */
+  filled(list: Value): Filling | undefined {
+    return (JSON.parse(String(list)) as Gets).list;
+  }
+
+  looks(list: Value): number[] {
+    return (JSON.parse(String(list)) as Gets).looks ?? [];
   }
 
   /** Whether a job makes pictures. */
@@ -544,7 +609,7 @@ export class Teams {
       rules: this.rules(id).map(shownRule),
       lessons: this.agents(id).flatMap((a) => this.lessons(id, Number(a.id)).map((r) => ({ ...shownRule(r), agent: { id: Number(a.id), name: String(a.name) } }))),
       asked: this.shownLearned(this.sql("SELECT * FROM rules WHERE team_id = ? AND status = 'asked' ORDER BY id", id)),
-      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id), starts: this.starts.shown(id), sisters: this.starts.sisters(id), following: this.starts.following(id),
+      writing: this.writing(id, this.listFor(id, 0)), ...this.documents.lines(id), schedules: this.schedules.shown(id), starts: this.starts.shown(id), sisters: this.starts.sisters(id), following: this.starts.following(id), lists: this.lists.lines(id), mixed: this.mixed(id),
     };
   }
 
@@ -602,10 +667,23 @@ export class Teams {
       case "remove-start": return this.starts.remove(Number(this.team(sent.team).id), sent.id);
       case "save-document": return this.documents.save(this.team(sent.team), sent);
       case "remove-document": return this.documents.remove(this.team(sent.team), sent.id);
+      case "save-list": return this.saveList(sent);
+      case "remove-list": return this.lists.remove(Number(this.team(sent.team).id), sent.id);
+      case "save-row": return this.lists.saveRow(Number(this.team(sent.team).id), sent);
+      case "check-row": return this.lists.checkRow(Number(this.team(sent.team).id), sent);
+      case "remove-row": return this.lists.removeRow(Number(this.team(sent.team).id), sent);
+      case "choose-value": return this.lists.chooseValue(Number(this.team(sent.team).id), sent);
+      case "same-rows": return this.lists.answer(Number(this.team(sent.team).id), sent);
       case "share": return this.documents.share(this.team(sent.team), sent.id, this.team(sent.to));
       case "take-back": return this.documents.takeBack(this.team(sent.team), sent.id, sent.to);
       default: throw new Problem("Something went wrong on this page. Reload it and try again.");
     }
+  }
+
+  private saveList(sent: Sent): { id: number } {
+    const team = Number(this.team(sent.team).id), saved = this.lists.save(team, sent);
+    if (sent.run !== undefined) this.sql("UPDATE proposals SET team_id = ? WHERE run_id = ? AND list_of = ? AND team_id IS NULL", team, Number(sent.run), team);
+    return saved;
   }
 
   private saveClient(sent: Sent): { id: number } {
@@ -669,6 +747,7 @@ export class Teams {
       const { id } = this.schedules.save(team, { ...s.picked, request: s.request, tz: sent.tz });
       this.schedules.pause(team, id, true);
     }
+    for (const l of p.lists ?? []) this.lists.save(team, { ...l, columns: l.columns.map((name) => ({ name })) });
     // The first version is what the user saved, not what every team starts with.
     this.sql("DELETE FROM agents WHERE team_id = ? AND current = 0", team);
     this.sql("UPDATE agents SET version = 1 WHERE team_id = ?", team);
@@ -676,7 +755,7 @@ export class Teams {
     return { id: team };
   }
 
-  /** This team as a file for someone else: no client, no connections, no rules, notes or files. */
+  /** This team as a file for someone else: no client, no connections, no rules, notes or files, and lists without their rows. */
   file(id: number): { name: string; text: string; plan: TeamPlan } | null {
     const t = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", id)[0];
     if (!t) return null;
@@ -691,7 +770,7 @@ export class Teams {
         const { tz: _, ...picked } = s.picked;
         return { request: s.request, picked };
       }),
-      limits: limitsOf(t), request: "",
+      limits: limitsOf(t), lists: this.lists.plans(id), request: "",
     }, this.sql("SELECT name FROM clients").map((c) => String(c.name)).filter((n) => n !== OWN));
     return { name: `${plan.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "team"}.team.json`, text: planFile(plan), plan };
   }
@@ -700,12 +779,18 @@ export class Teams {
 
   /** The lead that thinks up a new team for this client. It stands on no page and has nothing: no notes, files, rules or
    * tools. The team it is in counts as removed from the start. */
-  designer(client: unknown): Row {
+  designer(client: unknown, how = DESIGNER, name = "New team"): Row {
     this.client(client);
-    const team = this.sql("INSERT INTO teams (client_id, name, limits, removed) VALUES (?, 'New team', ?, 1) RETURNING *", Number(client), JSON.stringify({ jobs: 1, atOnce: 1, minutes: 20, waitingDays: 2, sendBacks: 0 }))[0];
+    const team = this.sql("INSERT INTO teams (client_id, name, limits, removed) VALUES (?, ?, ?, 1) RETURNING *", Number(client), name, JSON.stringify({ jobs: 1, atOnce: 1, minutes: 20, waitingDays: 2, sendBacks: 0 }))[0];
     this.allowLikeOthers(Number(team.id), Number(client));
-    this.addAgent(Number(team.id), "Lead", "lead", DESIGNER);
+    this.addAgent(Number(team.id), "Lead", "lead", how);
     return team;
+  }
+
+  /** The same for the columns of a list of this team. */
+  listDesigner(id: unknown): { designer: Row; team: number } {
+    const team = this.team(id);
+    return { designer: this.designer(team.client_id, LIST_DESIGNER, "New list"), team: Number(team.id) };
   }
 
   private addReviewer(team: number): number {
@@ -1048,6 +1133,7 @@ export class Teams {
   runDeleted(run: number): void {
     this.sql("DELETE FROM rules WHERE run_id = ? AND status = 'asked'", run);
     for (const t of ["rules", "documents"]) this.sql(`UPDATE ${t} SET run_id = NULL WHERE run_id = ?`, run);
+    this.lists.runDeleted(run);
   }
 
   /** The user writes down what should be the same next time, good or bad. */

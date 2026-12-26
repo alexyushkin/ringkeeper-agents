@@ -60,10 +60,14 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 |---|---|---|---|
 | messages | The conversation with the lead, and the user's comments on a piece of work | one run, and the piece it's about | M2 |
 | made | A picture an agent made, in parts, for one version of a result | one job | 0.1.9 |
+| lists | A team's list: its columns, by which one the same thing is known again, and whether it can hold the client's data | one team | 0.1.18 |
+| list_rows | One thing in it: the value that counts in each column, with its mark, source and dates. Of a deleted one, only what tells that it was there | one list | 0.1.18 |
+| list_values | What was in a column before, and what another source says | one row | 0.1.18 |
+| list_pairs | Two rows that may be the same thing, and what the user answered | one list | 0.1.18 |
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 35, twenty-one more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 39, twenty-five more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.
@@ -82,6 +86,7 @@ That is 35, twenty-one more than in the step 0 report. "rules" takes the place o
 - **starts** and **arrivals**, apart from schedules, because an event has details, can come twice and can wait in line. A time has none of that.
 - **apps** and **given**, because Claude signs in like nobody else here: with keys that change every hour, for some clients only.
 - **uses**, because which tools a job used, and what was hidden from the AI, is for the user only. In the job itself it could reach a reviewer.
+- **lists**, **list_rows**, **list_values** and **list_pairs**, apart from notes, because code compares, filters and updates single values, and because the user's answers and deleted rows have to outlast every piece of work.
 - **shares**, because sharing is the user's choice for one item and one team, and can be taken back.
 
 ## How the rules are kept

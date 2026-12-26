@@ -211,7 +211,7 @@ export class Starts {
         said.push(`${name} didn't start after this, because this work read from Google, and Google's rules let its answer go nowhere else.`);
         continue;
       }
-      const came = this.add(s, { id: `run:${run}`, same: "" }, s.hand_over ? cut(`The team "${this.nameOf(team)}" is done with this: ${request}\n\nIts answer:\n${answer}`) : `The team "${this.nameOf(team)}" finished a piece of work.`);
+      const came = this.add(s, { id: `run:${run}`, same: "" }, s.hand_over ? cut(`The team "${this.nameOf(team)}" is done with this: ${request}${ANSWER}${answer}`) : `The team "${this.nameOf(team)}" finished a piece of work.`);
       if (came === "full") said.push(`${name} didn't start after this, because ${MAX_WAITING} pieces of work already wait in line for it.`);
     }
     return said;
@@ -241,12 +241,16 @@ export class Starts {
   }
 
   /** What came with the event that started this work, if one did. */
-  eventOf(once: unknown): { details: string; at: number; /** The team it started after. */ after: string | null } | null {
+  eventOf(once: unknown): { details: string; at: number; /** The team it started after. */ after: string | null; /** Which of that team's work, if its answer came along. */ from: number | null } | null {
     const m = /^event:(\d+):(\d+)$/.exec(String(once));
-    const a = m && this.sql("SELECT a.details, a.at, t.name FROM arrivals a JOIN starts s ON s.id = a.start_id LEFT JOIN teams t ON t.id = s.from_team WHERE a.start_id = ? AND a.n = ?", Number(m[1]), Number(m[2]))[0];
-    return a ? { details: String(a.details), at: Number(a.at), after: a.name === null ? null : String(a.name) } : null;
+    const a = m && this.sql("SELECT a.details, a.at, a.mark, t.name FROM arrivals a JOIN starts s ON s.id = a.start_id LEFT JOIN teams t ON t.id = s.from_team WHERE a.start_id = ? AND a.n = ?", Number(m[1]), Number(m[2]))[0];
+    return a ? { details: String(a.details), at: Number(a.at), after: a.name === null ? null : String(a.name), from: a.name !== null && a.details !== withoutAnswer(String(a.details)) ? Number(/^id:run:(\d+)$/.exec(String(a.mark))?.[1] ?? 0) : null } : null;
   }
 }
+
+const ANSWER = "\n\nIts answer:\n";
+/** For a member who reads the web: what a team was asked, and not what it answered, which can hold the client's data. */
+export const withoutAnswer = (details: string): string => (details.includes(ANSWER) ? `${details.slice(0, details.indexOf(ANSWER))}\n\nIts answer isn't given here, because it can hold the client's data.` : details);
 
 // ---------- What a service sends ----------
 

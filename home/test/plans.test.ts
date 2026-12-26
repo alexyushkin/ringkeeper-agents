@@ -24,7 +24,7 @@ const plan = (more: Partial<TeamPlan> = {}): TeamPlan => ({
   name: "Bread prices", about: "Watches prices.", lead: { name: "Lead", instructions: "LEAD-HOW", skills: [] },
   members: [{ name: "Nora", instructions: "NORA-HOW", web: true, skills: [{ title: "Prices", text: "SKILL-HOW" }] }, { name: "Mia", instructions: "MIA-HOW", web: false, skills: [] }],
   reviewer: { name: "Rae", instructions: "RAE-HOW", skills: [] }, schedules: [{ request: "Look again.", picked: { every: "week", days: [1], time: "08:00" } }],
-  limits: { jobs: 7, atOnce: 3, minutes: 30, waitingDays: 2, sendBacks: 1 }, request: "", ...more,
+  limits: { jobs: 7, atOnce: 3, minutes: 30, waitingDays: 2, sendBacks: 1 }, lists: [], request: "", ...more,
 });
 const make = (p: unknown, more = {}) => core.edit("make-team", { plan: p, client: 1, tz: "Europe/Berlin", ...more }).id;
 const take = (): Job => (core.next(a) as { job: Job }).job;
@@ -119,7 +119,7 @@ describe("a description", () => {
     assert.deepEqual([core.overview().teams.length, core.overview().learned], [1, []], "no team stands on the page, and no rule is learned");
     const j = take();
     assert.deepEqual([j.kind, j.design, j.jobsLeft, j.members, j.rules, j.skills, j.shelf, j.tools, j.asks, j.clientId], ["lead", true, 0, [], [], [], [], [], [], client]);
-    assert.deepEqual(core.runPage(run)!.proposal, { client, team: null, saved: null });
+    assert.deepEqual(core.runPage(run)!.proposal, { client, team: null, list: null, saved: null });
     assert.equal(finish(j, { do: "propose", team }).status, "saved");
     const p = core.runPage(run)!;
     assert.deepEqual([p.status, p.proposal!.saved, p.proposal!.team!.limits.jobs, p.proposal!.team!.limits.minutes, core.overview().teams.length], ["done", null, 9, 1_440, 1]);

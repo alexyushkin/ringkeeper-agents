@@ -46,6 +46,18 @@ export interface Page {
   text: string;
   /** Full addresses, as they stand in the text. */
   links: string[];
+  /** The day it says it is from, in what it tells programs. Most say none. */
+  date?: string;
+}
+
+/** What a page calls the day it was changed last, and the day it came out. */
+const CHANGED_ON = ["article:modified_time", "og:updated_time", "last-modified", "datemodified", "dcterms.modified"];
+const OUT_ON = ["article:published_time", "datepublished", "date", "dc.date", "dcterms.created", "pubdate", "publishdate"];
+
+/** A day written so that it can't be misread, and not one that is still to come. */
+export function dayOf(v: string | undefined): string | undefined {
+  const at = /^\d{4}-\d{2}-\d{2}/.test(v?.trim() ?? "") ? Date.parse(v!.trim()) : NaN;
+  return at > Date.UTC(1995, 0) && at < Date.now() + 24 * 60 * 60_000 ? new Date(at).toISOString() : undefined;
 }
 
 export function readHtml(html: string, address: string): Page {
@@ -60,6 +72,11 @@ export function readHtml(html: string, address: string): Page {
   };
   let base = address;
   const links = new Set<string>();
+  const days = new Map<string, string>();
+  const day = (name: string, v: string | undefined) => {
+    const d = dayOf(v), key = name.toLowerCase();
+    if (d && !days.has(key)) days.set(key, d);
+  };
   /** What is being left out: up to the end of this element, which can hold others of its kind. */
   let skip: { name: string; deep: number } | null = null;
   let open: { url: string; at: number } | null = null;
@@ -118,6 +135,7 @@ export function readHtml(html: string, address: string): Page {
       ends.lastIndex = i;
       const stop = ends.exec(html)?.index ?? -1;
       const inside = html.slice(i, stop < 0 ? html.length : stop);
+      if (name === "script" && /ld\+json/i.test(attribute(tag, "type") ?? "")) for (const [, what, v] of inside.slice(0, 200_000).matchAll(/"(dateModified|datePublished)"\s*:\s*"([^"]{10,40})"/g)) day(what, v);
       if (name === "title") title ||= decode(inside).replace(/\s+/g, " ").trim().slice(0, 300);
       i = stop < 0 ? html.length : html.indexOf(">", stop) + 1 || html.length;
       continue;
@@ -126,7 +144,9 @@ export function readHtml(html: string, address: string): Page {
       skip = { name, deep: 1 };
       continue;
     }
-    if (name === "base" && !closing) {
+    if (name === "meta") {
+      day(attribute(tag, "property") ?? attribute(tag, "name") ?? attribute(tag, "itemprop") ?? attribute(tag, "http-equiv") ?? "", attribute(tag, "content"));
+    } else if (name === "base" && !closing) {
       base = whole(attribute(tag, "href"), address) ?? address;
     } else if (name === "a") {
       closeLink();
@@ -155,7 +175,8 @@ export function readHtml(html: string, address: string): Page {
   }
   closeLink();
   const text = out.join("").replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  return { title, text, links: [...links] };
+  const date = [...CHANGED_ON, ...OUT_ON].map((n) => days.get(n)).find(Boolean);
+  return { title, text, links: [...links], ...(date ? { date } : {}) };
 }
 
 /** A web address as the page means it, or nothing if it is something else. */

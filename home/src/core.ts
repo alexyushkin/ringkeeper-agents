@@ -11,6 +11,10 @@ import type { UpdatesKept } from "./updates.ts";
 import { DATA, HOME_FILE, OLDEST_DATA, SAVED, SavedHome, damaged } from "./saved.ts";
 import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
+import type { ListPage, Pair } from "./lists.ts";
+import { withoutAnswer } from "./starts.ts";
+import { noValue, readListPlan } from "./shared/rows.ts";
+import type { ListPlan } from "./shared/rows.ts";
 import type { Arrived } from "./starts.ts";
 import { toPdf } from "./shared/pages.ts";
 import { fromFile, readPlan } from "./shared/plan.ts";
@@ -41,7 +45,7 @@ import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, SEEN, WEB, pictureKind } from "./shared/types.ts";
-import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
+import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, GivenJob, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, RowsAnswer, RowsAsk, RowValue, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -195,12 +199,12 @@ const TO_VERSION_8 = [
 ];
 
 /** From version 9: an agent had one backup and no level, and nothing said why another AI did a job. From version 10: no
- * agent made pictures. A table that was just made has them already. */
+ * agent made pictures. From version 11: nobody wrote down which notes hold the client's data. A table that was just made has them already. */
 const NEW_COLUMNS = [
   ["runs", "urgent", "INTEGER NOT NULL DEFAULT 0"], ["teams", "ais", "TEXT"], ["checks", "ai", "TEXT"], ["progress", "why", "TEXT NOT NULL DEFAULT ''"],
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
-  ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"],
+  ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["proposals", "list_of", "INTEGER"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -231,6 +235,8 @@ export type Need = {
   | { kind: "change"; job: number; title: string; change: ShownChange }
   | { kind: "question"; n: number; question: string }
   | { kind: "result"; job: number; title: string; item: ShownItem }
+  /** Two rows of a list that may be the same thing. It belongs to no piece of work, so run is 0. */
+  | { kind: "same"; pair: Pair }
 );
 
 /** A change as the user sees it: exactly what will be sent, and why. */
@@ -344,7 +350,7 @@ export interface RunPage {
   teamId: number;
   learned: Learned[];
   /** Only for a team thought up from a description. team: null until it is ready. saved: the team the user made of it. */
-  proposal: { client: number; team: TeamPlan | null; saved: number | null } | null;
+  proposal: { client: number; team: TeamPlan | null; saved: number | null; /** It is about the columns of a list for this team instead. */ list: { team: number; name: string; plan: ListPlan | null } | null } | null;
   request: string;
   /** Marked by the user: a backup goes on at once. */
   urgent: boolean;
@@ -381,6 +387,8 @@ export interface RunPage {
     tools: string[]; asks: string[];
     /** What it did look up so far, and how much the filter kept from the AI. */
     used: UsedAction[];
+    /** The list its results go to, and those it may ask. */
+    list: { id: number; name: string } | null; looks: string[];
     /** While it is worked on: where, and on which AI. */
     on: string }[];
   events: { at: number; text: string }[];
@@ -444,7 +452,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -694,7 +702,7 @@ export class Core {
 
   /** An older version of the helper says nothing, and gets no work that it couldn't do right. */
   private knowsNow(id: number, knows: string[]): void {
-    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort", "pictures", "painters"].includes(k)));
+    const now = JSON.stringify(knows.filter((k) => ["events", "models", "effort", "pictures", "painters", "lists"].includes(k)));
     if (this.sql("SELECT knows FROM helpers WHERE id = ?", id)[0].knows !== now) this.sql("UPDATE helpers SET knows = ? WHERE id = ?", now, id);
   }
 
@@ -1001,13 +1009,19 @@ export class Core {
    * changes nothing: the user looks the proposal over and makes the team. */
   design(sent: Record<string, unknown>): { id: number } {
     const goal = hideSecrets(String(sent.request ?? "")).trim();
-    if (!goal) throw new Problem("Describe what the team should do.");
+    if (!goal) throw new Problem(sent.list === undefined ? "Describe what the team should do." : "Describe what the list is for.");
     if (goal.length > MAX_REQUEST) throw new Problem(`That's too long (${goal.length} characters, at most ${MAX_REQUEST}).`);
     const once = String(sent.once ?? "");
     if (!/^[\w-]{8,80}$/.test(once)) throw new Problem("Something went wrong on this page. Reload it and try again.");
     return this.tx(() => {
       const before = this.sql("SELECT id FROM runs WHERE once = ?", once)[0];
       if (before) return { id: Number(before.id) };
+      if (sent.list !== undefined) {
+        const { designer, team } = this.teams.listDesigner(sent.list);
+        const id = this.startRun(designer, goal, once, "You described a list.", "Propose the columns");
+        this.sql("INSERT INTO proposals (run_id, list_of) VALUES (?, ?)", id, team);
+        return { id };
+      }
       const client = sent.newClient === undefined ? sent.client : this.teams.edit("save-client", { name: sent.newClient }).id;
       const id = this.startRun(this.teams.designer(client), goal, once, "You described a team.", "Propose a team");
       this.sql("INSERT INTO proposals (run_id) VALUES (?)", id);
@@ -1178,6 +1192,14 @@ export class Core {
     return this.teams.documentPage(teamId, id);
   }
 
+  listPage(teamId: number, id: number, look?: { only?: string; has?: string; page?: number; row?: number }): ListPage | null {
+    return this.teams.lists.page(teamId, id, look);
+  }
+
+  listFile(teamId: number, id: number): { name: string; text: string } | null {
+    return this.teamPage(teamId) && this.teams.lists.file(teamId, id);
+  }
+
   /** One change to a client, team, agent, skill, rule, note or file, or who may read one. */
   edit(what: string, sent: Record<string, unknown>): { id: number; key?: string } {
     return this.tx(() => {
@@ -1304,8 +1326,8 @@ export class Core {
 
   /** What waits for the user, one problem for each kind in each piece of work. Reads no text of the work. */
   private asksOpen(): Open[] {
-    const found = new Map<string, { run: number; kind: keyof typeof ASKS; ids: string[] }>();
-    const add = (run: Value, kind: keyof typeof ASKS, id: string) => {
+    const found = new Map<string, { run: number; kind: Exclude<keyof typeof ASKS, "same">; ids: string[] }>();
+    const add = (run: Value, kind: Exclude<keyof typeof ASKS, "same">, id: string) => {
       const key = `${kind}:${run}`;
       found.set(key, { run: Number(run), kind, ids: [...(found.get(key)?.ids ?? []), id] });
     };
@@ -1318,7 +1340,10 @@ export class Core {
       if (t.kind === "lead") for (const q of this.sql("SELECT n FROM questions WHERE run_id = ? AND task_id = ? AND answer IS NULL", t.run_id, t.id)) add(t.run_id, "question", String(q.n));
       else for (const p of this.sql("SELECT n, version FROM progress WHERE task_id = ? AND state = 'user' ORDER BY n", t.id)) add(t.run_id, "result", `${t.id}/${p.n}/${p.version}`);
     }
-    return [...found].map(([key, f]) => ({ key, ids: f.ids, title: this.teamOf(f.run), body: ASKS[f.kind](f.ids.length), to: `/#/work/${f.run}`, at: this.now() }));
+    const lists = new Map<string, Pair[]>();
+    for (const p of this.teams.lists.pairs()) lists.set(`${p.team.id}/${p.list.id}`, [...(lists.get(`${p.team.id}/${p.list.id}`) ?? []), p]);
+    return [...[...found].map(([key, f]) => ({ key, ids: f.ids, title: this.teamOf(f.run), body: ASKS[f.kind](f.ids.length), to: `/#/work/${f.run}`, at: this.now() })),
+      ...[...lists].map(([id, all]) => ({ key: `same:${id}`, ids: all.map((p) => `${p.a.id}/${p.b.id}`), title: all[0].team.name, body: ASKS.same(all.length), to: `/#/team/${all[0].team.id}/list/${all[0].list.id}`, at: this.now() }))];
   }
 
   /** Which computers work waits for, one problem for each, whichever jobs and teams it holds up. soon: when a computer
@@ -1435,7 +1460,8 @@ export class Core {
       const why = this.whySwitched(t, way, outs);
       // An older computer would only leave out what is the usual anyway.
       const effort = own || String(h.knows).includes('"effort"') ? way.effort : "";
-      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai, model: way.model, effort, why });
+      // Why the lead's last plan was refused goes along with its next try.
+      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai, model: way.model, effort, why, ...(String(t.note).startsWith(LEAD_WRONG) ? { note: String(t.note) } : {}) });
       const job = this.jobFor(Number(t.id));
       const moved = from !== null && from !== helperId;
       const again = job.fix?.length ? `, with ${job.fix.length} to do again` : "";
@@ -1482,6 +1508,8 @@ export class Core {
       const wanted = readChanges(sent.changes);
       if (before && before.state !== "back") return { status: "already", message: "This was saved before." };
       if (this.teams.paints(t.gets)) item = { ...item, picture: this.pictureFor(t, n, before, sent) };
+      const list = this.teams.filled(t.gets);
+      if (!list) item = { ...item, rows: undefined, nothing: undefined };
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) item = { ...item, title: straighten(item.title), text: straighten(item.text), points: item.points.map((p) => ({ ...p, text: straighten(p.text) })) };
@@ -1494,6 +1522,11 @@ export class Core {
       // Checked right here, one result at a time, so no single request has a lot to do.
       const texts = [item.title, item.text, ...item.points.map((p) => p.text)];
       const why = broken(texts, item.text, rules);
+      if (list && this.teams.lists.get(Number(run.team_id), list.id) && !item.nothing && !item.rows?.[0]?.some((v) => v.column.toLowerCase() === list.columns[0][1].toLowerCase() && !noValue(v.value))) {
+        why.push(`Its row is missing, or "${list.columns[0][1]}" is empty in it. Fill in the first row, or say that nothing more was found.`);
+      }
+      // Whoever makes it stops there too, so the job ends with what there is.
+      if (item.nothing && !why.length) this.sql("UPDATE tasks SET items = ? WHERE id = ?", Math.max(n, ...this.newest(t).keys()), t.id);
       if (this.teams.reviewer(Number(run.team_id))) {
         const near = givesAway([...texts, ...wanted.map((w) => w.why)], [...this.teams.ais(), "ChatGPT", ...(isModel(sent.model) ? [sent.model] : []), this.memberName(t), this.helperName(helperId)]);
         if (near) why.push(`It says who or what made it, near: ${near} Leave that out, so the check is fair.`);
@@ -1636,6 +1669,7 @@ export class Core {
       this.jobTo(t, "checking", {});
       this.addReview(t, run);
     } else {
+      this.keepRows(t, inState("new"), false);
       this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND state = 'new'", t.id);
       this.askForChanges(t);
       const asks = inState("user").length;
@@ -1875,9 +1909,57 @@ export class Core {
     if (!notes.length) return;
     // A note goes on into other work, and there nobody could tell any more what came from Google, and when.
     if (this.google.of(run.id)) return this.event(Number(run.id), `${this.memberName(t)} wrote ${notes.length === 1 ? "a note" : `${notes.length} notes`} for the team. ${notes.length === 1 ? "It wasn't" : "They weren't"} kept, because this work read from Google.`, { task: Number(t.id) });
-    const { kept, full } = this.teams.documents.keep(Number(run.team_id), Number(t.agent_id), Number(run.id), notes);
+    const { kept, full } = this.teams.documents.keep(Number(run.team_id), Number(t.agent_id), Number(run.id), notes, this.teams.hadClient(Number(run.team_id), t.gets));
     if (kept) this.event(Number(run.id), `${this.memberName(t)} wrote ${kept === 1 ? "a note" : `${kept} notes`} for the team.`, { task: Number(t.id) });
     if (full) this.event(Number(run.id), `${full === 1 ? "A note wasn't" : `${full} notes weren't`} kept, because the team's notes are full. Remove some on the team's page.`, { task: Number(t.id) });
+  }
+
+  /** The rows of results that passed go into their list, once each: a result passes only once. guess: none of it counts as
+   * from a source. */
+  private keepRows(t: Row, passed: Row[], reviewed: boolean, guess = false): void {
+    const f = this.teams.filled(t.gets), run = this.sql("SELECT id, team_id FROM runs WHERE id = ?", t.run_id)[0];
+    const items = f ? passed.map((p) => JSON.parse(String(p.item)) as Item).filter((i) => i.rows?.length && !i.nothing) : [];
+    if (!f || !items.length) return;
+    const team = Number(run.team_id), about = { task: Number(t.id) }, list = this.teams.lists.get(team, f.id);
+    const no = !list ? "the list was deleted" : this.google.of(run.id) ? "this work read from Google" : !list.client && this.teams.hadClient(team, t.gets) ? "this job had the client's data, and the list is open to members who read the web" : "";
+    if (no) return this.event(Number(run.id), `The rows of "${t.title}" weren't saved, because ${no}.`, about);
+    const all = items.map((i) => this.teams.lists.add(team, f, i, { run: Number(run.id), reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
+    const sum = (k: "added" | "updated" | "asked" | "beside" | "gone") => all.reduce((n, a) => n + a[k], 0), rows = (n: number) => (n === 1 ? "1 row" : `${n} rows`);
+    const said = [sum("added") ? `${rows(sum("added"))} added` : "", sum("updated") ? `${rows(sum("updated"))} updated` : "", sum("gone") ? `${rows(sum("gone"))} left out because you deleted ${sum("gone") === 1 ? "it" : "them"} before` : ""].filter(Boolean);
+    this.event(Number(run.id), `List "${list!.name}": ${and(said) || "nothing new"}.${sum("asked") ? ` ${sum("asked") === 1 ? "One may be there" : `${sum("asked")} may be there`} already under the same name, so you are asked.` : ""}${sum("beside") ? ` ${sum("beside") === 1 ? "One value differs" : `${sum("beside")} values differ`} from what is there. You see both in the list.` : ""}${all.some((a) => a.full) ? " The list is full, so not everything fit." : ""}`, about);
+    this.signals.news = true;
+  }
+
+  /** An agent asks a list for rows. Whether it may is looked at anew each time: the user can have changed something since. */
+  rows(helperId: number, sent: RowsAsk): RowsAnswer {
+    return this.tx(() => {
+      const t = this.task(Number(sent.job));
+      if (!t || !this.holds(t, helperId, sent.handover)) return { status: "moved", message: MOVED };
+      const team = Number(this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0].team_id), list = this.teams.lists.get(team, sent.list);
+      const may = !!list && (t.kind === "lead" || (t.kind === "member" && this.teams.looks(t.gets).includes(list.id)));
+      if (!list || !may || (list.client && this.webJob(t))) return { status: "no", message: "This job can't ask that list." };
+      // The user may have closed the list since the job was made. What it gets from now on is the client's data.
+      if (list.client && !this.teams.hadClient(team, t.gets)) this.sql("UPDATE tasks SET gets = json_set(gets, '$.client', json('true')) WHERE id = ?", t.id);
+      return this.teams.lists.ask(list, sent);
+    });
+  }
+
+  /** Whether its member reads the web. Such a job never gets anything that can hold the client's data. */
+  private webJob(t: Row): boolean {
+    return t.kind === "member" && (this.teams.toolsListed(t.gets).includes(WEB) || this.teams.readsWeb(Number(t.agent_id)));
+  }
+
+  /** Whether a piece of work had any of the client's data. Unknown counts as yes. */
+  private clientRun(run: number): boolean {
+    const r = this.sql("SELECT team_id, status, once FROM runs WHERE id = ?", run)[0];
+    if (!r || r.status === "deleted") return true;
+    return this.sql("SELECT gets FROM tasks WHERE run_id = ?", run).some((t) => this.teams.hadClient(Number(r.team_id), t.gets));
+  }
+
+  /** Whether another team's answer came along that can hold the client's data. */
+  private clientEvent(run: Value): boolean {
+    const e = this.teams.starts.eventOf(this.sql("SELECT once FROM runs WHERE id = ?", run)[0]?.once);
+    return !!e && e.from !== null && this.clientRun(e.from);
   }
 
   /** All of a job's results together, as they are now. */
@@ -1923,6 +2005,7 @@ export class Core {
         this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND n = ? AND version = ?", job.id, v.n, p.version);
       }
     }
+    this.keepRows(job, items.filter((p) => verdicts.some((v) => v.n === p.n && v.ok)), true);
     const bad = verdicts.filter((v) => !v.ok).map((v) => v.n);
     this.event(Number(run.id), `${this.memberName(t)} checked ${items.length === 1 ? "one result" : `${items.length} results`} of "${job.title}"${bad.length ? ` and sent back ${and(bad.map(String))}` : ": all good"}.`, about);
     this.settle(job);
@@ -1972,6 +2055,7 @@ export class Core {
       let did: string;
       if (sent.do === "accept") {
         to("ok", "ok");
+        this.keepRows(t, [p], true);
         did = "accepted";
       } else if (sent.do === "drop") {
         to("dropped", "dropped");
@@ -1986,6 +2070,8 @@ export class Core {
         to("back", "edited");
         // The points belonged to the old text, so what they call checked may no longer be said. The old version keeps them.
         this.addVersion(t, n, version + 1, "ok", 0, null, null, { ...item, title, text: written, points: [], notes: undefined });
+        // Only the text was changed here, so nobody can say that the row is right. The user finds it on the list's page.
+        if (p.state !== "ok") this.keepRows(t, [p], false, true);
         did = "edited";
       } else throw new Problem("Something went wrong on this page. Reload it and try again.");
       this.event(runId, `You ${did} result ${n} of "${t.title}".`, { task: Number(t.id) });
@@ -2091,11 +2177,13 @@ export class Core {
   private leadTurn(t: Row, helperId: number, ai: string, sentMove: unknown): SaveAnswer {
     const move = readMove(hideSecretsIn(some(sentMove)));
     const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
-    if (this.proposal(run.id)) {
-      if (move.do !== "propose") return { status: "rejected", message: "This job needs a proposed team. If this keeps happening, update the helper on this computer." };
-      this.sql("UPDATE proposals SET data = ? WHERE run_id = ?", JSON.stringify(move.team), run.id);
+    const proposal = this.proposal(run.id);
+    if (proposal) {
+      const plan = move.do !== "propose" ? undefined : proposal.list_of === null ? move.team : move.list;
+      if (!plan) return { status: "rejected", message: `This job needs a proposed ${proposal.list_of === null ? "team" : "list"}. If this keeps happening, update the helper on this computer.` };
+      this.sql("UPDATE proposals SET data = ? WHERE run_id = ?", JSON.stringify(plan), run.id);
       this.jobTo(t, "done", {});
-      this.event(Number(run.id), `The proposal is ready: ${move.team.name}. Nothing is made until you save it.`, { task: Number(t.id), helper: helperId, ai });
+      this.event(Number(run.id), `The proposal is ready: ${plan.name}. Nothing is made until you save it.`, { task: Number(t.id), helper: helperId, ai });
       this.endRun(run, "done", "");
       return { status: "saved", message: "The proposal is saved." };
     }
@@ -2106,6 +2194,8 @@ export class Core {
       if (unknown) return { status: "rejected", message: `There is no member called ${unknown.member} in this team.` };
       const cannot = move.jobs.find((j) => j.picture && !members.get(j.member.toLowerCase())!.pictures);
       if (cannot) return { status: "rejected", message: `${cannot.member} can't make pictures.` };
+      const wrong = this.wrongJobs(t, Number(run.team_id), move.jobs, members);
+      if (wrong) return { status: "rejected", message: `${LEAD_WRONG}${wrong}` };
     }
     if (move.do === "ask") {
       const asks = this.asksUsed(run.id);
@@ -2148,20 +2238,54 @@ export class Core {
       return { status: "saved", message: "The run reached its limit." };
     }
     const ids: number[] = [];
-    const shelf = this.teams.reads(t.gets);
-    for (const j of move.jobs) {
+    const shelf = this.teams.reads(t.gets), had = this.clientJobs(t, Number(run.team_id), move.jobs, members);
+    for (const [i, j] of move.jobs.entries()) {
       const m = members.get(j.member.toLowerCase())!;
+      const list = j.list === undefined ? undefined : this.teams.lists.get(Number(run.team_id), j.list)!;
       const reads = this.teams.documents.choose(Number(run.team_id), shelf, j.reads ?? []);
       ids.push(Number(this.sql(
         "INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets, waits_for) VALUES (?, ?, ?, 'member', ?, ?, ?, 'waiting', ?, ?, ?) RETURNING id",
-        run.id, m.id, m.version, this.google.lock(run.id, j.title), this.google.lock(run.id, j.instructions), j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads, undefined, j.picture), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
+        run.id, m.id, m.version, this.google.lock(run.id, j.title), this.google.lock(run.id, j.instructions), j.items, this.now(), this.teams.listFor(Number(run.team_id), Number(m.id), reads, undefined, { ...(j.picture ? { picture: true } : {}), ...(list ? { list: this.teams.lists.filling(list) } : {}), ...(j.looks?.length ? { looks: j.looks } : {}), client: had[i] }), JSON.stringify((j.after ?? []).map((n) => ids[n - 1])),
       )[0].id));
       const first = (j.after ?? []).map((n) => `"${move.jobs[n - 1].title}"`);
-      this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}${reads.length ? `, with ${and(reads.map(([, , title]) => `"${title}"`))} to read` : ""}.`, { task: Number(t.id), helper: helperId, ai });
+      this.event(Number(run.id), `The lead gave "${j.title}" to ${m.name}${first.length ? `, to start after ${and(first)}` : ""}${reads.length ? `, with ${and(reads.map(([, , title]) => `"${title}"`))} to read` : ""}${list ? `, for the list "${list.name}"` : ""}.`, { task: Number(t.id), helper: helperId, ai });
     }
     this.signals = { look: true, news: true };
     this.stopAtLimit(run.id);
     return { status: "saved", message: "The work is given out." };
+  }
+
+  /** Which of the jobs the lead wants to give out would have the client's data. */
+  private clientJobs(t: Row, team: number, jobs: GivenJob[], members: Map<string, Row>): boolean[] {
+    const shelf = this.teams.reads(t.gets), event = this.clientEvent(t.run_id), out: boolean[] = [];
+    for (const j of jobs) {
+      const id = Number(members.get(j.member.toLowerCase())!.id), web = this.teams.readsWeb(id);
+      out.push(this.teams.tools(id).some((n) => n !== WEB) || this.teams.tools(id, "asks").length > 0 || (event && !web) || (j.after ?? []).some((n) => out[n - 1])
+        || (j.reads ?? []).some((n) => shelf[n - 1] && this.teams.clientNote(team, shelf[n - 1])) || (j.looks ?? []).some((n) => this.teams.lists.get(team, n)?.client) || (!web && !!j.list && !!this.teams.lists.get(team, j.list)?.client));
+    }
+    return out;
+  }
+
+  /** What can't be done of what the lead wants to give out, in words for the lead. Above all: nothing that can hold the
+   * client's data goes to a member who reads the web, because a web page could talk an agent into giving it away. */
+  private wrongJobs(t: Row, team: number, jobs: GivenJob[], members: Map<string, Row>): string {
+    const shelf = this.teams.reads(t.gets), had = this.clientJobs(t, team, jobs, members);
+    for (const [i, j] of jobs.entries()) {
+      const web = this.teams.readsWeb(Number(members.get(j.member.toLowerCase())!.id));
+      const unknown = [...(j.list === undefined ? [] : [j.list]), ...(j.looks ?? [])].find((n) => !this.teams.lists.get(team, n));
+      if (unknown !== undefined) return `There is no list with the number ${unknown}.`;
+      const list = j.list === undefined ? undefined : this.teams.lists.get(team, j.list)!;
+      if (list && j.picture) return "A job that makes pictures can't fill a list.";
+      if (web) {
+        const closed = (j.looks ?? []).map((n) => this.teams.lists.get(team, n)!).find((l) => l.client);
+        if (closed) return `${j.member} reads the web, so the list "${closed.name}" with the client's data can't go along.`;
+        if ((j.after ?? []).some((n) => had[n - 1])) return `${j.member} reads the web, so results that can hold the client's data can't go along. Take them out of "after".`;
+        const note = (j.reads ?? []).map((n) => shelf[n - 1]).find((l) => l && this.teams.clientNote(team, l));
+        if (note) return `${j.member} reads the web, so the note "${note[2].slice(0, 60)}" with the client's data can't go along.`;
+      }
+      if (list && !list.client && had[i]) return `The job for ${j.member} can hold the client's data, so its rows can't go into "${list.name}", which isn't a list for that.`;
+    }
+    return "";
   }
 
   /** The helper can't go on with this job. What was saved stays, and any helper may carry on. */
@@ -2436,9 +2560,17 @@ export class Core {
     return needs.some((n) => !knows.includes(`"${n}"`));
   }
 
-  private needsNew(t: Row): ("events" | "models" | "effort" | "pictures" | "painters")[] {
+  private needsNew(t: Row): ("events" | "models" | "effort" | "pictures" | "painters" | "lists")[] {
     const paints = this.paints(t), ways = paints ? painterWay(this.agentOf(t), this.teams.connected()) : waysOf(this.agentOf(t), this.teams.connected());
-    return [...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(paints && ways.every((w) => w.ai !== PAINTER) ? ["painters" as const] : []), ...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
+    return [...(this.hasLists(t) ? ["lists" as const] : []), ...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(paints && ways.every((w) => w.ai !== PAINTER) ? ["painters" as const] : []), ...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
+  }
+
+  /** Whether a job has to do with a list. */
+  private hasLists(t: Row): boolean {
+    if (t.kind === "review") return !!this.teams.filled(this.task(t.checks)!.gets);
+    if (t.kind === "member") return !!this.teams.filled(t.gets) || this.teams.looks(t.gets).length > 0;
+    const proposal = this.proposal(t.run_id);
+    return proposal ? proposal.list_of !== null : this.teams.lists.all(Number(this.sql("SELECT team_id FROM runs WHERE id = ?", t.run_id)[0].team_id)).length > 0;
   }
 
   private clientOf(run: Value): number {
@@ -2536,6 +2668,7 @@ export class Core {
         all.push({ kind: "result", at: Number(at ?? item.savedAt), ...about(t.run_id), holds: this.holdsUp(t), job: Number(t.id), title: String(t.title), item });
       }
     }
+    for (const pair of this.teams.lists.pairs()) all.push({ kind: "same", at: pair.at, run: 0, team: pair.team.name, client: pair.client, request: "", holds: "", pair });
     return all.toSorted((a, b) => a.at - b.at);
   }
 
@@ -2586,13 +2719,18 @@ export class Core {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), more: this.moreFor(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
-      proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null ? null : readPlan(JSON.parse(String(proposal.data))), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
+      proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null || proposal.list_of !== null ? null : readPlan(JSON.parse(String(proposal.data))), list: this.listProposed(proposal), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
       google: google ? { until: Number(google.gone_at ?? Number(google.since) + GOOGLE_KEEP), gone: google.gone_at !== null } : null,
       answers, answerIsOlder: answers.length > 0 && edited !== null && edited > answers[0].at,
       jobs: this.jobsShown(r, online),
       events: this.sql("SELECT at, text FROM events WHERE run_id = ? ORDER BY n", id).map((e) => ({ at: Number(e.at), text: String(e.text) })),
     };
+  }
+
+  private listProposed(p: Row): NonNullable<RunPage["proposal"]>["list"] {
+    const team = p.list_of === null ? undefined : this.sql("SELECT id, name FROM teams WHERE id = ?", p.list_of)[0];
+    return team ? { team: Number(team.id), name: String(team.name), plan: p.data === null ? null : readListPlan(JSON.parse(String(p.data))) } : null;
   }
 
   private jobsShown(r: Row, online: number[]): RunPage["jobs"] {
@@ -2605,11 +2743,16 @@ export class Core {
       return {
         id: Number(t.id), kind: t.kind as Job["kind"], member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
         note: String(t.note), items: Number(t.items), done: this.shown(t), waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
-        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets), asks: this.teams.toolsListed(t.gets, "asks"),
+        reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets), asks: this.teams.toolsListed(t.gets, "asks"), ...this.listsOf(Number(r.team_id), t),
         used: this.sql("SELECT action, times, failed, hidden FROM uses WHERE task_id = ? ORDER BY action", t.id).map((u) => ({ action: String(u.action), times: Number(u.times), failed: Number(u.failed), hidden: JSON.parse(String(u.hidden)) as Record<string, number> })),
         on: check ? (on(check) ? `${on(check)}, checked by ${check.member}` : "") : on(t),
       };
     });
+  }
+
+  private listsOf(team: number, t: Row): { list: { id: number; name: string } | null; looks: string[] } {
+    const f = this.teams.filled(t.gets), list = f && this.teams.lists.get(team, f.id);
+    return { list: list ? { id: list.id, name: list.name } : null, looks: this.teams.looks(t.gets).flatMap((id) => this.teams.lists.get(team, id)?.name ?? []) };
   }
 
   private shown(t: Row): ShownItem[] {
@@ -2931,9 +3074,9 @@ export class Core {
   }
 
   private addLeadJob(runId: number, teamId: number, title: string): void {
-    const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0];
+    const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0], reads = this.teams.documents.listAll(teamId);
     this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets) VALUES (?, ?, ?, 'lead', ?, '', 1, 'waiting', ?, ?)",
-      runId, lead.id, lead.version, title, this.now(), this.teams.listFor(teamId, Number(lead.id), this.teams.documents.listAll(teamId)));
+      runId, lead.id, lead.version, title, this.now(), this.teams.listFor(teamId, Number(lead.id), reads, undefined, { client: this.teams.leadSees(teamId, reads) || this.clientEvent(runId) }));
     this.signals = { look: true, news: true };
   }
 
@@ -2983,9 +3126,9 @@ export class Core {
       return last ? [{ n: 0, title: "", text: (JSON.parse(String(last.data)) as { text?: string }).text ?? "", sources: [], why: why(0, last.version) }] : [];
     }
     return [...this.newest(t).values()].filter((p) => p.state === "back").map((p) => {
-      const { title, text, sources, picture } = JSON.parse(String(p.item)) as Item;
+      const { title, text, sources, picture, rows } = JSON.parse(String(p.item)) as Item;
       const wanted = this.changes.ofJob(t).filter((a) => a.n === p.n && a.status === "planned").map((a): Proposal => ({ tool: String(a.tool), input: JSON.parse(String(a.details)) as Proposal["input"], why: String(a.why) }));
-      return { n: Number(p.n), title, text, sources, why: why(p.n, p.version), ...(wanted.length ? { changes: wanted } : {}), ...(picture ? { picture } : {}) };
+      return { n: Number(p.n), title, text, sources, why: why(p.n, p.version), ...(wanted.length ? { changes: wanted } : {}), ...(picture ? { picture } : {}), ...(rows ? { rows } : {}) };
     });
   }
 
@@ -3010,8 +3153,8 @@ export class Core {
       goal: unnamed(String(run.request)), title: unnamed(String(job.title)), instructions: unnamed(String(job.instructions)), items: 1, done: [], left: [1],
       decisions: [], questions: [], members: [], jobsLeft: 0, results: [],
       check: items.map((p): ToCheck => {
-        const { title, text, points, sources, picture } = JSON.parse(String(p.item)) as Item;
-        return { n: Number(p.n), title, text, ...(picture ? { picture } : {}), points: points.map((x) => x.text), sources: sources.map((s) => (s.url ? s : { ...s, title: unnamed(s.title) })), ...(planned.some((a) => a.n === p.n) ? { changes: this.changes.told(planned.filter((a) => a.n === p.n)).map((c) => ({ what: c.what, details: unnamedIn(c.details), why: unnamed(c.why) })) } : {}),
+        const { title, text, points, sources, picture, rows } = JSON.parse(String(p.item)) as Item;
+        return { n: Number(p.n), title, text, ...(picture ? { picture } : {}), ...(rows ? { rows: rows.map(plainRow) } : {}), points: points.map((x) => x.text), sources: sources.map(({ url, title, readAt }) => ({ url, title: url ? title : unnamed(title), readAt })), ...(planned.some((a) => a.n === p.n) ? { changes: this.changes.told(planned.filter((a) => a.n === p.n)).map((c) => ({ what: c.what, details: unnamedIn(c.details), why: unnamed(c.why) })) } : {}),
           before: String(said(p.n, "reviewer") ?? ""), user: unnamed(String(said(p.n, "user") ?? "")) };
       }),
       // Only what the user wrote or added. The list was made without the notes of agents.
@@ -3033,14 +3176,20 @@ export class Core {
     const g = this.google.of(run.id);
     const google = g ? { google: Number(g.since) + GOOGLE_KEEP } : {};
     // It goes along with the request, so everyone gets it, also the reviewer: it says nothing about who made what.
-    const e = this.eventOf(run.id), event = e ? { event: e.details } : {};
+    const e = this.eventOf(run.id), team = Number(run.team_id), web = this.webJob(t);
+    const event = e ? { event: web && this.clientEvent(run.id) ? withoutAnswer(e.details) : e.details } : {};
     if (t.kind === "review") return { ...this.reviewJob(t, run), ...event, ...google };
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
+    // A job from before the home looked at this could still have it on its list.
+    const reads = this.teams.reads(t.gets).filter((l) => !web || !this.teams.clientNote(team, l));
+    const filling = lead ? undefined : this.teams.filled(t.gets), fills = filling && this.teams.lists.fill(team, filling, `${t.title} ${t.instructions} ${run.request}`, web && this.teams.lists.get(team, filling.id)?.client === true);
+    const lists = this.teams.lists.told(this.teams.lists.all(team).filter((l) => (lead ? !this.proposal(run.id) : this.teams.looks(t.gets).includes(l.id)) && !(web && l.client)));
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
       ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
-        : { reads: this.teams.documents.read(Number(run.team_id), this.teams.reads(t.gets)) }), ...google,
+        : { reads: this.teams.documents.read(team, reads) }), ...google, ...(lists.length ? { lists } : {}), ...(fills ? { list: fills } : {}),
+      ...(lead && String(t.note).startsWith(LEAD_WRONG) ? { wrong: String(t.note).slice(LEAD_WRONG.length) } : {}),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ...(this.teams.isOwn(Number(run.team_id)) ? { own: true as const } : {}), ai: String(t.ai), ...this.chosen(t),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
@@ -3048,12 +3197,12 @@ export class Core {
       goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), ...(this.paints(t) ? { picture: true as const } : {}), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.looksIn(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks"), ...(m.pictures ? { pictures: true as const } : {}) })) : [],
-      ...(lead && this.proposal(run.id) ? { design: true } : {}),
+      ...(lead && this.proposal(run.id) ? { design: this.proposal(run.id)!.list_of === null ? true : "list" as const } : {}),
       jobsLeft: lead && !this.proposal(run.id) ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(
         `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
          AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, lead ? 1 : 0, t.waits_for,
-      ).map((m) => {
+      ).filter((m) => !web || !this.teams.hadClient(team, m.gets)).map((m) => {
         const { done: items, dropped } = this.itemsOf(m);
         return { title: String(m.title), member: String(m.member), items, dropped };
       }),
@@ -3117,6 +3266,10 @@ export class Core {
   }
 }
 
+/** A row as the reviewer sees it: what is in it, without how sure its maker was. */
+const plainRow = (row: RowValue[]): Record<string, string> => Object.fromEntries(row.filter((v) => !noValue(v.value)).map((v) => [v.column, v.value]));
+/** How a refused turn of the lead begins, so the next one is told why. */
+const LEAD_WRONG = "The lead planned something that can't be done: ";
 const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do === "answer";
 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
@@ -3131,6 +3284,7 @@ const ASKS = {
   change: (n: number) => (n === 1 ? "Asks you for a change." : `Asks you for ${n} changes.`),
   unsure: (n: number) => (n === 1 ? "Needs you to check whether a change was made." : `Needs you to check whether ${n} changes were made.`),
   question: () => "Asks you a question.",
+  same: (n: number) => (n === 1 ? "Asks whether two rows are the same." : `Asks about ${n} pairs of rows that may be the same.`),
   result: (n: number) => (n === 1 ? "Needs your decision on a result." : `Needs your decision on ${n} results.`),
 };
 

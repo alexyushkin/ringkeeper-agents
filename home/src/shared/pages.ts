@@ -111,6 +111,8 @@ export interface Opened {
   text: string;
   links: string[];
   cut: boolean;
+  /** The day the page says it is from. */
+  date?: string;
 }
 
 /** `named`: the user gave this address, so it is opened as a browser would. */
@@ -226,8 +228,8 @@ export class Pages {
     };
   }
 
-  /** What a search returned, as its provider says, never as the AI does. Long addresses of these can be opened too. A
-   * reviewer has no search. */
+  /** What a search returned, as its provider says, or a list of the team's, as the home says: never as the AI does. Long
+   * addresses of these can be opened too. A reviewer has neither. */
   found(addresses: string[]): void {
     if (this.tool.web === "any") for (const a of addresses) if (hideSecrets(a) === a) this.known.add(sameWay(a));
   }
@@ -262,6 +264,11 @@ export class Pages {
   readAt(url: string, says: string): string | null {
     const u = sameWay(url);
     return this.read.get(u) ?? (this.before.has(u) ? says : null);
+  }
+
+  /** The day a page that was opened here says it is from. */
+  dateOf(url: string): string | undefined {
+    return this.pages.get(sameWay(url))?.date;
   }
 }
 

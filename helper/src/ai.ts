@@ -79,7 +79,7 @@ export async function askAi(ai: Ai, brief: Brief, folder: string, signal: AbortS
   try {
     if (tools.length) offer = await offerTools(tools, signal, hide, note);
     const open = tools.find((t) => t.web)?.web ?? "";
-    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model, effort, found);
+    return await ai.ask({ ...brief, tools: tools.filter((t) => !t.asks && !t.web && !t.rows).map((t) => t.name), asks: tools.filter((t) => t.asks).map((t) => t.name), web: { open, search: open === "any" && !!ai.searches } }, folder, signal, offer, model, effort, found);
   } catch (e) {
     return e instanceof NotStarted ? { status: "trouble", what: "missing" } : { status: "failed", message: `${ai.name} couldn't be asked on this computer.` };
   } finally {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
 import { NEVER_GOOGLE, OWN_ONLY, PAINTER } from "../../home/src/shared/models.ts";
 import type { Model } from "../../home/src/shared/models.ts";
+import { rowsTool } from "../../home/src/shared/rows.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal, SaveAnswer, UsedAction } from "../../home/src/shared/types.ts";
@@ -22,7 +23,7 @@ import type { Connect } from "./connect.ts";
 import type { Live } from "./live.ts";
 import { folderName } from "./store.ts";
 import type { State, Store, Unsent } from "./store.ts";
-import { SERVICE, fewer, toolsFor } from "./tools.ts";
+import { SERVICE, ToolSays, fewer, toolsFor } from "./tools.ts";
 import { Web, readsWeb } from "./web.ts";
 import type { Reach } from "./web.ts";
 import type { Note, Tool } from "./tools.ts";
@@ -343,7 +344,7 @@ export class Helper {
       return this.giveBack(job, { why: "trouble", what: "unsafe", message: never });
     }
     // The home never puts both on a list. If it did, a page could talk the AI into sending the client's data along.
-    if (job.kind !== "review" && readsWeb(job) && (job.tools!.length > 1 || job.asks?.length)) return this.giveBack(job, { why: "failed", message: "This job was given the web and a client's tools together, which is never allowed." });
+    if (job.kind !== "review" && readsWeb(job) && (job.tools!.length > 1 || job.asks?.length || job.lists?.some((l) => l.client))) return this.giveBack(job, { why: "failed", message: "This job was given the web and a client's tools or data together, which is never allowed." });
     const web = readsWeb(job) ? new Web(job, this.parts.reach) : null;
     const folder = this.parts.store.jobFolder(job);
     const alive = setInterval(() => void this.stillMine(job), this.timing.alive);
@@ -372,6 +373,14 @@ export class Helper {
         return found;
       } }));
       if (web) tools.push(web.tool);
+      if (job.kind !== "review" && job.lists?.length) tools.push(rowsTool(job.lists, async (q, signal) => {
+        try {
+          return await this.parts.client.rows({ job: job.id, handover: job.handover, ...q }, signal);
+        } catch (e) {
+          if (e instanceof Refused || e instanceof NoAnswer) throw new ToolSays("The list can't be reached right now. Go on without it, and say so.");
+          throw e;
+        }
+      }, (links) => web?.found(links)));
       a = (await this.pictures(job, folder, stopped)) ?? (await askAi(ai, briefFor(job), folder, stopped, fewer(tools), hide(), job.model, noted, job.effort, web ? (all) => web.found(all) : undefined));
       // One that is made again may keep its picture, if only the words were wrong.
       if (a.status === "ok" && job.picture && !a.picture && !job.fix?.some((f) => f.n === job.left[0] && f.picture)) {
@@ -394,7 +403,7 @@ export class Helper {
       try {
         const value = hideSecretsIn(a.value, hide());
         if (job.kind === "lead") {
-          const move = readMove(job.design ? proposed(value) : value);
+          const move = readMove(job.design ? proposed(value, job.design) : value);
           job.left = [];
           return this.queue(job, { to: "finish", body: { ...stamp, move, ...all() } });
         }
@@ -406,16 +415,25 @@ export class Helper {
         const n = job.left[0];
         const made = job.picture && a.picture ? this.parts.store.keepPicture(job, n, a.picture) : null;
         const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
-        const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web).map((t) => t.name), ...namesIn(value, tools)]);
+        const item = readItem(value, [...read, ...tools.filter((t) => !t.asks && !t.web && !t.rows).map((t) => t.name), ...namesIn(value, tools)]);
         // The home knows a tool by its name on the list. One that never answered, or a name nobody gave out, is no source, so
         // what leans on it is a guess.
         for (const s of item.sources) if (!s.url && !read.includes(s.title)) s.title = tools.find((t) => t.name === s.title)?.id ?? s.title;
         // On the web only a page that was opened is a source. What a search showed, or the AI remembers, isn't.
-        if (web) for (const s of item.sources) if (s.url) s.readAt = web.readAt(s.url, s.readAt) ?? "";
+        // The day it is from is what the page told this helper, never what the AI says.
+        for (const s of item.sources) {
+          delete s.date;
+          if (!web || !s.url) continue;
+          s.readAt = web.readAt(s.url, s.readAt) ?? "";
+          const date = web.dateOf(s.url);
+          if (date) s.date = date;
+        }
         // What a result given to this job names may be named again: that one was checked.
         const passed = new Set(job.results.flatMap((r) => r.items).flatMap((i) => i.sources.filter((s) => !s.url).map((s) => s.title)));
         keepSources(item, (s) => !!(s.url && s.readAt) || read.includes(s.title) || used.has(s.title) || passed.has(s.title));
         job.left = job.left.slice(1);
+        // Nothing more to find: only what came back is still to do.
+        if (item.nothing) job.left = job.left.filter((x) => job.fix?.some((f) => f.n === x));
         job.done.push({ ...item, n, member: job.member.name, helper: "", ai: ai.name, savedAt: Date.now(),
           ...(wanted.length ? { changes: wanted.map((w) => ({ what: w.tool, details: w.input, why: w.why, outcome: "The user hasn't been asked yet. It hasn't happened.", said: "" })) } : {}) });
         job.decisions.push(...item.decisions);

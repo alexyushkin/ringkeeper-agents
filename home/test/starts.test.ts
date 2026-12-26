@@ -50,7 +50,7 @@ describe("the private link", () => {
     const [run] = runs();
     assert.deepEqual([run.request, run.byEvent, run.scheduled, run.status], [REQUEST, "by an event", false, "working"]);
     const page = core.runPage(run.id)!;
-    assert.deepEqual(page.event, { details: "customer.name: Ana\nwants.1: oven\nwants.2: shelf", at: t.clock.now, after: null });
+    assert.deepEqual(page.event, { details: "customer.name: Ana\nwants.1: oven\nwants.2: shelf", at: t.clock.now, after: null, from: null });
     assert.match(page.events[0].text, /Started by an event/);
     const job = take();
     assert.deepEqual([job.goal, job.event], [REQUEST, page.event!.details]);

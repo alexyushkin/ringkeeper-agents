@@ -22,9 +22,10 @@ const START = 200;
 export const DOCUMENT_TABLES = [
   // agent_id and run_id say who wrote a note and in which work. Without them the user did.
   // A removed one keeps its number and loses its text, so a job that lists it can never be given something else.
+  // client: whether the job an agent wrote it in had the client's data. Empty: the user wrote it, or it is from before.
   `CREATE TABLE IF NOT EXISTS documents (team_id INTEGER NOT NULL, id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
     text TEXT NOT NULL, version INTEGER NOT NULL, removed INTEGER NOT NULL DEFAULT 0, agent_id INTEGER, run_id INTEGER,
-    changed_at INTEGER NOT NULL, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+    changed_at INTEGER NOT NULL, client INTEGER, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS shares (to_team INTEGER NOT NULL, from_team INTEGER NOT NULL, id INTEGER NOT NULL,
     made_at INTEGER NOT NULL, PRIMARY KEY (to_team, from_team, id)) WITHOUT ROWID`,
   // Apart from documents, whose text says what a picture shows: only somebody who looks at one loads it.
@@ -64,7 +65,7 @@ export interface DocumentPage extends DocumentLine {
 
 type Sent = Record<string, unknown>;
 /** Everything but the text, which can be long: a page or a list never loads it. */
-const LINE = "d.team_id, d.id, d.kind, d.title, d.version, d.agent_id, d.run_id, d.changed_at, LENGTH(d.text) AS size";
+const LINE = "d.team_id, d.id, d.kind, d.title, d.version, d.agent_id, d.run_id, d.changed_at, d.client, LENGTH(d.text) AS size";
 const kindOf = (r: Row) => r.kind as DocumentKind;
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";
 
@@ -113,6 +114,12 @@ export class Documents {
     });
   }
 
+  /** Who wrote one, and whether from the client's data. */
+  from(team: number, listed: Listed): { team: number; byAgent: boolean; client: boolean | null } | null {
+    const d = this.readable(team, listed);
+    return d ? { team: Number(d.team_id), byAgent: d.agent_id !== null, client: d.client === null ? null : !!d.client } : null;
+  }
+
   /** One picture, if this team may still look at it. */
   picture(team: number, listed: Listed | undefined): string | null {
     const d = listed && this.readable(team, listed);
@@ -135,7 +142,7 @@ export class Documents {
 
   /** Keeps what an agent noted in the finished results of one job. Under one name only the last counts: each result is made
    * by itself, so real Claude and Codex noted a new "Running total" with every result. Returns how many were kept, and how many didn't fit. */
-  keep(team: number, agent: number, run: number, notes: NewNote[]): { kept: number; full: number } {
+  keep(team: number, agent: number, run: number, notes: NewNote[], client: boolean): { kept: number; full: number } {
     const all = this.own(team);
     let mine = all.filter((d) => d.agent_id !== null).length;
     const out = { kept: 0, full: 0 };
@@ -146,7 +153,7 @@ export class Documents {
         continue;
       }
       const title = this.freeTitle(all, n.title);
-      this.add(team, "note", title, n.text, agent, run);
+      this.add(team, "note", title, n.text, agent, run, client);
       all.push({ title });
       mine++;
       out.kept++;
@@ -274,10 +281,10 @@ export class Documents {
     return free;
   }
 
-  private add(team: number, kind: DocumentKind, title: string, written: string, agent: number | null, run: number | null): number {
+  private add(team: number, kind: DocumentKind, title: string, written: string, agent: number | null, run: number | null, client: boolean | null = null): number {
     // Counted over removed ones too, so a number never comes back.
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM documents WHERE team_id = ?", team)[0].id);
-    this.sql("INSERT INTO documents (team_id, id, kind, title, text, version, agent_id, run_id, changed_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)", team, id, kind, title, written, agent, run, this.now());
+    this.sql("INSERT INTO documents (team_id, id, kind, title, text, version, agent_id, run_id, changed_at, client) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)", team, id, kind, title, written, agent, run, this.now(), client === null ? null : Number(client));
     return id;
   }
 }

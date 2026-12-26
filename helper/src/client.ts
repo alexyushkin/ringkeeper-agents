@@ -1,5 +1,5 @@
 // Talks to the home. Every call either has the home's clear answer, or counts as not answered and is sent again later.
-import type { Ending, FinishJob, Found, GiveBack, MadePart, NextAnswer, SaveAnswer, SaveItem, Seen, StartAnswer, ToolReport } from "../../home/src/shared/types.ts";
+import type { Ending, FinishJob, Found, GiveBack, MadePart, NextAnswer, RowsAnswer, RowsAsk, SaveAnswer, SaveItem, Seen, StartAnswer, ToolReport } from "../../home/src/shared/types.ts";
 import type { Model } from "../../home/src/shared/models.ts";
 import { AT_ONCE } from "./store.ts";
 import type { Settings } from "./store.ts";
@@ -73,7 +73,7 @@ export class HomeClient {
    * and hears which it has now.
    * `holding`: the jobs it is at. Any other the home thinks it has, it gets again.
    * `can`: changes: it can make an approved change now. full: it has no room for another job. models: which models its AIs have. */
-  next = (started = false, holding: number[] = [], can: { changes?: boolean; full?: boolean; models?: Record<string, Model[]> } = {}) => this.ask<NextAnswer>("next", { started, holding, ...(started ? { ais: this.settings.ais } : {}), knows: ["events", "models", "effort", "pictures", "painters"], ...can }, STATUSES.next);
+  next = (started = false, holding: number[] = [], can: { changes?: boolean; full?: boolean; models?: Record<string, Model[]> } = {}) => this.ask<NextAnswer>("next", { started, holding, ...(started ? { ais: this.settings.ais } : {}), knows: ["events", "models", "effort", "pictures", "painters", "lists"], ...can }, STATUSES.next);
   /** Writes down in the home that this computer makes a change now, and gets its details. `before`: whether it was there already. */
   start = (change: number, before?: Seen) => this.ask<StartAnswer>("start", { change, ...(before ? { before } : {}) }, ["go", "moved"]);
   /** What it found when it looked for a change that may have gone through. */
@@ -84,6 +84,8 @@ export class HomeClient {
   giveBack = (b: GiveBack, cancel?: AbortSignal) => this.ask<SaveAnswer>("give-back", b, STATUSES.save, cancel);
   /** What this computer can reach in Ringkeeper Connect. */
   tell = (b: ToolReport) => this.ask<{ status: "saved" }>("tools", b, ["saved"]);
+  /** Rows of a list this job may ask. */
+  rows = (b: RowsAsk, cancel?: AbortSignal) => this.ask<RowsAnswer>("rows", b, ["ok", "no", "moved"], cancel);
   /** A picture this job was given. gone: the user removed it or took it back. */
   picture = (job: number, handover: number, n: number) => this.ask<{ status: "ok"; data: string } | { status: "gone" | "moved" }>("picture", { job, handover, n }, ["ok", "gone", "moved"]);
   /** One part of a picture an AI made here, and one of a picture made for another job. */
