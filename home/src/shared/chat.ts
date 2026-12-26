@@ -67,6 +67,8 @@ export interface ChatQuestion {
   paint?: boolean;
   /** It holds something from Google, so nobody on the way may keep it. */
   google?: boolean;
+  /** Whether it has to finish now, without its tools. */
+  enough?(): boolean;
   /** Does what a tool does, and gives back what the AI may see. It never throws for something the AI did wrong. */
   use(name: string, input: unknown): Promise<string>;
 }
@@ -368,7 +370,7 @@ export async function chat(s: Service, asks: ChatQuestion, send: Send, signal: A
     const messages: Json[] = [!isLocal(s)
       ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/${pictureKind(p.data) ?? "jpeg"};base64,${p.data}` } }))] : text }
       : { role: "user", content: text, ...(q.pictures.length ? { images: q.pictures.map((p) => p.data) } : {}) }];
-    for (let round = 0; q.tools.length && round < ROUNDS; round++) {
+    for (let round = 0; q.tools.length && round < ROUNDS && !q.enough?.(); round++) {
       const t = await one(messages, false);
       messages.push(t.message);
       if (!t.calls.length) {

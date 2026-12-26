@@ -1,6 +1,6 @@
 // The home's own work, for when no computer is on: it asks an AI with a key the user added for exactly that.
-// To the rest of the home it is a computer called "Your home", so every rule for computers holds for it too. It can't open
-// web pages, reach a client's tools or make a change, so jobs that need one of those wait for a computer.
+// To the rest of the home it is a computer called "Your home", so every rule for computers holds for it too. It can open
+// public web pages. It can't reach a client's tools or make a change, so jobs that need one of those wait for a computer.
 import type { Core } from "./core.ts";
 import type { KeyRing, KeyStore } from "./google.ts";
 import { NOWHERE, seal, unseal, unsealable } from "./sealed.ts";
@@ -11,10 +11,14 @@ import { isCounted, vendorModel, vendorOf, wrongKey } from "./shared/vendors.ts"
 import type { ChatEnd, Send, Service, Used } from "./shared/chat.ts";
 import type { Effort } from "./shared/models.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
+import { Pages, readsWeb, sameWay } from "./shared/pages.ts";
+import type { Way } from "./shared/pages.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
-import { EVENT_TITLE, MADE_PART } from "./shared/types.ts";
-import type { GiveBack, Item, Job } from "./shared/types.ts";
+import { desk } from "./shared/tool.ts";
+import { EVENT_TITLE, MADE_PART, WEB } from "./shared/types.ts";
+import type { GiveBack, Item, Job, UsedAction } from "./shared/types.ts";
+import { INTERNET, counted } from "./web.ts";
 
 const MINUTE = 60_000;
 /** One step takes at most this long. */
@@ -38,6 +42,8 @@ export interface OwnParts {
   online: () => number[];
   now: () => number;
   send?: Send;
+  /** How web pages are reached. Tests put a made-up internet here. */
+  way?: Way;
   /** For tests only: made-up AIs on the same computer, in place of every service. */
   url?: string;
 }
@@ -48,7 +54,7 @@ export class OwnWork {
   private readonly parts: OwnParts;
   private readonly send: Send;
   /** What it is at. A job has many steps, and each one is started by itself. */
-  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort } | null = null;
+  private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort; /** What its last step read on the web. */ web?: Pages; used?: UsedAction } | null = null;
   private opened: { sealed: string; key: string }[] = [];
   /** Stops the question that is open now. */
   private stop: AbortController | null = null;
@@ -196,15 +202,19 @@ export class OwnWork {
 
   private async ask(job: Job, signal: AbortSignal): Promise<ChatEnd> {
     const { core, ring } = this.parts, ai = job.ai!;
+    const { send, way, enough } = counted(this.send, this.parts.way ?? INTERNET);
+    this.at!.web = this.at!.used = undefined;
+    // The home never puts a client's tools on such a list, and never both. Checked again here, because it would let a page reach the client's data.
+    if ([...(job.tools ?? []), ...(job.asks ?? [])].some((n) => n !== WEB)) return { status: "failed", message: "This job needs a client's tools, which your home doesn't have." };
     const key = await this.key(ai);
     if (!key) return { status: "trouble", what: "key_refused", detail: `Your home can't open the ${ai} key it keeps. Add the key again.` };
     const s = this.service(ai, job.model || (core.ownKey(ai)?.model ?? ""), key);
     this.at!.model = s.model;
     // One it doesn't know the price of is never asked.
-    const unknown = vendorOf(ai) && (await fits(s, this.send, signal));
+    const unknown = vendorOf(ai) && (await fits(s, send, signal));
     if (unknown) return { status: "failed", what: "model", message: unknown };
     this.at!.effort = undefined;
-    const wrong = await look(s, this.send, signal);
+    const wrong = await look(s, send, signal);
     if (wrong) return job.model ? chosenOnly(wrong) : wrong;
     const pictures: { name: string; data: string }[] = [];
     const brief = briefFor(job);
@@ -224,14 +234,29 @@ export class OwnWork {
       }
       pictures.push({ name: file, data });
     }
-    const effort = job.effort && (await effortFor(s, job.effort, this.send, signal));
+    const effort = job.effort && (await effortFor(s, job.effort, send, signal));
     if (effort) this.at!.effort = s.effort = effort;
+    const web = readsWeb(job) ? new Pages(job, way) : null;
+    if (web) {
+      this.at!.web = web;
+      brief.web.open = web.tool.web!;
+    }
+    const use = desk(web ? [web.tool] : [], signal, this.opened.map((o) => o.key), (_, worked, hidden) => {
+      const u = (this.at!.used ??= { action: WEB, times: 0, failed: 0, hidden: {} });
+      u.times++;
+      if (!worked) u.failed++;
+      for (const [kind, n] of Object.entries(hidden)) u.hidden[kind] = (u.hidden[kind] ?? 0) + n;
+    });
     const { name, shape } = shapeFor(brief);
-    const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, paint: !!brief.picture, tools: [], use: async () => "" }, this.send, signal, (u: Used) => core.ownUsed(0, u));
+    const end = await chat(s, { text: question(brief), pictures, answer: { name, shape }, google: !!brief.google, paint: !!brief.picture, enough,
+      tools: web ? [{ name: web.tool.name, about: web.tool.about, input: { type: "object", ...web.tool.input, additionalProperties: false } }] : [], use: async (name, input) => (await use(name, input)).text }, send, signal, (u: Used) => core.ownUsed(0, u));
     return job.model && end.status !== "ok" ? chosenOnly(end) : end;
   }
 
   private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: job.ai!, ...(this.at?.model ? { model: this.at.model } : {}), ...(this.at?.effort ? { effort: this.at.effort } : {}) });
+
+  /** What was looked up in this step, for the user. */
+  private used = () => (this.at?.used ? { used: [this.at.used] } : {});
 
   /** Tells the home. Whatever it can't use counts as a failure, so the same mistake doesn't go on forever. */
   private async tell(name: string, fn: () => { status: string; message: string }, last: boolean): Promise<boolean> {
@@ -245,8 +270,9 @@ export class OwnWork {
 
   private async giveBack(job: Job, how: Pick<GiveBack, "why" | "what" | "until" | "message">, detail?: string): Promise<boolean> {
     const { core, ring } = this.parts;
+    const sent = { ...this.stamp(job), ...how, ...this.used() };
     this.at = null;
-    await ring.call(core, "giveBack", () => core.ownGivesBack({ ...this.stamp(job), ...how }, detail));
+    await ring.call(core, "giveBack", () => core.ownGivesBack(sent, detail));
     return true;
   }
 
@@ -259,19 +285,19 @@ export class OwnWork {
       const value = hideSecretsIn(end.value, this.opened.map((o) => o.key));
       if (job.kind === "lead") {
         const move = readMove(job.design ? proposed(value) : value);
-        return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), move }), true);
+        return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), move, ...this.used() }), true);
       }
       if (job.kind === "review") {
         const verdicts = readVerdicts((value as { verdicts?: unknown } | null)?.verdicts, (job.check ?? []).map((c) => c.n));
-        return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), verdicts }), true);
+        return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), verdicts, ...this.used() }), true);
       }
       const [n] = this.at!.left;
       const read = [...(job.event === undefined ? [] : [EVENT_TITLE]), ...(job.reads ?? []).map((r) => r.title)];
-      // It opened no page and used no tool. Only what the job was given can be a source.
+      // Only what the job was given, or a page that was opened here, can be a source.
       const passed = [...job.results.flatMap((r) => r.items), ...job.done, ...(job.fix ?? [])].flatMap((i) => i.sources);
       const item: Item = readItem(value, [...read, ...passed.filter((s) => !s.url).map((s) => s.title)]);
-      keepSources(item, (s) => (s.url ? passed.some((p) => p.url === s.url) : read.includes(s.title) || passed.some((p) => !p.url && p.title === s.title)));
-      for (const s of item.sources) if (s.url) s.readAt = passed.find((p) => p.url === s.url)!.readAt;
+      for (const s of item.sources) if (s.url) s.readAt = this.at!.web?.readAt(s.url, "") || passed.find((p) => p.url && sameWay(p.url) === sameWay(s.url))?.readAt || "";
+      keepSources(item, (s) => (s.url ? !!s.readAt : read.includes(s.title) || passed.some((p) => !p.url && p.title === s.title)));
       if (job.picture && !end.picture && !job.fix?.some((f) => f.n === n && f.picture)) return await this.giveBack(job, { why: "failed", message: `${job.ai} made no picture.` });
       // Whole numbers of three bytes, so each part is base64 by itself.
       const size = (MADE_PART / 3) * 4, parts = end.picture ? Math.ceil(end.picture.length / size) : 0;
@@ -287,7 +313,7 @@ export class OwnWork {
       job.done.push({ ...item, n, member: job.member.name, helper: "", ai: job.ai!, savedAt: 0 });
       job.decisions.push(...item.decisions);
       job.questions.push(...item.questions);
-      return await this.tell("save", () => core.save(this.at!.id, { ...this.stamp(job), n, item, ...(parts ? { parts } : {}) }), false);
+      return await this.tell("save", () => core.save(this.at!.id, { ...this.stamp(job), n, item, ...(parts ? { parts } : {}), ...this.used() }), false);
     } catch (e) {
       if (!(e instanceof Problem)) throw e;
       return this.giveBack(job, { why: "failed", message: `The AI's answer couldn't be used. ${e.message}` });

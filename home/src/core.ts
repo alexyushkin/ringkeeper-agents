@@ -12,6 +12,7 @@ import { DATA, HOME_FILE, OLDEST_DATA, SAVED, SavedHome, damaged } from "./saved
 import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
 import type { Arrived } from "./starts.ts";
+import { toPdf } from "./shared/pages.ts";
 import { fromFile, readPlan } from "./shared/plan.ts";
 import type { TeamPlan } from "./shared/plan.ts";
 import { STARTERS } from "./starters.ts";
@@ -910,8 +911,8 @@ export class Core {
   /** Why the home doesn't do this itself, for a job that no computer can do now. */
   private ownWhy(t: Row, h: Row): string {
     const ways = this.waysFor(t).ways;
-    if (this.toolsOf(t).length) return "Your home can't do it by itself, because it may need the web or a client's tools.";
-    if (this.linksToCheck(t)) return "Your home can't do it by itself, because it can't open the links that have to be checked.";
+    if (this.toolsOf(t).some((n) => n !== WEB)) return "Your home can't do it by itself, because it may need a client's tools.";
+    if (this.pdfToRead(t)) return "Your home can't do it by itself, because it can't read PDFs from the web.";
     if (!this.reaches(Number(h.id), t)) return "";
     const has = aisOf(h), mine = [...new Set(ways.map((w) => w.ai))].filter((ai) => has.includes(ai));
     if (!mine.length) return this.agentOf(t).main_ai === "any" ? "" : `Your home can't do it by itself, because it only has ${and(has)}. To let it, choose "Any AI" for ${this.memberName(t)} on the team's page, under Change.`;
@@ -1857,8 +1858,11 @@ export class Core {
     return [...this.newest(t).values()].filter((p) => p.state === "new").filter((p, i) => i < most && ((size += String(p.item).length) <= CHECK_AT_ONCE || i === 0));
   }
 
-  private linksToCheck(t: Row): boolean {
-    return t.kind === "review" && this.toCheck(this.task(t.checks)!).some((p) => this.doneItem(t, p).sources.some((s) => s.url));
+  /** Whether its web part leads to a PDF: one the user or the lead named, or the source of a result to check. */
+  private pdfToRead(t: Row): boolean {
+    if (t.kind !== "review") return this.toolsOf(t).includes(WEB) && toPdf(`${this.sql("SELECT request FROM runs WHERE id = ?", t.run_id)[0].request}\n${t.title}\n${t.instructions}`);
+    const job = this.task(t.checks)!;
+    return this.teams.toolsListed(job.gets).includes(WEB) && this.toCheck(job).some((p) => this.doneItem(t, p).sources.some((s) => toPdf(s.url)));
   }
 
   private reviewed(t: Row, helperId: number, ai: string, sent: unknown): SaveAnswer {
@@ -2370,8 +2374,8 @@ export class Core {
   /** Whether the user lets this computer have the job, and it has everything the job may use, for the job's own client. */
   private reaches(helper: number, t: Row, anyVersion = false): boolean {
     if (!allowed(this.tiesOf(t), helper) || (!anyVersion && this.tooOld(helper, t))) return false;
-    // The home has no tools at all. Whoever checks a result with links should be able to open them.
-    if (helper === this.own()?.id) return !this.toolsOf(t).length && !this.linksToCheck(t) && this.madeSize(t) <= OWN_PICTURES;
+    // The home itself has only the web, and can't read PDFs.
+    if (helper === this.own()?.id) return this.toolsOf(t).every((n) => n === WEB) && !this.pdfToRead(t) && this.madeSize(t) <= OWN_PICTURES;
     // Every computer reaches the web by itself.
     const [look, ask] = (["tools", "asks"] as const).map((kind) => this.teams.jobTools(Number(t.agent_id), t.gets, kind).filter((n) => n !== WEB));
     if (!look.length && !ask.length) return true;

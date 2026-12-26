@@ -89,7 +89,7 @@ Work waits, and the page says for which computer. Or your home goes on by itself
 
 A ChatGPT or Claude plan can't do this. Each works only in its own program on a computer. A key is paid for by use, apart from any plan.
 
-It starts once no computer that could do the job has been on for a minute. It can't read the web, use a client's tools or change anything, so such work still waits for a computer. The page shows what it cost this month. This too has only been tried with made-up services. It works for agents set to **Any AI**, or to an AI your home has a key for.
+It starts once no computer that could do the job has been on for a minute. A member with **The web** can open public pages there too, but can't search, and PDFs from the web wait for a computer. So does work that needs a client's tools or changes something. A site your home opens can see your home's address, because Cloudflare adds it. The page shows what it cost this month. This too has only been tried with made-up services. It works for agents set to **Any AI**, or to an AI your home has a key for.
 
 ## The web
 

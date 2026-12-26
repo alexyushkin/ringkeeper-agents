@@ -78,7 +78,7 @@ Your home has a team to start with. Write what it should do and press **Ask the 
   3. Press **Make a key**. Make one just for this on the page that opens, and copy it.
   4. Paste it, write how many dollars it may spend, and press **Add the key**.
 
-  You can add several. Such work can't read the web or use a client's tools. It is for agents set to **Any AI**, or to an AI your home has a key for.
+  You can add several. Such work can open public web pages, but can't search the web, read PDFs from it or use a client's tools. It is for agents set to **Any AI**, or to an AI your home has a key for.
 
 ## On your phone
 

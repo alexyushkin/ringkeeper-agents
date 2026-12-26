@@ -440,7 +440,7 @@ function ownForm(o, ai) {
   const seen = (which) => now ? {} : { after: "ai", when: (i) => all.some((a) => a.ai === i.ai.value && which(a)) }, some = (which) => all.some(which);
   const router = (a) => a.ai === "OpenRouter", counted = (a) => a.counted, clients = (a) => !a.learns;
   form(now ? "The " + ai + " key" : "Work without a computer", "#/", now ? "Save" : "Add the key", [
-    { note: "When no computer that could do a job is on for a minute, your home asks the AI itself. It can't read the web, use a client's tools or change anything, so such work still waits for a computer." },
+    { note: "When no computer that could do a job is on for a minute, your home asks the AI itself. A member who may use the web can then open public pages too, but not search or read PDFs there, and a site can see the address of your home. Work that needs a client's tools, or changes something, still waits for a computer." },
     now ? null : { name: "ai", label: "AI", value: all[0].ai, options: all.map((a) => ({ value: a.ai, text: OWN_NAMES[a.ai] || a.ai })), hint: "A ChatGPT or Claude plan can't do this: each works only in its own program on a computer. A key is paid for by use, apart from any plan." },
     ...all.map((a) => ({ note: [a.data + " ", el("a", { href: a.page, target: "_blank", rel: "noopener noreferrer" }, "Make a key")], ...seen((x) => x === a) })),
     { name: "key", label: "Key", type: "password", max: 1000, optional: !!now, hint: (now ? "Leave this empty to keep the one that is there. " : "Make one just for this. ") + "Your home keeps it locked and never shows it again." },
@@ -1177,7 +1177,7 @@ function toolsForm(t, a) {
   form("What " + a.name + " can use", "#/team/" + t.id, "Save", [
     { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length + a.accounts.length ? "client" : "none", options: kinds,
       hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
-    { note: "Searches the web and opens public pages, on whichever computer does the job. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
+    { note: "Searches the web and opens public pages, on whichever computer does the job. While none is on, your home can open pages with a key of its own. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
     { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval."), ...later },
     ...(all.some((o) => o.google) ? [{ note: "Google allows keeping what its tools find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The same happens when Google is disconnected. Copy what you need before.", ...later }] : []),
     ...accounts.flatMap((x) => [

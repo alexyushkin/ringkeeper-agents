@@ -437,34 +437,6 @@ describe("computers come first", () => {
     assert.equal(router.questions.length, 1);
   });
 
-  test("a job that may need the web waits for a computer", async () => {
-    await add();
-    const mia = core.teamPage(1)!.agents.find((x) => x.role === "member")!;
-    core.edit("save-tools", { team: 1, agent: mia.id, before: { tools: mia.tools, asks: mia.asks }, tools: ["web"], asks: [] });
-    const run = ask();
-    await works();
-    assert.equal(router.questions.length, 1, "only the lead's plan");
-    assert.match(waits(run), /^No computer is added yet\. Add one to start\. Your home can't do it by itself, because it may need the web or a client's tools\.$/);
-    const a = pair("Office PC", "Claude");
-    on = [a];
-    assert.equal(core.next(a, false, [], on).status, "job");
-  });
-
-  test("a check of results with links waits for a computer, which can open them", async () => {
-    await add();
-    core.edit("add-reviewer", { team: 1 });
-    const a = pair("Office PC", "Claude");
-    on = [a];
-    const run = ask();
-    lead(a, 1);
-    const { job } = core.next(a, false, [], on) as { job: Job };
-    core.save(a, { job: job.id, handover: job.handover, ai: "Claude", n: 1, item: { title: "R1", text: "T", points: [], sources: [{ url: "https://shop.example/flour", title: "A shop", readAt: "2027-01-04T08:00:00Z" }], decisions: [], questions: [] } });
-    core.finish(a, { job: job.id, handover: job.handover, ai: "Claude" });
-    on = [];
-    assert.equal(await own.due(), null);
-    assert.match(waits(run), /Office PC, which is offline.*Your home can't do it by itself, because it can't open the links that have to be checked\.$/);
-  });
-
   test("a member that is tied to a computer is never done by the home", async () => {
     await add();
     const a = pair("Office PC", "Claude");

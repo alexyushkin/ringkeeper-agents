@@ -2,6 +2,15 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.14
+
+- **Agents can read the web while every computer is off.** A member with **The web** now opens public pages from your home too, once your home has a key of its own under **When no computer is on**. There is nothing new to set.
+- **The reviewer checks such results there as well.** It opens only the links of the results it checks.
+- **What still waits for a computer:** searching with Claude, PDFs from the web, and everything that needs a client's tools or changes something.
+- A site that your home opens can see your home's address, because Cloudflare adds it.
+
+This was tried with a made-up AI and one real page, not with a real AI yet. Update your home first, then the app on your computers.
+
 ## 0.1.13
 
 - **Pictures without Codex, and with every computer off.** With an OpenRouter key, a member that can make pictures gets them there for about 3 cents each. Choose OpenRouter as its AI or as a backup, under **Change** on the team's page. No real picture has been made this way yet.
