@@ -96,8 +96,8 @@ With these choices:
 **The order after 0.1.16, decided on December 26, 2026.** It takes the place of what was left of the order above. Before each real test the owner hears the number of questions and says yes.
 
 1. **The Notion try**, only looking, in the owner's own account. It was agreed before, and every client account depends on the same way in.
-2. **A real pilot with what 0.1.16 has.** Ten companies of one trade in one state, for the owner's own work: a lead, a researcher with the web on Claude, and a reviewer. Public sources only, nobody is contacted and nothing goes into another tool. The owner checks all ten by hand, and what was wrong, missing or repeated is written down. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
-3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same companies again, and leaves a text instead of rows.
+2. **A real pilot with what 0.1.16 has**, in the owner's own home. What it looks for and its rules stay in that team's instructions, never in this repo. A lead, a researcher with the web on Claude, and a reviewer: at most 30 questions, public sources only, nobody is contacted, nothing goes into another tool, and the owner checks every result by hand. No real AI has searched or read the web for a team yet, so this comes before more is built on it.
+3. **Lists, as one version.** A team keeps notes from one run to the next, but no table. So every run starts from nothing, may find the same things again, and leaves a text instead of rows.
 4. **The pilot again on a schedule, for three days, with a list.** It passes if there are no duplicates, no finished work is repeated, and at least 9 of 10 rows the owner checks are right.
 5. **Then the next feature is proposed from what went wrong**: fixed steps the lead can't skip, a goal with progress, or search without Claude. Each only if the pilot shows the need.
 
@@ -105,39 +105,31 @@ With these choices:
 
 **No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
 
-**What a list has to do:**
+**Lists, as the owner decided them on December 26, 2026:**
 
-- A team has a list with columns the owner chooses, one row for each thing. The columns are suggested from a description. Code finds duplicates by one chosen column, not an AI.
-- Each row keeps its sources, when it was checked, and whether it is confirmed, assumed or unknown.
-- Code checks every row before it is saved. A finished row isn't made again after a stop or a switch to a backup.
-- Agents get only the rows they need. Text in a row is information, never an instruction.
-- Each list is marked public or client. A member with the web never sees a client list.
-- Work that read from Google saves nothing to a list.
-- The owner can see, edit, delete and export rows as CSV. A team's file has the columns, never the rows.
-- **Code cleans values up before it looks for duplicates**, and keeps each one as it was found for showing. Web addresses: without http or https, www, capitals and, for a company's website, anything after the domain. Phone numbers: digits only, with the same country code. Names: without capitals, extra spaces and endings such as Inc or LLC.
-- **If only the name matches, or the column is empty, nothing is merged.** The owner sees both rows and is asked.
-- **A new fact about something in the list updates its row.** The old value, its source and its date are kept, so the owner sees what changed and can undo it. An assumed value never replaces a confirmed one, and nothing replaces what the owner typed. If two confirmed values disagree, the current one stays and the owner sees both.
-- **Agents can ask for rows by any column**, such as place, status or date checked. The home filters, sends only the rows that match, up to a limit, and says how many more there are. The filter never reaches a list the agent may not see.
+1. **They work for any subject.** The owner chooses the columns, one row for each thing, and they are suggested from a description. No columns for one trade are built in. Tests use a made-up bakery's suppliers.
+2. **Each value has a mark:** "From a source", "Assumed", "Unknown" or "Checked by you". Only the owner sets the last one. Nothing says "confirmed", because the app only knows that a page was opened. The reviewer doesn't see the marks, as with results today.
+3. **Code finds duplicates by one chosen column, not an AI**, and cleans values up first. A company's website: only the domain, without www. Phone numbers: digits only, with the same country code, and the list has one country. Names: without capitals, extra spaces and endings such as Inc or LLC. The value is shown as it was found. A page on a social network or in a directory doesn't count as a company's website.
+4. **If only the name matches, or the column is empty, nothing is merged.** Both rows are saved and marked, and the question waits under "Needs you". The answer is remembered.
+5. **A new fact updates its row.** A newer value from a source may replace an older one from a source, or an assumed one. An assumed value never replaces one from a source. If the new source is older or has no date, the current value stays and the owner sees both. Nothing replaces what the owner typed or checked.
+6. **Old values stay in the history** with their source and date, and the owner can undo a change. A deleted row isn't added again.
+7. **Agents can ask for rows by any column.** The home filters, sends only the rows that match, up to a limit, and says how many more there are. The job lists which lists its member may ask, and the home checks that at every question.
+8. **A job that adds rows gets only the part of the duplicate column that fits it**, up to a limit. Code still checks every new row against the whole list before saving.
+9. **A row is saved once the reviewer passed it**, without a yes for each one. Changes in a client's tools still need one every time. A finished row isn't made again after a stop or a switch to a backup.
+10. **A member with the web never gets client results, notes or lists.** A job that had client data saves only to client lists. A team with both kinds of members gets a warning on its page: the lead could still pass client data on in its own words.
 
-**Tests with made-up data, at least:** the same company with and without www, two companies with the same name, a row with no website, and an update that arrives twice. Also two companies that only have a page on the same social network, a page whose value changed, a deleted row that is found again, and a member with the web that asks for a client list.
+Work that read from Google saves nothing to a list. Text in a row is information, never an instruction. The owner can see, edit, delete and export rows as CSV. A team's file has the columns, never the rows.
 
-**Where that meets what is there.** Found by reading the code before building. These are suggestions until the owner says yes:
+**Tests, at least:** the same company with and without www, two companies with the same name, a row with no website, the same update arriving twice, an older source arriving after a newer one, and a stop halfway through a list. Also two companies on the same social network, a deleted row that is found again, and a member with the web that asks for a client list.
 
-- **The mark alone doesn't keep client data from the web.** Today a member with the web can be given the results of a member who used the client's tools, and notes that one wrote. The same would happen with a client list. Suggested: the home never gives those to a member with the web. What the lead writes into a job in its own words stays a gap that code can't close.
-- **It can also go the other way.** A member who saw client data could write it into a public list, which a member with the web reads later. Suggested: a job that had the client's tools or a client list saves to client lists only.
-- **Rows are saved without a yes for each one**, like notes today, because a list is inside the home and reaches nobody. Suggested: a row is saved once the reviewer passed it, and the owner can change or delete it. With a yes for each row, a schedule would stop every day.
-- **The reviewer never hears whether a point is checked or assumed.** So it won't see that mark of a row either, only the values and sources.
-- **"Confirmed" can only mean** that a page was really opened and named as the source. Code can't tell whether the page says what the row says. The reviewer looks at that, and the owner's check shows how often it is right.
-- **A company can have a confirmed phone number and an unknown license.** Suggested: the mark stands on each value, and a row shows the weakest one.
-- **To avoid repeats, an agent has to know what is there.** Suggested: a job that adds rows gets only the column for duplicates of all rows, and whole rows only where it has to update them.
-- **Many small companies have only a page on a social network or in a directory.** Without everything after the domain, all of those would be one company. Suggested: for such shared sites, the address doesn't count as the company's website. Then only the name is left, and the owner is asked. The app brings a list of those sites, and it can't be complete.
-- **A phone number often comes without a country code.** Suggested: the list has one country, suggested with the columns. A number that still isn't clear merges nothing.
-- **A new confirmed value and two confirmed values that disagree look the same to code.** Suggested: if the same page now says something else, it is an update. If another page says something else, the current value stays and the owner sees both.
-- **Between two assumed values**, suggested: the newer one counts and the older one is kept. The same value again changes only the date it was checked.
-- **What the owner is asked must not stop the work.** Suggested: both rows are saved and marked, the question waits under "Needs you", and the answer is remembered. So the same two never come up again.
-- **What was undone or deleted would come back with the next run.** Suggested: an undone value counts as typed by the owner, until the owner empties the field. For a deleted row the home remembers its cleaned-up website, or whichever column finds duplicates, and doesn't add it again.
-- **"Each job lists exactly what its member gets, and the home sends nothing else"** stays true. Suggested: the job lists which lists its member may ask, and the home checks that again at every question. The reviewer can't ask, because rows show which values are confirmed.
-- **Asking for rows is new for the helper too.** An older helper gets no such job, as with events and pictures before. An update that arrives twice is noticed the way a result that arrives twice is today.
+**What the code doesn't have yet for this.** Found before building. The suggestions wait for the owner's yes:
+
+- **No source has a date of its own.** The app only knows when a page was read, so rule 5 can't tell which source is older. Suggested: the helper takes the date from the page where it has one. The same page read again later counts as newer. Any other page without a date changes nothing, and the owner sees both.
+- **Three more ways lead client data to a member with the web**, besides results, notes and lists: the request itself, what came with an event, and another team's answer that started the work. Suggested: another team's answer isn't given to such a member if that team had client data. The request and events still are, because the work is often about them, and the warning in rule 10 names them.
+- **Nothing says yet which notes came from client data.** Suggested: new ones are marked. An older note an agent wrote counts as client data if its team has the client's tools. What the owner adds can still be given to any member, as today.
+- **A job always makes as many results as the lead asked for.** That pushes an agent to fill a list with weak rows. Suggested: a result may say that nothing more was found, and that makes no row.
+- **A team without a reviewer** has nobody to pass a row. Suggested: the home's own checks count, as for results today, and the list says that no reviewer looked at the row.
+- **Notes are saved when a whole job is done.** Rows can't wait for that, or a stop would hold back the ones that passed. Each row is saved when it passes.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
