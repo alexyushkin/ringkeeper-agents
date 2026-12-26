@@ -98,6 +98,15 @@ test("from the first window to finished work, a crash, a quit and the next day",
   await picture(d, "ready");
   await d.run("document.querySelector('#phone').scrollIntoView()");
   await picture(d, "phone");
+
+  // An AI with a key that is counted here says where the data goes, and asks for a limit.
+  await d.press("Add or change an AI");
+  await d.run("(() => { const w = document.getElementById('which'); w.value = 'MiniMax'; w.dispatchEvent(new Event('change')); w.scrollIntoView(); })()");
+  await d.see(/never works for a client[\s\S]*Make a key[\s\S]*Key[\s\S]*It may spend at most, in US dollars/);
+  await picture(d, "minimax");
+  await d.press("Save");
+  await d.see(/Choose how much MiniMax may spend/);
+  await d.press("Cancel");
   assert.deepEqual(key().map((h) => h.name), ["Laptop A"]);
 
   // Its key is locked away, and in no file of either.

@@ -67,12 +67,13 @@ The newest version also has files for a Mac. Don't count on them yet: they aren'
 
 ## A key of your own, or a local model
 
-Neither has been tried with the real service yet, only with made-up ones. In `helper/`:
+None of these has been tried with the real service yet, only with made-up ones. In `helper/`:
 
 - `npm run helper -- ai openrouter --model maker/model` uses [OpenRouter](https://openrouter.ai/models). It asks for your key, which stays on this computer. Each question costs money, so the key must have a spending limit. You set it on OpenRouter.
+- `npm run helper -- ai minimax --limit 5` uses MiniMax, and `ai gemini --limit 5` a paid Gemini key. The limit is in US dollars. This computer counts what each question costs and stops before it. `ai gemini-free` uses a free Gemini key. MiniMax and the free key only do your own work, never a client's.
 - `npm run helper -- ai ollama --model name` uses a model on this computer, through [Ollama](https://ollama.com). It is free and nothing leaves the computer, but it needs a strong one.
 
-`npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid key, then the local model.
+`npm run helper -- ai` shows what this computer uses, and `ai remove openrouter` takes one away with its key. Start the helper again after a change. An agent that may use any AI gets your plans first, then the paid keys, then the free ones.
 
 ## From your own Claude
 

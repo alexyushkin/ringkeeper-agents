@@ -1,4 +1,5 @@
-// OpenRouter with the user's key, and Ollama on this computer. The key is kept here and goes to OpenRouter only.
+// OpenRouter, MiniMax and Gemini with the user's key, and Ollama on this computer. A key is kept here and goes to its own
+// vendor only.
 import { readFileSync } from "node:fs";
 import { request as plain } from "node:http";
 import { request as locked } from "node:https";
@@ -10,6 +11,8 @@ import type { Ai } from "./ai.ts";
 import { isEffort, isModel } from "../../home/src/shared/models.ts";
 import type { Effort } from "../../home/src/shared/models.ts";
 import { question, shapeFor } from "../../home/src/shared/question.ts";
+import { isCounted, vendorModel, vendorOf } from "../../home/src/shared/vendors.ts";
+import { purse, spentBy } from "./purse.ts";
 import { noteUse } from "./real-ai.ts";
 import type { Offer } from "./tools.ts";
 
@@ -47,13 +50,12 @@ function ollamaUrl(set = process.env.OLLAMA_HOST ?? ""): string {
   const port = /^(?:https?:\/\/)?[^/]*?:(\d{1,5})\/?$/.exec(set)?.[1] ?? "11434";
   return `http://127.0.0.1:${port}`;
 }
-/** Tests use a made-up OpenRouter on this computer. Nowhere else can be set, because the key would go there. */
-function routerUrl(set = process.env.RINGKEEPER_AGENTS_TEST_OPENROUTER ?? ""): string {
-  return LOCAL.test(set) ? set : OPENROUTER_URL;
-}
+/** Tests use made-up services on this computer. Nowhere else can be set, because the key would go there. */
+const testUrl = (name: string, real: string) => { const set = process.env[name] ?? ""; return LOCAL.test(set) ? set : real; };
 
 export const serviceOf = (name: string, c: Chosen): Service => (name === OPENROUTER
-  ? { name: OPENROUTER, url: routerUrl(), model: c.model, key: c.key ?? "" }
+  ? { name: OPENROUTER, url: testUrl("RINGKEEPER_AGENTS_TEST_OPENROUTER", OPENROUTER_URL), model: c.model, key: c.key ?? "" }
+  : vendorOf(name) ? { name, url: testUrl("RINGKEEPER_AGENTS_TEST_VENDORS", vendorOf(name)!.url), model: c.model || vendorOf(name)!.models[0].id, key: c.key ?? "" }
   : { name: OLLAMA, url: ollamaUrl(), model: c.model, ...(c.context ? { context: c.context } : {}) });
 
 /** The step's tools, reached the same way as by the other AIs' programs, so the same limits hold. */
@@ -80,10 +82,14 @@ export function chatAi(standard: Service, settings: string): Ai {
   const good = new Set<string>();
   /** How hard each model can be told to think, by the model and what was wanted. */
   const efforts = new Map<string, Effort | "">();
+  const vendor = vendorOf(standard.name), counted = isCounted(standard.name);
+  const noLimit = { status: "trouble", what: "unsafe", detail: `${standard.name} has no spending limit on this computer, or what it spent so far can't be read. Choose its limit again.` } as const;
   return {
     name: standard.name,
     ...(standard.name === OLLAMA ? { models: async () => (await installed(standard, send, AbortSignal.timeout(30_000))).filter(isModel).map((id) => ({ id, name: id })) } : {}),
+    ...(vendor ? { models: async () => vendor.models.map(({ id, name }) => ({ id, name })) } : {}),
     async ready() {
+      if (counted && !spentBy(settings, standard.name)) return noLimit;
       const wrong = await look(standard, send, AbortSignal.timeout(30_000));
       return wrong?.status === "trouble" ? wrong : null;
     },
@@ -91,12 +97,14 @@ export function chatAi(standard: Service, settings: string): Ai {
       if (model && !isModel(model)) return { status: "failed", what: "model", message: "That isn't the name of a model." };
       const s = { ...standard, ...(model ? { model } : {}) };
       const signal = AbortSignal.any([asked, AbortSignal.timeout(MINUTES * 60_000)]);
-      const wrong = await look(s, send, signal);
+      // A vendor says with its answer what is wrong.
+      const wrong = vendor ? null : await look(s, send, signal);
       if (wrong) return model ? chosenOnly(wrong) : wrong;
       // The standard one was looked at when it was chosen on this computer.
-      const not = model && !good.has(model) ? await fits(s, send, signal) : "";
-      if (not) return { status: "failed", what: "model", message: not };
+      const not = vendor || (model && !good.has(model)) ? await fits(s, send, signal) : "";
+      if (not) return model ? { status: "failed", what: "model", message: not } : { status: "trouble", what: "unsafe", detail: not };
       if (model) good.add(model);
+      if (counted) s.counted = { price: vendorModel(s.name, s.model)!.price, purse: purse(settings, s.name) };
       if (isEffort(wanted)) {
         const key = `${wanted} ${s.model}`;
         if (!efforts.has(key)) efforts.set(key, await effortFor(s, wanted, send, signal));

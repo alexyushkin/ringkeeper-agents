@@ -35,6 +35,7 @@ The app is for Windows only for now. It stays in the tray and starts when you si
 - **Claude** or **Codex** use your own plan, through the official program. If it isn't on the computer, the app links to how to install it. If it is signed out, press **Sign in**: the program's own window opens, and nobody else sees your sign-in.
   Before a team works for a client, look at one setting: ChatGPT Plus and Pro use what you send for training until you switch off **Improve the model for everyone** in ChatGPT, under **Settings**, **Data controls**. Claude has **Help Improve our AI models** in your account, under **Settings**, **Privacy**.
 - **OpenRouter** takes a key you pay for by use. Give the key a spending limit there. It stays in this computer's own key store.
+- **MiniMax** or **Gemini** can be added later, under **Add or change an AI**, with a key of yours. You choose how much it may spend, and the app counts it and stops before that. MiniMax and a free Gemini key only do your own work, never a client's, because they may learn from what they get. Neither has been tried with the real service yet.
 - **A model on this computer** is free and nothing leaves the computer. It needs [Ollama](https://ollama.com/download) and a strong computer.
 - **Practice AI** is made up and free. It only shows how things work.
 

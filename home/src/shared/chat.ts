@@ -1,5 +1,5 @@
-// An AI that is asked directly, without a program of its own: OpenRouter with the user's key, or Ollama on the same
-// computer. The helper and the home both use this, so it needs nothing from either: whoever uses it says how to send.
+// An AI that is asked directly, without a program of its own: OpenRouter, MiniMax or Gemini with the user's key, or
+// Ollama on the same computer. The helper and the home both use this, so it needs nothing from either: whoever uses it says how to send.
 // Checked on December 25, 2026 against https://openrouter.ai/docs (chat completions, tool calling, structured outputs,
 // provider routing, errors, limits) and https://docs.ollama.com (api/chat, api/tags, context-length, cloud).
 import { upTo } from "./models.ts";
@@ -7,6 +7,7 @@ import type { Effort } from "./models.ts";
 import { costOf, mostFor } from "./spend.ts";
 import type { Price, Purse } from "./spend.ts";
 import type { Trouble } from "./trouble.ts";
+import { vendorModel, vendorOf } from "./vendors.ts";
 
 export const OPENROUTER = "OpenRouter";
 export const OLLAMA = "Ollama";
@@ -29,10 +30,11 @@ export interface Got {
 export type Send = (url: string, how: { method: "GET" | "POST"; headers: Record<string, string>; body?: string }, signal: AbortSignal) => Promise<Got>;
 
 export interface Service {
-  name: typeof OPENROUTER | typeof OLLAMA;
+  /** OpenRouter, Ollama, or one from vendors.ts. */
+  name: string;
   url: string;
   model: string;
-  /** Only OpenRouter needs one. */
+  /** All but Ollama need one. */
   key?: string;
   /** Only for Ollama: how much it keeps in mind at once. */
   context?: number;
@@ -105,6 +107,14 @@ function parsed(text: string): unknown {
 }
 
 const isRouter = (s: Service) => s.name === OPENROUTER;
+const isLocal = (s: Service) => s.name === OLLAMA;
+
+/** MiniMax can say no inside an answer that looks all right: https://platform.minimax.io/docs/api-reference/errorcode. */
+const SAID_INSIDE: Record<number, number> = { 1004: 401, 2049: 401, 1008: 402, 2053: 402, 1002: 429, 2056: 429, 2062: 429, 2064: 503 };
+function saidInside(said: Json | null): number | undefined {
+  const code = object(said?.base_resp)?.status_code;
+  return typeof code !== "number" || code === 0 ? undefined : (SAID_INSIDE[code] ?? 400);
+}
 const headers = (s: Service): Record<string, string> => ({ "Content-Type": "application/json", ...(s.key ? { Authorization: `Bearer ${s.key}` } : {}) });
 
 async function ask(s: Service, path: string, body: Json | null, send: Send, signal: AbortSignal): Promise<Json> {
@@ -113,14 +123,17 @@ async function ask(s: Service, path: string, body: Json | null, send: Send, sign
     got = await send(s.url + path, { method: body ? "POST" : "GET", headers: headers(s), ...(body ? { body: JSON.stringify(body) } : {}) }, signal);
   } catch {
     if (signal.aborted) throw failed(`${s.name} took too long.`);
-    // Nothing listens there: Ollama isn't running. OpenRouter can be back in a moment.
-    if (!isRouter(s)) throw new Ended({ status: "trouble", what: "missing", detail: "Ollama isn't running on this computer. Open it, or install it from ollama.com." });
+    // Nothing listens there: Ollama isn't running. The others can be back in a moment.
+    if (isLocal(s)) throw new Ended({ status: "trouble", what: "missing", detail: "Ollama isn't running on this computer. Open it, or install it from ollama.com." });
     throw new Ended(busy(s));
   }
   const said = object(parsed(got.text));
+  const inside = saidInside(said);
   // OpenRouter can answer "all good" and still report an error inside.
-  if (got.status >= 200 && got.status < 300 && said && !said.error) return said;
-  throw new Ended(wrong(s, got, said), got.status >= 400 && got.status < 500);
+  if (got.status >= 200 && got.status < 300 && said && !said.error && !inside) return said;
+  const no = inside && got.status < 400 ? { ...got, status: inside } : got;
+  // One this app doesn't know may have come after the work, so it isn't taken for free.
+  throw new Ended(wrong(s, no, said), no.status >= 400 && no.status < 500 && inside !== 400);
 }
 
 const busy = (s: Service, wait = BUSY): ChatEnd => ({ status: "limit", what: "down", until: Date.now() + wait, message: `${s.name} doesn't answer right now.` });
@@ -132,7 +145,15 @@ function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
   const code = got.status >= 200 && got.status < 300 ? (inside ?? 502) : got.status;
   const seconds = Number(got.header("retry-after") ?? NaN);
   const wait = seconds > 0 ? Math.min(seconds * 1000, 24 * 3_600_000) : BUSY;
-  if (!isRouter(s)) {
+  if (vendorOf(s.name)) {
+    if (code === 401 || code === 403) return { status: "trouble", what: "key_refused" };
+    if (code === 402) return { status: "limit", message: `The key for ${s.name} has no credit left.` };
+    if (code === 429) return { status: "limit", until: Date.now() + wait, message: `${s.name} takes no more questions from this key for now.` };
+    if ([408, 500, 502, 503, 504, 524, 529].includes(code)) return busy(s, wait);
+    if (code === 404) return notThis(`${s.name} doesn't have the model ${s.model}. Choose another model.`);
+    return { status: "failed", message: `${s.name} didn't take the question.` };
+  }
+  if (isLocal(s)) {
     if (code === 404) return notThis(`Ollama doesn't have the model ${s.model} on this computer. Get it with: ollama pull ${s.model}`, "missing");
     if (code === 401 || code === 402 || code === 403) return notThis("Ollama wants a sign-in for this model, so it doesn't run on this computer. Choose one that does.");
     if (code === 429 || code === 503) return busy(s, wait);
@@ -157,14 +178,37 @@ function callsIn(message: Json): Call[] {
 
 const toolList = (tools: ChatTool[]) => tools.map((t) => ({ type: "function", function: { name: t.name, description: t.about, parameters: t.input } }));
 
+const shapeOf = (q: ChatQuestion) => ({ type: "json_schema", json_schema: { name: q.answer.name, strict: true, schema: q.answer.shape } });
+
+/** One question to MiniMax or Gemini. Only what their own pages name is sent. */
+async function vendorTurn(s: Service, q: ChatQuestion, messages: Json[], finish: boolean, send: Send, signal: AbortSignal): Promise<Turn> {
+  const { shapes } = vendorOf(s.name)!;
+  const got = await ask(s, "/chat/completions", {
+    model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT, ...(s.effort ? { reasoning_effort: s.effort } : {}),
+    ...(q.tools.length ? { tools: toolList(q.tools), ...(shapes ? { tool_choice: finish ? "none" : "auto" } : {}) } : {}),
+    ...(finish && shapes ? { response_format: shapeOf(q) } : {}),
+  }, send, signal);
+  const choice = object(Array.isArray(got.choices) ? got.choices[0] : null), message = object(choice?.message);
+  if (!message) throw failed(`${s.name}'s answer wasn't complete.`);
+  const u = object(got.usage) ?? {}, input = known(u.prompt_tokens), all = known(u.total_tokens), out = known(u.completion_tokens);
+  return {
+    // Whole, as it came: both want what they were thinking back when their tools have answered.
+    message: { ...message, role: "assistant" },
+    text: typeof message.content === "string" ? message.content : "", calls: finish ? [] : callsIn(message), cut: choice!.finish_reason === "length",
+    // Neither page says whether the thinking is in the number for what came out. The whole always holds it.
+    used: { input, cached: known(object(u.prompt_tokens_details)?.cached_tokens), output: out === undefined ? undefined : Math.max(out, (all ?? 0) - (input ?? 0)) },
+  };
+}
+
 /** One question to the service. `finish`: no tools any more, only the answer in its shape. */
 async function turn(s: Service, q: ChatQuestion, messages: Json[], finish: boolean, send: Send, signal: AbortSignal): Promise<Turn> {
+  if (vendorOf(s.name)) return vendorTurn(s, q, messages, finish, send, signal);
   if (isRouter(s)) {
     const got = await ask(s, "/chat/completions", {
       model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT, ...(s.effort ? { reasoning: { effort: s.effort } } : {}),
       // Every question of a talk with tools has to list them.
       ...(q.tools.length ? { tools: toolList(q.tools), tool_choice: finish ? "none" : "auto" } : {}),
-      ...(finish ? { response_format: { type: "json_schema", json_schema: { name: q.answer.name, strict: true, schema: q.answer.shape } } } : {}),
+      ...(finish ? { response_format: shapeOf(q) } : {}),
       // Nobody who keeps the questions or learns from them, and nobody who would leave a part of this out.
       provider: { data_collection: "deny", require_parameters: true, ...(q.google ? { zdr: true } : {}) },
     }, send, signal);
@@ -207,7 +251,7 @@ function answerIn(text: string, shape: object): unknown {
   return v && needs.every((k) => Object.hasOwn(v, k)) ? v : undefined;
 }
 
-const toolAnswer = (s: Service, c: Call, content: string): Json => (isRouter(s) ? { role: "tool", tool_call_id: c.id ?? "", content } : { role: "tool", tool_name: c.name, content });
+const toolAnswer = (s: Service, c: Call, content: string): Json => (!isLocal(s) ? { role: "tool", tool_call_id: c.id ?? "", content } : { role: "tool", tool_name: c.name, content });
 
 /** Sets aside the most a question can cost, or ends here when the user's limit doesn't allow it. */
 function setAside(s: Service, q: ChatQuestion, messages: Json[]): string {
@@ -246,7 +290,7 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
   };
   try {
     const text = `${q.text}${q.pictures.length ? `\n\nThe pictures are attached, in this order: ${q.pictures.map((p) => p.name).join(", ")}.` : ""}\n\nYour answer is one JSON object of this shape, and nothing else:\n${JSON.stringify(q.answer.shape)}`;
-    const messages: Json[] = [isRouter(s)
+    const messages: Json[] = [!isLocal(s)
       ? { role: "user", content: q.pictures.length ? [{ type: "text", text }, ...q.pictures.map((p) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${p.data}` } }))] : text }
       : { role: "user", content: text, ...(q.pictures.length ? { images: q.pictures.map((p) => p.data) } : {}) }];
     for (let round = 0; q.tools.length && round < ROUNDS; round++) {
@@ -264,7 +308,11 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
       }
     }
     if (q.tools.length) messages.push({ role: "user", content: "Now give your answer, in the shape you were told. You have no tools any more. Say what is missing." });
-    const value = answerIn((await one(messages, true)).text, q.answer.shape);
+    let value = answerIn((await one(messages, true)).text, q.answer.shape);
+    if (value === undefined && vendorOf(s.name)?.shapes === false) {
+      messages.push({ role: "user", content: "That wasn't the answer. Write only one JSON object of the shape you were told, without any other words, and use no tools." });
+      value = answerIn((await one(messages, true)).text, q.answer.shape);
+    }
     return value === undefined ? { status: "failed", message: `${s.name}'s answer wasn't readable.` } : { status: "ok", value };
   } catch (e) {
     if (e instanceof Ended) return e.end;
@@ -277,6 +325,10 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
 /** Whether it can be used, without asking the AI anything. null: all good. */
 export async function look(s: Service, send: Send, signal: AbortSignal): Promise<ChatEnd | null> {
   try {
+    if (vendorOf(s.name)) {
+      await ask(s, "/models", null, send, signal);
+      return null;
+    }
     if (isRouter(s)) {
       const key = object((await ask(s, "/key", null, send, signal)).data);
       if (!key) return busy(s);
@@ -293,8 +345,9 @@ export async function look(s: Service, send: Send, signal: AbortSignal): Promise
     if (mine.remote_host || mine.remote_model || /[:-]cloud$/.test(full)) return notThis(`The model ${s.model} runs on Ollama's computers, not on this one. Choose one that runs here.`);
     return null;
   } catch (e) {
-    if (e instanceof Ended) return e.end;
-    throw e;
+    if (!(e instanceof Ended)) throw e;
+    // Without a question there is nothing else to say no to but the key.
+    return vendorOf(s.name) && e.end.status === "failed" && !signal.aborted ? { status: "trouble", what: "key_refused" } : e.end;
   }
 }
 
@@ -304,6 +357,7 @@ export const chosenOnly = (end: ChatEnd): ChatEnd => (end.status === "trouble" &
 /** How hard the model can be told to think: the wanted effort, or the next lower one it knows. Empty: it isn't told, because
  * the model doesn't know any, or nobody can say. This costs nothing. */
 export async function effortFor(s: Service, wanted: Effort, send: Send, signal: AbortSignal): Promise<Effort | ""> {
+  if (vendorOf(s.name)) return upTo(wanted, vendorModel(s.name, s.model)?.efforts ?? []);
   try {
     if (isRouter(s)) {
       const id = s.model.replace(/:(nitro|floor|exacto)$/, "");
@@ -329,6 +383,7 @@ export async function installed(s: Service, send: Send, signal: AbortSignal): Pr
 
 /** Whether the model is right for a team, when the user chooses it. "" when it is. This costs nothing. */
 export async function fits(s: Service, send: Send, signal: AbortSignal): Promise<string> {
+  if (vendorOf(s.name)) return vendorModel(s.name, s.model) ? "" : `This app doesn't know what ${s.model} of ${s.name} costs, so it doesn't use it. Choose ${vendorOf(s.name)!.models.map((m) => m.id).join(" or ")}.`;
   try {
     if (isRouter(s)) {
       if (s.model.startsWith("openrouter/")) return `${s.model} picks another model each time, so nobody can tell what it costs. Choose one model.`;

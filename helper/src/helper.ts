@@ -5,6 +5,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "../../home/src/shared/check.ts";
+import { NEVER_GOOGLE, OWN_ONLY } from "../../home/src/shared/models.ts";
 import type { Model } from "../../home/src/shared/models.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
 import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
@@ -314,6 +315,13 @@ export class Helper {
     if (!ai) {
       const message = `${troubleText("missing", this.aiName(job), "this computer")}.`;
       return this.giveBack(job, { why: "trouble", what: "missing", message });
+    }
+    // The home never hands these out either. An older one doesn't know that rule yet.
+    const never = !job.own && OWN_ONLY.includes(ai.name) ? `${ai.name} never works for a client. If this is your own work, update your home first.`
+      : job.google && NEVER_GOOGLE.includes(ai.name) ? `${ai.name} never gets what was read from Google.` : "";
+    if (never) {
+      this.parts.say(never);
+      return this.giveBack(job, { why: "trouble", what: "unsafe", message: never });
     }
     // The home never puts both on a list. If it did, a page could talk the AI into sending the client's data along.
     if (job.kind !== "review" && readsWeb(job) && (job.tools!.length > 1 || job.asks?.length)) return this.giveBack(job, { why: "failed", message: "This job was given the web and a client's tools together, which is never allowed." });

@@ -2,6 +2,14 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.8
+
+- **MiniMax and Gemini, with your own key.** Add one in the app under **Add or change an AI**, once the computer is in your home. Neither has been tried with the real service yet.
+- **A spending limit for them.** You choose how much a key may spend. The app counts every question and stops before that. If the cost of a question isn't known, the app says so and counts the most it can have cost.
+- **Not for your clients, where it isn't safe.** MiniMax and a free Gemini key may learn from what they get, so they only do your own work. None of them gets what was read from Google Workspace. A paid Gemini key works for a client only after you tick it.
+
+Update both your home and the app on your computers. Update your home first.
+
 ## 0.1.7
 
 - **Where your data goes.** A team's page says for each AI who gets what the team works with, whether it is used for training and how long it is kept. ChatGPT Plus and Pro use it for training until you switch that off, and the page says where.

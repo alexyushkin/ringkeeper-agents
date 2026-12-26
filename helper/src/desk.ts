@@ -17,6 +17,9 @@ import { openSignIn } from "./sign-in.ts";
 import { NotStarted } from "./program.ts";
 import { InUse, Store } from "./store.ts";
 import type { Settings } from "./store.ts";
+import { spentBy } from "./purse.ts";
+import { spentWords } from "../../home/src/shared/spend.ts";
+import { isCounted } from "../../home/src/shared/vendors.ts";
 
 /** What the window and the tray show. */
 export interface Now {
@@ -30,7 +33,8 @@ export interface Now {
   /** null: not asked yet. */
   reached: boolean | null;
   unsent: number;
-  ais: { name: string; model: string; wrong: string }[];
+  /** spent: only where this app counts it. */
+  ais: { name: string; model: string; wrong: string; spent?: string }[];
   /** What the user has to know or do. */
   problem: string;
 }
@@ -38,7 +42,7 @@ export type Ask =
   | { do: "open"; keys: Record<string, string> }
   | ({ do: "add"; key?: string } & Adding)
   | { do: "start" | "stop" | "check" | "leave" | "clients" | "plans" | "end" }
-  | { do: "use"; ai: string; model?: string; key?: string }
+  | { do: "use"; ai: string; model?: string; key?: string; /** In US dollars, for one whose spending is counted here. */ limit?: number }
   | { do: "drop" | "sign-in"; ai: string }
   | { do: "link"; client: number; name: string; as: string }
   | { do: "unlink"; client: number }
@@ -146,7 +150,7 @@ class Desk {
       return;
     }
     if (a.do === "use") {
-      await useAi(store, saved, a.ai, a.model || undefined, async () => a.key ?? "", !!a.key);
+      await useAi(store, saved, a.ai, a.model || undefined, async () => a.key ?? "", !!a.key, a.limit);
       return this.afresh();
     }
     if (a.do === "drop") {
@@ -285,7 +289,10 @@ class Desk {
     const now: Now = {
       ...at, on: this.on, working: !!this.helper, problem: this.problem,
       home: saved && { address: saved.home, name: saved.name, atOnce: saved.atOnce },
-      ais: (saved?.ais ?? []).map((name, i) => ({ name, model: saved!.chosen?.[name]?.model ?? "", wrong: this.wrong[i] ?? "" })),
+      ais: (saved?.ais ?? []).map((name, i) => {
+        const spent = isCounted(name) ? spentBy(this.store.folder, name) : null;
+        return { name, model: saved!.chosen?.[name]?.model ?? "", wrong: this.wrong[i] ?? "", ...(spent ? { spent: spentWords(spent) } : {}) };
+      }),
     };
     const text = JSON.stringify(now);
     if (text === this.shown) return;
