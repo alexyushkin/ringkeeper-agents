@@ -54,7 +54,7 @@ export const allowPage = (o: { app: string; clients: { id: number; name: string 
 export const claudeProblemPage = (problem: string) => shell("Not connected", `<main class="narrow"><h1>Nothing was connected</h1><p>${escape(problem)}</p><p><a href="/">Go to your home</a></p></main>`);
 
 /** What Claude's address shows when somebody opens it in a browser. */
-export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
+export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Give work from Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
@@ -378,12 +378,13 @@ function phonePage() {
 
 /** The user's own Claude: where it is connected, and what it may see. */
 function claudeBox(o) {
-  return el("section", {}, el("h2", {}, "Claude"), o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("h3", {}, a.name),
+  return el("section", {}, el("h2", {}, "Give work from Claude"),
+    el("p", { class: o.claude.length ? "soft" : "" }, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
+    o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("div", { class: "row" }, el("h3", {}, a.name), tag("online", "Connected")),
     el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client."),
     el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
     el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
-      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect")))))
-    : el("p", {}, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
+      el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect"))))) : null,
     el("div", { class: "buttons" }, button("#/claude", o.claude.length ? "Connect another one" : "Connect Claude")));
 }
 function connectClaudePage() {
@@ -1427,7 +1428,7 @@ function restoredPage(r) {
       r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
       r.after ? el("li", {}, "Teams that start after another one are paused. Turn on the ones you want, on the team's page.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
-      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Claude.")),
+      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Give work from Claude.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
 }
 
