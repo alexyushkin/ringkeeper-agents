@@ -470,13 +470,24 @@ As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.
 - **Computers come first.** The home starts only when no computer that is on could do the job, for a whole minute. One that is busy counts as on. The minute is for a connection that drops for a moment, because the home's questions cost you money.
 - **A job it started it also finishes**, even if a computer comes back meanwhile. A moment later the computer gets the next one.
 - **It keeps to the AIs you chose.** It takes jobs for any AI, if the team may use OpenRouter, or for OpenRouter. As a backup it steps in by the same rules as any other, never because the main one's computer is off.
-- **It has no web, no client's tools and makes no change.** Jobs that may need one of these wait for a computer. So do jobs tied to a computer, and checks of results with links, because it couldn't open them.
+- **It has no client's tools and makes no change.** Jobs that may need one of these wait for a computer. So do jobs tied to a computer. Since 0.1.14 it can read the web, see below.
 - **The key is locked in the home's storage, and what opens it is kept apart**, in the KV namespace that also has the keys for Google content. It is never shown again, never in the file of a saved home, and only the signed-in user can add it. Deleting it stops the home at once.
 - **One step at a time**, each with a timer of its own: Cloudflare allows 50 requests to others for one wake-up. A step stops after 10 minutes, below the 15 the object surely stays awake.
 - **At most 6 hours of its own work a day.** While it waits for an answer the home is awake, and that counts. A whole day would take about 11,000 of the 13,000 GB-seconds an account gets for free, and the account may hold more than this home. 6 hours take about 2,800.
 - **What it cost this month is on the first page.** A question without a known price is counted as unknown.
 
-Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
+**The web, since 0.1.14.** As read on December 25, 2026: Cloudflare's pages on [requests](https://developers.cloudflare.com/workers/runtime-apis/fetch/), [limits](https://developers.cloudflare.com/workers/platform/limits/) and [headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/).
+
+- **The same code decides what may be opened**, on a computer and in the home (`home/src/shared/pages.ts`): only public pages, no sign-in, each redirect checked, robots.txt followed, and only a page that was opened counts as a source. A member still has the web or a client's tools, never both. There is no new setting: it works for a member with **The web** once the home has a key.
+- **Cloudflare keeps private addresses out itself**, whatever a name points to. On a computer the helper has to do that.
+- **No search.** The member opens addresses it was given or knows, and follows links. OpenRouter sells a search. It costs extra, is still a beta, and its engines keep what is searched for by their own rules, so it would need its own OK for each client.
+- **No PDFs.** Reading them takes a large program that the home doesn't carry. A job that names one, or a check of one, waits for a computer.
+- **At most 42 requests in one step**, then the AI is asked to finish. Cloudflare's free plan allows 50, and each redirect counts. One page is cut after 1.5 MB.
+- **A site can see where your home runs.** Cloudflare adds a line (`CF-Worker`) to each request, and its pages name no way to leave it out.
+
+Reading pages was tried in Cloudflare's simulator with a made-up AI and one real public page. Not on the real Cloudflare yet, and not with a real AI.
+
+The rest was tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
 
 **More keys, on December 25, 2026.** The owner wants the agents to work with every computer off, and not only with OpenRouter.
 

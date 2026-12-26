@@ -1,5 +1,5 @@
 /** The version of the home, the helper and the app: they are always released together. A test compares it with package.json. */
-export const VERSION = "0.1.13";
+export const VERSION = "0.1.14";
 
 /** Is a a newer version than b? */
 export function newer(a: string, b: string): boolean {

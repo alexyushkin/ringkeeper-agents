@@ -170,19 +170,16 @@ test("a home from the nearly empty copy works, is updated in the middle of work,
   assert.deepEqual(await madeBy(moved, fresh.id), ["New laptop", "New laptop"]);
   assert.equal(asked(other).filter((x) => x === "lead").length, 2, "nothing of the stopped work was started there");
 
-  // The old home still has the key it got under the old version. Without the laptop it makes what is missing itself. The
-  // laptop's results have links, which the home can't open: it says so, and a computer checks them.
+  // The old home still has the key it got under the old version. Without the laptop it makes what is missing itself, and
+  // checks all of it, also the laptop's results with links.
   await home.api(`helpers/${(await home.helper("Laptop A"))!.id}/remove`, {});
   await until("the missing results", async () => (await madeBy(home, open.id)).length === 5, 90);
   assert.deepEqual(await madeBy(home, open.id), [1, 2, 3, 4, 5].map((n) => (n <= there.length ? "Laptop A" : "Your home")));
-  await until("the reason", async () => (await home.page(open.id)).jobs.some((j) => /can't open the links/.test(j.waitingFor)));
-  const office = newFolder();
-  await addApp(home, office, "Office PC");
   await finished(home, open.id);
-  assert.deepEqual(asked(office).filter((x) => /^\d+$/.test(x)), [], "nothing finished was made again");
+  assert.equal((await madeBy(home, open.id)).filter((h) => h === "Laptop A").length, there.length, "nothing finished was made again");
 
   // No key stands anywhere as it is.
-  const kept = [await home.stored(), await moved.stored(), everything(laptop), everything(other), everything(office)];
+  const kept = [await home.stored(), await moved.stored(), everything(laptop), everything(other)];
   for (const secret of [KEY, ...apps.map((a) => a.keys.home), "build-link-0123"]) assert.ok(secret && !kept.some((k) => k.includes(secret)));
-  await Promise.all([laptop, other, office].map(removeFolder));
+  await Promise.all([laptop, other].map(removeFolder));
 });
