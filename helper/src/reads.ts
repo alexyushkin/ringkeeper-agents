@@ -100,7 +100,7 @@ export interface Shown {
   name: string;
   about: string;
   input: unknown;
-  /** What its server marks it as, and what Connect takes it for. Connect 0.2.29 hands on neither. */
+  /** What its server marks it as, and what Connect takes it for. Connect hands on both since 0.2.30. */
   marks?: unknown;
   connect?: unknown;
 }

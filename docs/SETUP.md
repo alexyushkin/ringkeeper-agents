@@ -115,7 +115,7 @@ Your teams, work, settings and keys stay as they are.
 
 ## Keep a copy, or move
 
-In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. In a new home, choose that file there, then add your computers again, and connect Claude again if you use it.
+In your home, press **Save or restore**. The file has your teams, work, notes and files. It has no keys, passwords or computers, and nothing from Google. Type a password there first if you want the file locked, and write it down: nobody can open the file without it. In a new home, choose that file there, then add your computers again, and connect Claude again if you use it.
 
 ## If something doesn't work
 

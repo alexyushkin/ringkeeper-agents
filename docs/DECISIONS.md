@@ -315,7 +315,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 
 - **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. There is none yet.
 - One backup has taken over in a real run by the rules of 0.1.6, on December 25, 2026: Codex was signed out in the middle of a job, and Claude carried on (below). A limit was seen in M2. The other reasons for switching were tested with made-up AIs only.
-- Connect 0.2.29 doesn't hand on whether an action looks or changes, so the helper works it out and treats anything unclear as a change.
+- Connect 0.2.30 hands on whether an action looks or changes. Its own code and the helper's were run next to each other on 56 made-up actions on December 26, 2026: 51 were judged as without it, and 5 that only look no longer need approval. With an older Connect the helper works it out alone. Neither has been tried with a real service.
 - Two separate computers, with one turned off in the middle of a job, and a save restored into a new home on Cloudflare, haven't been tried for real.
 
 - Google was a stand-in in every test. No real Google tool has been asked, and no real AI has read an email.
@@ -433,7 +433,7 @@ Not in it: a real phone, a real AI, and clocks that change for summer time, whic
 - **In the file:** clients, teams, agents, skills, rules, notes, files, pictures, schedules, work, results, changes and history. The list of tables and columns is in `home/src/saved.ts`, and a test fails if a new one isn't decided on.
 - **Not in it:** the password, the keys of computers, phones and alerts, and what each computer can reach. Computers are in it only by name, to show who did what.
 - **What was read from Google stays out**, with everything written since. A file can't delete itself after 30 days.
-- **The file isn't locked.** The page says so. A lock with a password can come later: a forgotten one would mean a lost home.
+- **A password locks the file, since 0.1.15, if the user types one.** It happens on their device (`home/public/lock/lock.mjs`), and the home never gets the password. AES-256-GCM, with a key made by [600,000 rounds of PBKDF2](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2). The field shows what is typed: a slip would mean a lost home, and so would a forgotten password. That is why it isn't required.
 - **Only into an empty home:** without work and without computers. Nothing there can be lost by mistake.
 - **Open work arrives stopped**, with everything finished. Approvals don't come along. The first home may still be running, and nothing may be done twice. A change that may have been made still has to be looked at first.
 - **Schedules arrive paused.** An agent kept to one computer stays kept to it, so its work waits until you choose again.

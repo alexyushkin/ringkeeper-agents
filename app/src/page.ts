@@ -159,6 +159,7 @@ function addForm(): HTMLElement {
     el("label", { htmlFor: "code" }, "Code"), code,
     el("label", { htmlFor: "name" }, "What to call this computer"), name,
     el("h2", {}, "Which AIs may work here"), ...chosen.map((c) => c.all),
+    el("p", { className: "soft" }, "OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax and others: add them after this step, under Add or change an AI. Each needs a key of yours."),
     el("label", { htmlFor: "at-once" }, "Jobs at the same time"), atOnce,
     el("div", { className: "buttons" }, add));
 }
