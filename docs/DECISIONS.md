@@ -114,6 +114,12 @@ With these choices:
 - Each list is marked public or client. A member with the web never sees a client list.
 - Work that read from Google saves nothing to a list.
 - The owner can see, edit, delete and export rows as CSV. A team's file has the columns, never the rows.
+- **Code cleans values up before it looks for duplicates**, and keeps each one as it was found for showing. Web addresses: without http or https, www, capitals and, for a company's website, anything after the domain. Phone numbers: digits only, with the same country code. Names: without capitals, extra spaces and endings such as Inc or LLC.
+- **If only the name matches, or the column is empty, nothing is merged.** The owner sees both rows and is asked.
+- **A new fact about something in the list updates its row.** The old value, its source and its date are kept, so the owner sees what changed and can undo it. An assumed value never replaces a confirmed one, and nothing replaces what the owner typed. If two confirmed values disagree, the current one stays and the owner sees both.
+- **Agents can ask for rows by any column**, such as place, status or date checked. The home filters, sends only the rows that match, up to a limit, and says how many more there are. The filter never reaches a list the agent may not see.
+
+**Tests with made-up data, at least:** the same company with and without www, two companies with the same name, a row with no website, and an update that arrives twice. Also two companies that only have a page on the same social network, a page whose value changed, a deleted row that is found again, and a member with the web that asks for a client list.
 
 **Where that meets what is there.** Found by reading the code before building. These are suggestions until the owner says yes:
 
@@ -124,7 +130,14 @@ With these choices:
 - **"Confirmed" can only mean** that a page was really opened and named as the source. Code can't tell whether the page says what the row says. The reviewer looks at that, and the owner's check shows how often it is right.
 - **A company can have a confirmed phone number and an unknown license.** Suggested: the mark stands on each value, and a row shows the weakest one.
 - **To avoid repeats, an agent has to know what is there.** Suggested: a job that adds rows gets only the column for duplicates of all rows, and whole rows only where it has to update them.
-- **A duplicate never overwrites.** Suggested: it fills in only what was empty, and never touches what the owner wrote.
+- **Many small companies have only a page on a social network or in a directory.** Without everything after the domain, all of those would be one company. Suggested: for such shared sites, the address doesn't count as the company's website. Then only the name is left, and the owner is asked. The app brings a list of those sites, and it can't be complete.
+- **A phone number often comes without a country code.** Suggested: the list has one country, suggested with the columns. A number that still isn't clear merges nothing.
+- **A new confirmed value and two confirmed values that disagree look the same to code.** Suggested: if the same page now says something else, it is an update. If another page says something else, the current value stays and the owner sees both.
+- **Between two assumed values**, suggested: the newer one counts and the older one is kept. The same value again changes only the date it was checked.
+- **What the owner is asked must not stop the work.** Suggested: both rows are saved and marked, the question waits under "Needs you", and the answer is remembered. So the same two never come up again.
+- **What was undone or deleted would come back with the next run.** Suggested: an undone value counts as typed by the owner, until the owner empties the field. For a deleted row the home remembers its cleaned-up website, or whichever column finds duplicates, and doesn't add it again.
+- **"Each job lists exactly what its member gets, and the home sends nothing else"** stays true. Suggested: the job lists which lists its member may ask, and the home checks that again at every question. The reviewer can't ask, because rows show which values are confirmed.
+- **Asking for rows is new for the helper too.** An older helper gets no such job, as with events and pictures before. An update that arrives twice is noticed the way a result that arrives twice is today.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
