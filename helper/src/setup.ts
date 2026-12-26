@@ -5,6 +5,7 @@ import { Connect } from "./connect.ts";
 import type { Link } from "./connect.ts";
 import { Helper, TIMING } from "./helper.ts";
 import { forgetSpent, setLimit, spentBy } from "./purse.ts";
+import { wrongLimit } from "../../home/src/shared/spend.ts";
 import { isCounted, vendorOf } from "../../home/src/shared/vendors.ts";
 import { openLive } from "./live.ts";
 import { AT_ONCE, InUse } from "./store.ts";
@@ -43,14 +44,11 @@ export async function addComputer(store: Store, a: Adding, askKey: () => Promise
   return settings;
 }
 
-/** The most the user can choose. A typing mistake shouldn't cost more. */
-const MOST_LIMIT = 1_000;
-
 /** Adds an AI, or changes its model or key. limit: in US dollars, for one whose spending is counted here. */
 export async function useAi(store: Store, saved: Settings, name: string, model: string | undefined, askKey: () => Promise<string>, newKey = false, limit?: number): Promise<Settings> {
   const before = saved.chosen?.[name];
   if (limit !== undefined && !isCounted(name)) throw new Refused(`A spending limit for ${name} can't be set here.`);
-  if (limit !== undefined && !(limit >= 0.1 && limit <= MOST_LIMIT)) throw new Refused(`The spending limit should be from $0.10 to $${MOST_LIMIT.toLocaleString("en-US")}.`);
+  if (limit !== undefined && wrongLimit(limit)) throw new Refused(wrongLimit(limit));
   if (limit === undefined && isCounted(name) && !spentBy(store.folder, name)) throw new Refused(`Choose how much ${name} may spend, in US dollars. This app counts it and stops before that.`);
   let chosen = { ...saved.chosen };
   if (DIRECT.includes(name)) chosen = { ...chosen, [name]: await choose(name, model, askKey, newKey && before ? { model: before.model } : before) };

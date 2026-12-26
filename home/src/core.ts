@@ -1,7 +1,7 @@
 // The home's logic over plain SQL. It knows nothing about Cloudflare, so tests run it on Node's built-in SQLite.
 // The pattern (an injected sql function, a clock and a transaction) follows alexyushkin/ringkeeper-board,
 // cloud/src/core.ts at 042d0f8c53c02d6650a9813e4e2033ec42a38d63. The logic here is new.
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { ALERT_TABLES, Alerts, WAITS_FOR_COMPUTER } from "./alerts.ts";
 import type { AlertDue, AlertKey, Cause, Open, Outcome, ShownPhone } from "./alerts.ts";
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
@@ -20,7 +20,11 @@ import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { OPENROUTER } from "./shared/chat.ts";
 import type { Used } from "./shared/chat.ts";
-import { PAINTER, isEffort, isModel, readModels, withModel } from "./shared/models.ts";
+import { OWN_ONLY, PAINTER, isEffort, isModel, readModels, withModel } from "./shared/models.ts";
+import { afterStart, hold, isSpent, nothingSpent, settle, spentWords } from "./shared/spend.ts";
+import type { Purse, Spent } from "./shared/spend.ts";
+import { VENDOR_NAMES, isCounted, vendorOf } from "./shared/vendors.ts";
+import { dataUse } from "./shared/data-use.ts";
 import type { Effort, Model } from "./shared/models.ts";
 import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
@@ -55,6 +59,15 @@ export const ALONE = MINUTE;
  * for free, and the account may hold more than this home. */
 export const OWN_DAY = 6 * 60 * MINUTE;
 const OWN_NAME = "Your home";
+/** The AIs it can use by itself, and the page where the user makes a key for each. */
+const OWN_AIS: Overview["ownAis"] = [...VENDOR_NAMES, OPENROUTER].map((ai) => ({ ai, counted: isCounted(ai), learns: OWN_ONLY.includes(ai), data: dataUse(ai), page: vendorOf(ai)?.keys ?? "https://openrouter.ai/settings/keys" }));
+/** A key of the home. It is locked, and what opens it isn't in this storage. model: empty for the AI's standard one.
+ * said: what is wrong, in our own words. */
+interface OwnKey {
+  model: string;
+  sealed: string;
+  said?: string;
+}
 const WRONG_LIMIT = 10;
 const WRONG_WINDOW = 10 * MINUTE;
 /** How long a job that failed on one computer is kept for another one that has nothing to do. */
@@ -277,8 +290,11 @@ export interface Overview {
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
     /** Its clients in Ringkeeper Connect. */
     links: { client: string; as: string; tools: number; problem: string }[] }[];
-  /** The home's own work, if the user added a key for it. unknown: how many of the questions have no known price. */
-  own: { id: number; model: string; doing: string; problem: string; questions: number; dollars: number; unknown: number } | null;
+  /** The home's own work, if the user added a key for it. unknown: how many of the questions have no known price.
+   * keys: which AIs it has one for, and what each has spent where the home counts that. */
+  own: { id: number; doing: string; problem: string; questions: number; dollars: number; unknown: number; keys: { ai: string; model: string; limit: number | null; spent: string }[] } | null;
+  /** The AIs the user can give the home a key for. learns: it may only do the user's own work. page: where a key is made. */
+  ownAis: { ai: string; counted: boolean; learns: boolean; data: string; page: string }[];
   /** The phones and browsers that get alerts. */
   phones: ShownPhone[];
   /** Where the user's Claude is connected. */
@@ -493,7 +509,7 @@ export class Core {
       return { next: now.next };
     }
     if (this.sql("SELECT 1 FROM runs LIMIT 1").length) throw new Problem("This home already has work in it, and restoring would replace it. Restore into a new home.");
-    if (this.own()) throw new Problem("Take the OpenRouter key away from this home first. After restoring, add it again.");
+    if (this.own()) throw new Problem("Delete the keys of this home first, under When no computer is on. After restoring, add them again.");
     if (this.sql("SELECT 1 FROM helpers WHERE status = 'paired' LIMIT 1").length) throw new Problem("Remove the computers from this home first. After restoring, add them again.");
     this.saved.empty();
     this.set("restoring", JSON.stringify({ id: head.id, next: 0, parts: v.parts, savedAt: head.savedAt }));
@@ -723,8 +739,6 @@ export class Core {
 
   // ---------- The home's own work, with a key the user added for it ----------
 
-  /** To every rule about computers the home is one more of them, with nothing but OpenRouter. The key is locked, and what
-   * opens it isn't in this storage. `said`: what is wrong, in our own words. */
   updatesKept(): UpdatesKept {
     return JSON.parse(this.setting("updates") ?? "{}");
   }
@@ -733,53 +747,97 @@ export class Core {
     this.set("updates", JSON.stringify(k));
   }
 
-  private own(): { id: number; model: string; sealed: string; said?: string } | null {
-    return JSON.parse(this.setting("own") ?? "null");
+  /** To every rule about computers the home is one more of them, with the AIs it has a key for. */
+  private own(): { id: number; keys: Record<string, OwnKey> } | null {
+    const own = JSON.parse(this.setting("own") ?? "null");
+    if (!own || own.keys) return own;
+    // Before version 0.1.10 there was only one, for OpenRouter.
+    const { id, ...key } = own;
+    return { id, keys: { [OPENROUTER]: key } };
   }
 
-  ownIs(): { id: number; model: string } | null {
-    const own = this.own();
-    return own && { id: own.id, model: own.model };
+  ownIs(): number | null {
+    return this.own()?.id ?? null;
   }
 
-  ownKey(): string | null {
-    return this.own()?.sealed ?? null;
+  ownKey(ai: string): { model: string; sealed: string } | null {
+    return this.own()?.keys[ai] ?? null;
   }
 
-  /** A key the user added or changed. Gives back the locked one it replaces. */
-  ownOn(model: string, sealed: string): string | null {
+  /** A key the user added or changed. sealed: null keeps the one that is there. limit: what it may spend from now on, in US
+   * dollars, for one whose spending is counted here. Gives back the locked key it replaces. */
+  ownOn(ai: string, model: string, sealed: string | null, limit?: number): string | null {
     return this.tx(() => {
-      const was = this.own();
-      const id = was?.id ?? Number(this.sql("INSERT INTO helpers (name, status, ais, paired_at, seen_at) VALUES (?, 'paired', ?, ?, ?) RETURNING id", this.freeName(OWN_NAME, true), JSON.stringify([OPENROUTER]), this.now(), this.now())[0].id);
-      this.ownSet({ id, model, sealed });
-      this.event(0, was ? `Your home has another ${OPENROUTER} key now.` : `Your home can work by itself now, with ${OPENROUTER}.`, { helper: id });
-      return was?.sealed ?? null;
+      const own = this.own(), was = own?.keys[ai];
+      const lock = sealed ?? was?.sealed;
+      if (!lock) throw new Problem(`Your home has no key for ${ai} any more. Add it again.`);
+      const id = own?.id ?? Number(this.sql("INSERT INTO helpers (name, status, ais, paired_at, seen_at) VALUES (?, 'paired', '[]', ?, ?) RETURNING id", this.freeName(OWN_NAME, true), this.now(), this.now())[0].id);
+      if (limit !== undefined) this.ownSpends(ai, nothingSpent(limit));
+      this.ownSet(id, { ...own?.keys, [ai]: { model, sealed: lock } });
+      if (sealed) this.event(0, was ? `Your home has another ${ai} key now.` : `Your home can work by itself now, with ${ai}.`, { helper: id });
+      return sealed && was ? was.sealed : null;
     });
   }
 
-  ownModel(model: string): void {
-    this.tx(() => {
-      const own = this.own();
-      if (!own) throw new Problem("Your home has no key any more. Add it again.");
-      this.ownSet({ id: own.id, sealed: own.sealed, model });
-    });
-  }
-
-  private ownSet(own: { id: number; model: string; sealed: string }): void {
-    this.set("own", JSON.stringify(own));
-    this.sql("UPDATE helpers SET trouble = '{}', rests = '{}', resting_until = NULL WHERE id = ?", own.id);
+  private ownSet(id: number, keys: Record<string, OwnKey>): void {
+    this.set("own", JSON.stringify({ id, keys }));
+    const models = Object.fromEntries(Object.keys(keys).flatMap((ai) => { const v = vendorOf(ai); return v ? [[ai, v.models.map((m) => ({ id: m.id, name: m.name }))]] : []; }));
+    this.sql("UPDATE helpers SET ais = ?, models = ?, trouble = '{}', rests = '{}', resting_until = NULL WHERE id = ?", JSON.stringify(Object.keys(keys)), JSON.stringify(models), id);
     this.signals = { look: true, news: true };
   }
 
   /** Gives back the locked key, whose lock has to go too. */
-  ownOff(): string | null {
+  ownOff(ai: string): string | null {
     return this.tx(() => {
       const own = this.own();
-      if (!own) return null;
-      this.sql("DELETE FROM settings WHERE key = 'own'");
-      this.removeNow(own.id, "doesn't work by itself any more");
-      return own.sealed;
+      if (!own?.keys[ai]) return null;
+      const { [ai]: gone, ...left } = own.keys;
+      this.ownSpends(ai, null);
+      if (Object.keys(left).length) {
+        this.ownSet(own.id, left);
+        this.event(0, `Your home has no ${ai} key any more.`, { helper: own.id });
+        for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? AND ai = ?", own.id, ai)) {
+          this.jobTo(t, "waiting", { note: `Your home has no ${ai} key any more. Another AI goes on.` });
+          this.event(Number(t.run_id), `Your home has no ${ai} key any more, so another AI goes on with "${t.title}".`, { task: Number(t.id), helper: own.id });
+        }
+      } else {
+        this.sql("DELETE FROM settings WHERE key = 'own'");
+        this.removeNow(own.id, "doesn't work by itself any more");
+      }
+      return gone.sealed;
     });
+  }
+
+  /** What another start of the home set aside is over, because it asks one question at a time and this start knows its own. */
+  private readonly start = randomUUID();
+
+  /** What a key has spent, counted here. null: it has no limit yet, or it can't be read. */
+  ownSpent(ai: string): Spent | null {
+    const s = JSON.parse(this.setting("own_spent") ?? "{}")[ai];
+    return isSpent(s) ? afterStart(s, this.start) : null;
+  }
+
+  private ownSpends(ai: string, s: Spent | null): void {
+    const { [ai]: _, ...others } = JSON.parse(this.setting("own_spent") ?? "{}");
+    this.set("own_spent", JSON.stringify(s ? { ...others, [ai]: s } : others));
+  }
+
+  /** Written down before a question goes out: Cloudflare holds the question back until the storage has it. */
+  ownPurse(ai: string): Purse {
+    return {
+      hold: (most) => {
+        const s = this.ownSpent(ai);
+        if (!s) return "lost";
+        const name = `${this.start} ${randomUUID()}`, next = hold(s, name, most);
+        if (typeof next !== "object") return next;
+        this.ownSpends(ai, next);
+        return { name };
+      },
+      settle: (name, cost) => {
+        const s = this.ownSpent(ai);
+        if (s) this.ownSpends(ai, settle(s, name, cost));
+      },
+    };
   }
 
   private ownRow(): Row | undefined {
@@ -821,7 +879,8 @@ export class Core {
     return this.tx(() => {
       const own = this.own();
       if (!own) return { status: "moved", message: MOVED };
-      if (sent.why === "trouble") this.set("own", JSON.stringify({ id: own.id, model: own.model, sealed: own.sealed, ...(detail ? { said: detail } : {}) }));
+      const key = own.keys[sent.ai];
+      if (sent.why === "trouble" && key) this.set("own", JSON.stringify({ id: own.id, keys: { ...own.keys, [sent.ai]: { model: key.model, sealed: key.sealed, ...(detail ? { said: detail } : {}) } } }));
       return this.giveBack(own.id, sent);
     });
   }
@@ -850,11 +909,17 @@ export class Core {
     if (this.toolsOf(t).length) return "Your home can't do it by itself, because it may need the web or a client's tools.";
     if (this.linksToCheck(t)) return "Your home can't do it by itself, because it can't open the links that have to be checked.";
     if (!this.reaches(Number(h.id), t)) return "";
-    if (!ways.some((w) => w.ai === OPENROUTER)) return this.agentOf(t).main_ai === "any" ? "" : `Your home can't do it by itself, because it only has ${OPENROUTER}.`;
-    const wrong = this.problemOf(h);
-    if (wrong) return `Your home can't do it either. ${wrong}`;
-    if (!free(h, this.now()).length) return `The ${OPENROUTER} key of your home is used up or has to wait. ${this.triedAgain([h], OPENROUTER)}`;
+    const has = aisOf(h), mine = [...new Set(ways.map((w) => w.ai))].filter((ai) => has.includes(ai));
+    if (!mine.length) return this.agentOf(t).main_ai === "any" ? "" : `Your home can't do it by itself, because it only has ${and(has)}. To let it, choose "Any AI" for ${this.memberName(t)} on the team's page, under Change.`;
+    const wrong = mine.map((ai) => this.problemOf(h, ai)).filter(Boolean);
+    if (wrong.length === mine.length) return `Your home can't do it either. ${wrong.join(" ")}`;
+    if (!free(h, this.now()).some((ai) => mine.includes(ai))) return this.ownRests(h, mine);
     return this.ownTired() ? `Your home did its ${OWN_DAY / 60 / MINUTE} hours for today. It goes on tomorrow.` : "";
+  }
+
+  private ownRests(h: Row, ais: string[]): string {
+    const rests = ais.filter((ai) => restsOf(h)[ai] > this.now());
+    return rests.length > 1 ? `The keys of your home for ${and(rests)} are used up or have to wait. ${this.triedAgain([h], "any")}` : `The ${rests[0] ?? ais[0]} key of your home is used up or has to wait. ${this.triedAgain([h], rests[0] ?? ais[0])}`;
   }
 
   private ownShown(): Overview["own"] {
@@ -864,8 +929,12 @@ export class Core {
     const job = this.sql("SELECT title FROM tasks WHERE status = 'working' AND helper_id = ?", own.id)[0];
     const rests = !free(h, this.now()).length && usable(h).length;
     return {
-      id: own.id, model: own.model, problem: this.problemOf(h), questions, dollars, unknown,
-      doing: job ? `Working on "${job.title}"` : rests ? `The key is used up or has to wait. ${this.triedAgain([h], OPENROUTER)}` : this.ownTired() ? `Your home did its ${OWN_DAY / 60 / MINUTE} hours for today. It goes on tomorrow.` : "",
+      id: own.id, problem: this.problemOf(h), questions, dollars, unknown,
+      keys: Object.entries(own.keys).map(([ai, k]) => {
+        const s = isCounted(ai) ? this.ownSpent(ai) : null;
+        return { ai, model: k.model, limit: s?.limit ?? null, spent: s ? spentWords(s) : "" };
+      }),
+      doing: job ? `Working on "${job.title}"` : rests ? this.ownRests(h, usable(h)) : this.ownTired() ? `Your home did its ${OWN_DAY / 60 / MINUTE} hours for today. It goes on tomorrow.` : "",
     };
   }
 
@@ -2326,7 +2395,7 @@ export class Core {
   overview(online: number[] = [], page = 1): Overview {
     const now = this.now(), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), 10_000) : 1;
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, phones: [], claude: [], learned: [], accounts: [] };
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [] };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
     // One more than is shown says whether there is another page, without counting all the work there ever was.
@@ -2366,7 +2435,7 @@ export class Core {
           doing: [jobs.length ? `Working on ${and(jobs)}` : "", resting.length ? `${and(resting)} ${resting.length > 1 ? "are" : "is"} out of capacity for now` : ""].filter(Boolean).join(". "), problem: this.problemOf(h),
         };
       }),
-      own: this.ownShown(), phones: this.alerts.shown(), claude: this.claude.shown(), learned: this.teams.learned(), accounts: this.teams.accountNews(),
+      own: this.ownShown(), ownAis: OWN_AIS, phones: this.alerts.shown(), claude: this.claude.shown(), learned: this.teams.learned(), accounts: this.teams.accountNews(),
     };
   }
 
@@ -2493,7 +2562,8 @@ export class Core {
   private troubleOf(h: Row, ai: string, what: Trouble): string {
     const own = this.own();
     if (Number(h.id) !== own?.id) return troubleText(what, ai, String(h.name));
-    return `${own.said ? own.said.replace(/\.$/, "") : `${OPENROUTER} doesn't accept the key of your home`}. Fix that, or give your home another key`;
+    const { said } = own.keys[ai] ?? {};
+    return `${said ? said.replace(/\.$/, "") : `${ai} doesn't accept the key of your home`}. Fix that, or give your home another key`;
   }
 
   /** What is wrong on a computer and what to do about it, for one kept by its AI, or by its AI and model. */

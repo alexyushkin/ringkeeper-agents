@@ -1,4 +1,5 @@
 // Every address the home answers, in plain web Requests and Responses, so tests run it without Cloudflare.
+import { OPENROUTER } from "./shared/chat.ts";
 import { NEWER_DATA } from "./core.ts";
 import type { Core } from "./core.ts";
 import { knownService, newAlertKey } from "./push.ts";
@@ -175,8 +176,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     return json(await call("addPhone", { address, key: keys.p256dh, auth: keys.auth, name: b.name, before: b.before }, new URL(request.url).origin));
   }
   if (at === "POST /api/own" || at === "POST /api/own/off") {
-    const b = at.endsWith("off") ? null : await body(request);
-    const r = await home.own(b ? { do: "on", key: String(b.key ?? ""), model: String(b.model ?? "") } : { do: "off" });
+    const b = await body(request), ai = String(b.ai ?? OPENROUTER);
+    const r = await home.own(at.endsWith("off") ? { do: "off", ai } : { do: "on", ai, key: String(b.key ?? ""), model: String(b.model ?? ""), ...(b.limit ? { limit: Number(b.limit) } : {}) });
     return "problem" in r ? problem(r.problem) : json({ saved: true });
   }
   const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update|look-now)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;

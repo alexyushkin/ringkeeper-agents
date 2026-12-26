@@ -25,6 +25,13 @@ describe("a spending limit the app counts by itself", () => {
     assert.equal(costOf(price, { output: 10 }), undefined);
   });
 
+  test("a long question has its own prices, also for the most it can cost", () => {
+    const long = { ...price, long: { from: 1_000, input: 2, cached: 0.2, output: 20 } };
+    near(costOf(long, { input: 999, output: 1_000 }), (999 + 10_000) / 1e6);
+    near(costOf(long, { input: 1_000, cached: 500, output: 1_000 }), (500 * 2 + 500 * 0.2 + 20_000) / 1e6);
+    near(mostFor(long, 0, 0, 1_000), (2_000 * 2 + 20_000) / 1e6);
+  });
+
   test("it stops before the limit, not after it", () => {
     let s = held(nothingSpent(1), "a", 0.6);
     assert.equal(hold(s, "b", 0.6), "wait", "the first one may turn out cheaper");

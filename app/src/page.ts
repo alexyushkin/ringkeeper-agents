@@ -1,7 +1,7 @@
 // The app's window. It shows what the helper says and asks for what the user wants. Everything is put in as plain text.
 import type { ClientsHere, Plan } from "../../helper/src/desk.ts";
 import { dataUse } from "../../home/src/shared/data-use.ts";
-import { GEMINI, GEMINI_FREE, MINIMAX } from "../../home/src/shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "../../home/src/shared/models.ts";
 import { ON_PHONE } from "../../home/src/shared/on-phone.ts";
 import type { Agents, Shown } from "./preload.ts";
 import { versionWords } from "./words.ts";
@@ -69,9 +69,11 @@ const AIS: AiHere[] = [
   { name: "Codex", say: "On your own ChatGPT plan, through Codex.", place: "codex" },
   { name: "OpenRouter", say: "With a key of yours. Each question costs money, so the key needs a spending limit.", place: "openrouter", model: "Model, such as maker/model", key: true },
   { name: "Ollama", say: "A model on this computer. Free, and nothing leaves this computer.", place: "ollama", model: "Model" },
-  { name: MINIMAX, say: `With a key of yours, only for your own work. Each question costs money. ${dataUse(MINIMAX)}`, place: "minimax", key: true, limit: true, later: true },
+  { name: OPENAI, say: `The models of ChatGPT, apart from your ChatGPT plan. With a key of yours. Each question costs money. ${dataUse(OPENAI)}`, place: "openai", key: true, limit: true, later: true },
   { name: GEMINI, say: `With a paid key of yours. Each question costs money. ${dataUse(GEMINI)}`, place: "gemini", key: true, limit: true, later: true },
-  { name: GEMINI_FREE, say: `Free, only for your own work and for trying things out. ${dataUse(GEMINI_FREE)} In the EU, Switzerland and the UK, Google allows only paid keys.`, place: "gemini", key: true, later: true },
+  { name: GROK, say: `With a key of yours. Each question costs money. ${dataUse(GROK)}`, place: "grok", key: true, limit: true, later: true },
+  { name: MINIMAX, say: `With a key of yours, only for your own work. Each question costs money. ${dataUse(MINIMAX)}`, place: "minimax", key: true, limit: true, later: true },
+  { name: GEMINI_FREE, say: `Free, only for your own work and for trying things out. ${dataUse(GEMINI_FREE)}`, place: "gemini", key: true, later: true },
   { name: PRACTICE, say: "Made up and free. It only shows how things work." },
 ];
 

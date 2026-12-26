@@ -90,6 +90,7 @@ With these choices:
    - Then one connector for services in the OpenAI format, with MiniMax and Gemini. The owner's MiniMax key is only for own projects and practice. Gemini is tested for real with a free key and made-up data, not only with stand-ins.
    - Gemini's paid key stays off until the owner allows it for a client. It is never used for work that read from Google Workspace: we delete that after 30 days, and Gemini would keep it for 55. Google's rules are checked before that is ever changed.
    - Then pictures. One is tried with Codex first. If it doesn't work without a window on Windows, the work stops there and the owner hears it.
+   - Then keys for ChatGPT's models, Gemini, Grok and MiniMax in the home itself, which the owner asked for on December 25, 2026: with every computer off, the agents should still work.
    - Grok's program stays out. It can't be locked to one folder on Windows, and that breaks our own rule.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
@@ -313,7 +314,7 @@ Google's rules for AI tools, as read on December 24, 2026: its [Workspace AI Too
 ## Open
 
 - **Anthropic's terms don't clearly cover a public app that starts Claude Code on a user's plan.** The page reads both ways, see [STEP-0.md](STEP-0.md), part 8. A written answer is needed before others use it. There is none yet.
-- No backup has taken over in a real run by the rules of 0.1.6. All reasons for switching were tested with made-up AIs only.
+- One backup has taken over in a real run by the rules of 0.1.6, on December 25, 2026: Codex was signed out in the middle of a job, and Claude carried on (below). A limit was seen in M2. The other reasons for switching were tested with made-up AIs only.
 - Connect 0.2.29 doesn't hand on whether an action looks or changes, so the helper works it out and treats anything unclear as a change.
 - Two separate computers, with one turned off in the middle of a job, and a save restored into a new home on Cloudflare, haven't been tried for real.
 
@@ -477,6 +478,20 @@ As read on December 25, 2026: Cloudflare's pages on [limits](https://developers.
 
 Tested with a made-up OpenRouter, also on Cloudflare's simulator, updated in the middle of a question. Not tested: the real OpenRouter, the real Cloudflare, and a question that takes many minutes there.
 
+**More keys, on December 25, 2026.** The owner wants the agents to work with every computer off, and not only with OpenRouter.
+
+- **The home can have one key for each AI**: OpenAI, Gemini, Grok, MiniMax, a free Gemini key and OpenRouter. The desktop app takes OpenAI and Grok too. All of them are entries in one fixed list (`home/src/shared/vendors.ts`), so the home and the app ask them the same way, and a key only goes to its own vendor. A key that begins like another vendor's isn't sent at all.
+- **It looks like one more computer that has several AIs.** So everything about backups, limits, clients and Google holds without new rules: the next AI goes on when one is out of money, MiniMax and a free Gemini key never work for a client, and a client's team needs a tick.
+- **The home counts by itself** and stops before the limit the user chose, as the app does. It writes down the most a question can cost before it goes out. After a restart, a question nobody can account for counts in full.
+- **No model to choose, except for OpenRouter.** Each AI has a standard one, and an agent's level picks another. That keeps the form at a key and a limit.
+- **OpenAI and Grok never get what was read from Google Workspace**: both keep questions for 30 days.
+- **A plan still can't be used here.** Claude's and ChatGPT's plans work only in their own programs, with the user signed in on that computer.
+- **An agent tied to an AI the home has no key for still waits.** The page now says so, and that "Any AI" changes it.
+
+From the vendors' own pages: [OpenAI's prices](https://developers.openai.com/api/docs/pricing), [models](https://developers.openai.com/api/docs/models), [data](https://developers.openai.com/api/docs/guides/your-data) and [errors](https://developers.openai.com/api/docs/guides/error-codes); [xAI's prices](https://docs.x.ai/developers/pricing), [models](https://docs.x.ai/developers/models) and [chat](https://docs.x.ai/developers/rest-api-reference/inference/chat-completions). What they leave open: how many tokens a picture is for Grok, so a high guess counts, and whether Grok promises a fixed shape in this format, so a wrong answer is asked for once more. Grok's limit for an answer leaves out its thinking, so 64,000 more tokens are set aside for it. That isn't a promise by xAI: with credit bought beforehand and no automatic refill, xAI stops at zero itself.
+
+Tested with made-up services, also on Cloudflare's simulator. No real key of these has been tried.
+
 ## M5: updates
 
 - **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
@@ -591,8 +606,8 @@ The owner asked for this on 25 December 2026. It replaces the rule that a backup
 - **Each team has a list of AIs it may use.** A client's team keeps those that were connected when it was made, or at the update. A new one stays off until the user ticks it. The user's own teams may use a new plan at once. Choosing an AI for a member allows it for the team, and the form says so. Another team for a client that has one starts with what was allowed for that client, not with what was connected since. The same goes for thinking up a team for that client.
 - **The page says where each AI sends the team's data**, whether it is used for training and how long it is kept, with the date this was checked (`home/src/shared/data-use.ts`). What a vendor doesn't say is named as not stated. ChatGPT Plus and Pro use it for training until the user switches that off, and Claude has such a setting too. The official programs don't tell the helper how it stands, so the page can only say where to look.
 - **MiniMax and the free Gemini key never work for a client**, because they may learn from what they get. Nobody can tick or choose them there, the home never hands them such a job, and the helper refuses it too. The user says which kind of Gemini key it is, because no program can tell.
-- **MiniMax and Gemini never get what was read from Google Workspace.** A job that needs it waits for another AI, or goes to a backup the user chose. This stays until Google's own rules for it are checked.
-- **One connector for MiniMax and Gemini** (`home/src/shared/vendors.ts`, `home/src/shared/chat.ts`). Addresses, models and prices are a fixed list in the code. The user can't type an address, so a key goes only to its own vendor. A model whose price isn't in the list isn't used.
+- **MiniMax, Gemini, OpenAI and Grok never get what was read from Google Workspace.** A job that needs it waits for another AI, or goes to a backup the user chose. This stays until Google's own rules for it are checked.
+- **One connector for MiniMax, Gemini, OpenAI and Grok** (`home/src/shared/vendors.ts`, `home/src/shared/chat.ts`). Addresses, models and prices are a fixed list in the code. The user can't type an address, so a key goes only to its own vendor. A model whose price isn't in the list isn't used.
 - **They can't be the first AI of a computer.** Adding a computer stays short, and they are added afterwards in the app. The helper refuses a client's job for the two that learn, also from an older home that doesn't know the rule.
 - **What their pages leave open**, so the first real question has to show it: if Gemini takes `max_completion_tokens` in this format, and if MiniMax counts its thinking in the answer's tokens. The count takes the higher number, and never counts a question for free unless the service clearly refused it before any work.
 - **Prices were read on December 25, 2026.** Where one rises on a known day, the higher one counts already. Prices have to be looked at again with each version.
@@ -602,7 +617,8 @@ The owner asked for this on 25 December 2026. It replaces the rule that a backup
 - **If it isn't clear whether a change of this work was made, no other AI goes on**, urgent or not. The user looks and says whether it happened. The main AI may be tried again meanwhile.
 - **Once a backup went on, a change that was already made or asked for in the same work is left out**, and the history says so. Only exactly the same one is recognised. A similar one still waits for approval like any other.
 - **A result says which AI, model and effort made it and why it switched.** If the same AI wrote and checked it, it says that. With OpenRouter and Ollama another model counts as another AI. The checker hears none of it.
-- Not tried with real AIs yet: the levels, the efforts and every reason to switch except a limit.
+- **Tried for real on December 25, 2026**, with the real Codex and Claude programs and a made-up home on one computer. A member with Codex as its main AI and Claude as its backup made three names for a made-up bakery, as urgent work. After the first one, Codex was pointed at an empty folder, so its own program said it was signed out. Claude made the second and third. The first was kept and not made again, and the history says why it switched. It took 5 questions.
+- Not tried with real AIs yet: a service that is down, a refused key, a missing program, a model that can't be started, and the ten minutes that normal work waits first.
 
 ## Pictures as a result
 

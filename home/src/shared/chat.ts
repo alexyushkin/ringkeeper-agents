@@ -1,4 +1,4 @@
-// An AI that is asked directly, without a program of its own: OpenRouter, MiniMax or Gemini with the user's key, or
+// An AI that is asked directly, without a program of its own: OpenRouter or a vendor with the user's key, or
 // Ollama on the same computer. The helper and the home both use this, so it needs nothing from either: whoever uses it says how to send.
 // Checked on December 25, 2026 against https://openrouter.ai/docs (chat completions, tool calling, structured outputs,
 // provider routing, errors, limits) and https://docs.ollama.com (api/chat, api/tags, context-length, cloud).
@@ -147,7 +147,9 @@ function wrong(s: Service, got: Got, said: Json | null): ChatEnd {
   const wait = seconds > 0 ? Math.min(seconds * 1000, 24 * 3_600_000) : BUSY;
   if (vendorOf(s.name)) {
     if (code === 401 || code === 403) return { status: "trouble", what: "key_refused" };
-    if (code === 402) return { status: "limit", message: `The key for ${s.name} has no credit left.` };
+    // OpenAI says with a 429 too that the money is gone: https://developers.openai.com/api/docs/guides/error-codes and .../spend-limits.
+    const spent = code === 429 && ["credit_balance_exhausted", "insufficient_quota", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "api_key_spend_limit_exceeded"].some((x) => x === error?.code || x === error?.type);
+    if (code === 402 || spent) return { status: "limit", message: `The key for ${s.name} has no credit left${spent ? ", or it reached the limit you set there" : ""}.` };
     if (code === 429) return { status: "limit", until: Date.now() + wait, message: `${s.name} takes no more questions from this key for now.` };
     if ([408, 500, 502, 503, 504, 524, 529].includes(code)) return busy(s, wait);
     if (code === 404) return notThis(`${s.name} doesn't have the model ${s.model}. Choose another model.`);
@@ -180,23 +182,27 @@ const toolList = (tools: ChatTool[]) => tools.map((t) => ({ type: "function", fu
 
 const shapeOf = (q: ChatQuestion) => ({ type: "json_schema", json_schema: { name: q.answer.name, strict: true, schema: q.answer.shape } });
 
-/** One question to MiniMax or Gemini. Only what their own pages name is sent. */
+/** What xAI counts a dollar in: https://docs.x.ai/developers/rest-api-reference/inference/chat-completions. */
+const TICKS = 10_000_000_000;
+
+/** One question to a vendor. Only what their own pages name is sent. */
 async function vendorTurn(s: Service, q: ChatQuestion, messages: Json[], finish: boolean, send: Send, signal: AbortSignal): Promise<Turn> {
-  const { shapes } = vendorOf(s.name)!;
+  const { shapes, says } = vendorOf(s.name)!;
+  const effort = q.tools.length && vendorModel(s.name, s.model)?.toolsUnthinking ? "none" : s.effort;
   const got = await ask(s, "/chat/completions", {
-    model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT, ...(s.effort ? { reasoning_effort: s.effort } : {}),
+    model: s.model, messages, stream: false, max_completion_tokens: MOST_OUT, ...says, ...(effort ? { reasoning_effort: effort } : {}),
     ...(q.tools.length ? { tools: toolList(q.tools), ...(shapes ? { tool_choice: finish ? "none" : "auto" } : {}) } : {}),
     ...(finish && shapes ? { response_format: shapeOf(q) } : {}),
   }, send, signal);
   const choice = object(Array.isArray(got.choices) ? got.choices[0] : null), message = object(choice?.message);
   if (!message) throw failed(`${s.name}'s answer wasn't complete.`);
-  const u = object(got.usage) ?? {}, input = known(u.prompt_tokens), all = known(u.total_tokens), out = known(u.completion_tokens);
+  const u = object(got.usage) ?? {}, input = known(u.prompt_tokens), all = known(u.total_tokens), out = known(u.completion_tokens), ticks = known(u.cost_in_usd_ticks);
   return {
     // Whole, as it came: both want what they were thinking back when their tools have answered.
     message: { ...message, role: "assistant" },
     text: typeof message.content === "string" ? message.content : "", calls: finish ? [] : callsIn(message), cut: choice!.finish_reason === "length",
     // Neither page says whether the thinking is in the number for what came out. The whole always holds it.
-    used: { input, cached: known(object(u.prompt_tokens_details)?.cached_tokens), output: out === undefined ? undefined : Math.max(out, (all ?? 0) - (input ?? 0)) },
+    used: { input, cached: known(object(u.prompt_tokens_details)?.cached_tokens), output: out === undefined ? undefined : Math.max(out, (all ?? 0) - (input ?? 0)), ...(ticks === undefined ? {} : { cost: ticks / TICKS }) },
   };
 }
 
@@ -258,12 +264,18 @@ function setAside(s: Service, q: ChatQuestion, messages: Json[]): string {
   const { price, purse } = s.counted!;
   // Pictures are counted by themselves: written out, they are far longer than what they count as.
   const body = JSON.stringify([messages, toolList(q.tools), q.answer.shape], (k, v) => (k === "images" || (k === "url" && typeof v === "string" && v.startsWith("data:")) ? undefined : v));
-  const held = purse.hold(mostFor(price, new TextEncoder().encode(body).length, q.pictures.length, MOST_OUT));
+  const held = purse.hold(mostFor(price, new TextEncoder().encode(body).length, q.pictures.length, MOST_OUT + (vendorOf(s.name)?.thinking ?? 0)));
   if (typeof held === "object") return held.name;
-  if (held === "lost") throw new Ended(unsafe(`What ${s.name} has spent so far can't be read on this computer. Choose its spending limit again.`));
+  if (held === "lost") throw new Ended(unsafe(`What ${s.name} has spent so far can't be read. Choose its spending limit again.`));
   throw new Ended(held === "wait"
     ? { status: "limit", until: Date.now() + 60_000, message: `Other questions to ${s.name} are still open, and together they could go over your spending limit.` }
     : { status: "limit", message: `One more question could go over the spending limit you chose for ${s.name}.` });
+}
+
+/** What an answer counts as: by the price list, or what its own vendor says it cost, if that is more. */
+function counts(price: Price, used: Used, said: number | undefined): number | undefined {
+  const listed = costOf(price, used);
+  return listed === undefined ? said : Math.max(listed, said ?? 0);
 }
 
 /** Asks, lets the AI use its tools, and gives back its answer in the shape. `noted` hears what every question took. */
@@ -277,7 +289,7 @@ export async function chat(s: Service, q: ChatQuestion, send: Send, signal: Abor
     asked++;
     try {
       const t = await turn(s, q, messages, finish, send, signal);
-      used = s.counted ? { ...t.used, cost: costOf(s.counted.price, t.used) } : t.used;
+      used = s.counted ? { ...t.used, cost: counts(s.counted.price, t.used, vendorOf(s.name) ? t.used.cost : undefined) } : t.used;
       if (t.cut) throw failed(`${s.name}'s answer was too long and got cut off.`);
       return t;
     } catch (e) {

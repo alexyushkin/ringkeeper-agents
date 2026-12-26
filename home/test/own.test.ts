@@ -26,7 +26,7 @@ beforeEach(async () => {
 });
 afterEach(() => router.close());
 
-const add = (model = MODEL, key = KEY) => own.set({ do: "on", key, model });
+const add = (model = MODEL, key = KEY) => own.set({ do: "on", ai: "OpenRouter", key, model });
 const refused = (p: Promise<unknown>, why: RegExp) => assert.rejects(p, (e) => e instanceof Problem && why.test(e.message));
 const pair = (name: string, ...ais: string[]) => {
   core.addPairing(name);
@@ -52,7 +52,7 @@ describe("adding the key", () => {
   test("it is locked, what opens it is kept elsewhere, and it is never shown again", async () => {
     await add();
     const one = core.overview().own!;
-    assert.deepEqual([one.model, one.problem, one.questions], [MODEL, "", 0]);
+    assert.deepEqual([one.keys[0].model, one.problem, one.questions], [MODEL, "", 0]);
     assert.ok(!everything().includes(KEY) && !JSON.stringify([...home.keys]).includes(KEY));
     assert.equal(home.keys.size, 1);
     assert.ok(!JSON.stringify(core.overview()).includes(KEY.slice(8, 40)) && !JSON.stringify(core.overview()).includes("own-"));
@@ -70,29 +70,29 @@ describe("adding the key", () => {
     await refused(add(MODEL, `sk-or-v1-${"cd34".repeat(16)}`), /doesn't accept this key/);
     await refused(add("made-up/plain"), /Choose another one/);
     await refused(add("not there"), /model's name/);
-    await refused(own.set({ do: "on", key: "", model: MODEL }), /Paste your OpenRouter key/);
+    await refused(own.set({ do: "on", ai: "OpenRouter", key: "", model: MODEL }), /Paste your OpenRouter key/);
     router.limit = null;
     await refused(add(), /no spending limit/);
     assert.equal(core.overview().own, null);
     assert.equal(home.keys.size, 0);
     const nowhere = ownWork(home, { url: router.url, store: undefined });
-    await refused(nowhere.set({ do: "on", key: KEY, model: MODEL }), /nowhere to keep/);
+    await refused(nowhere.set({ do: "on", ai: "OpenRouter", key: KEY, model: MODEL }), /nowhere to keep/);
   });
 
   test("another model keeps the key, another key replaces it, and deleting it leaves nothing behind", async () => {
     await add();
     const [first] = home.keys.keys();
     router.models.push({ ...router.models[0], id: "made-up/other" });
-    await own.set({ do: "on", key: "", model: "made-up/other" });
-    assert.equal(core.overview().own!.model, "made-up/other");
+    await own.set({ do: "on", ai: "OpenRouter", key: "", model: "made-up/other" });
+    assert.equal(core.overview().own!.keys[0].model, "made-up/other");
     assert.deepEqual([...home.keys.keys()], [first]);
     await add();
     assert.equal(home.keys.size, 1);
     assert.notEqual([...home.keys.keys()][0], first);
-    await own.set({ do: "off" });
+    await own.set({ do: "off", ai: "OpenRouter" });
     assert.equal(home.keys.size, 0);
     assert.equal(core.overview().own, null);
-    assert.equal(core.ownKey(), null);
+    assert.equal(core.ownKey("OpenRouter"), null);
     const run = ask();
     assert.equal(await works(), 0);
     assert.match(waits(run), /^No computer is added yet\. Add one to start\.$/);
@@ -130,11 +130,11 @@ describe("adding the key", () => {
       at = got.next;
     } while (at);
     const text = JSON.stringify(parts);
-    assert.ok(!text.includes(core.ownKey()!) && !text.includes("own_use") && !text.includes([...home.keys.keys()][0]) && !text.includes(KEY));
+    assert.ok(!text.includes(core.ownKey("OpenRouter")!.sealed) && !text.includes("own_use") && !text.includes([...home.keys.keys()][0]) && !text.includes(KEY));
     assert.ok(text.includes("Your home"), "who did the work is still told");
     const empty = testHome(), other = ownWork(empty, { url: router.url });
-    await other.set({ do: "on", key: KEY, model: MODEL });
-    assert.throws(() => empty.core.restore({ do: "start", head: core.saveHome().head!, parts: 1 }), /Take the OpenRouter key away/);
+    await other.set({ do: "on", ai: "OpenRouter", key: KEY, model: MODEL });
+    assert.throws(() => empty.core.restore({ do: "start", head: core.saveHome().head!, parts: 1 }), /Delete the keys of this home first/);
     assert.equal(empty.core.overview().restoring, null);
   });
 
@@ -290,7 +290,7 @@ describe("what the home does by itself", () => {
     const run = ask();
     const step = own.step();
     while (!router.questions.length) await new Promise((r) => setTimeout(r, 5));
-    await own.set({ do: "off" });
+    await own.set({ do: "off", ai: "OpenRouter" });
     await step;
     assert.equal(page(run).status, "working");
     const a = pair("Office PC", "Claude");
@@ -413,7 +413,7 @@ describe("computers come first", () => {
     const run = ask();
     home.clock.now += 2 * HOUR;
     assert.equal(await works(), 0);
-    assert.match(waits(run), /^Waiting for Office PC, which is offline\. Turn it on, or add another computer\. Your home can't do it by itself, because it only has OpenRouter\.$/);
+    assert.match(waits(run), /^Waiting for Office PC, which is offline\. Turn it on, or add another computer\. Your home can't do it by itself, because it only has OpenRouter\. To let it, choose "Any AI" for Lead on the team's page, under Change\.$/);
     void a;
   });
 
@@ -486,7 +486,7 @@ describe("computers come first", () => {
 
   test("it isn't one of the computers on the page, can't be removed as one, and nobody else gets its name", async () => {
     await add();
-    const { id } = core.ownIs()!;
+    const id = core.ownIs()!;
     assert.deepEqual(core.overview(on).helpers, []);
     assert.equal(core.removeHelper(id), false);
     assert.ok(core.overview(on).own);
@@ -520,7 +520,7 @@ describe("when the key is the problem", () => {
     await works();
     assert.notEqual(core.overview(on).own!.problem, "");
     router.limit = 10;
-    await own.set({ do: "on", key: "", model: MODEL });
+    await own.set({ do: "on", ai: "OpenRouter", key: "", model: MODEL });
     assert.equal(core.overview(on).own!.problem, "");
     assert.ok(await works() > 3);
   });

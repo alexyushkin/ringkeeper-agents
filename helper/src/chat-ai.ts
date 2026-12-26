@@ -1,4 +1,4 @@
-// OpenRouter, MiniMax and Gemini with the user's key, and Ollama on this computer. A key is kept here and goes to its own
+// OpenRouter and the vendors with the user's key, and Ollama on this computer. A key is kept here and goes to its own
 // vendor only.
 import { readFileSync } from "node:fs";
 import { request as plain } from "node:http";

@@ -1,12 +1,12 @@
-// How the helper asks MiniMax and Gemini, with stand-ins for both. No real service, no real key and no real money.
+// How the helper asks OpenAI, Gemini, Grok and MiniMax, with stand-ins for all of them. No real service, no real key and no real money.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { readItem } from "../../home/src/shared/check.ts";
-import { GEMINI, GEMINI_FREE, MINIMAX } from "../../home/src/shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "../../home/src/shared/models.ts";
 import type { Effort } from "../../home/src/shared/models.ts";
-import { isCounted, vendorOf } from "../../home/src/shared/vendors.ts";
+import { isCounted, vendorOf, wrongKey } from "../../home/src/shared/vendors.ts";
 import { answerFor } from "../../home/test/fake-services.ts";
 import { FakeVendors, VENDOR_KEY as KEY } from "../../home/test/fake-vendors.ts";
 import type { VendorDoes } from "../../home/test/fake-vendors.ts";
@@ -24,7 +24,7 @@ const member: Brief = {
   done: [], decisions: [], questions: [], members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], tools: [], asks: [], web: { open: "", search: false },
 };
 const never = new AbortController().signal;
-const ALL = [MINIMAX, GEMINI, GEMINI_FREE];
+const ALL = [MINIMAX, GEMINI, GEMINI_FREE, OPENAI, GROK];
 const prices: Tool = { name: "prices", about: "Finds prices.", input: { properties: { of: { type: "string" } }, required: ["of"] }, run: async () => `Flour costs 3. The key is ${KEY}` };
 
 let vendors: FakeVendors;
@@ -40,7 +40,7 @@ beforeEach(() => {
   folders.push(folder);
   mkdirSync(join(folder, "job"));
   vendors.asked.length = 0;
-  Object.assign(vendors, { usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1500, prompt_tokens_details: { cached_tokens: 400 } }, does: (b: object) => ({ text: JSON.stringify(answerFor(b)) }) });
+  Object.assign(vendors, { ticks: null, usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1500, prompt_tokens_details: { cached_tokens: 400 } }, does: (b: object) => ({ text: JSON.stringify(answerFor(b)) }) });
   for (const ai of ALL.filter(isCounted)) setLimit(folder, ai, 5);
 });
 
@@ -76,7 +76,7 @@ for (const name of ALL) describe(name, () => {
     const cases: [VendorDoes, string, RegExp | undefined][] = [
       [{ code: 401 }, "trouble", undefined], [{ code: 402 }, "limit", /no credit left/], [{ code: 429, after: "60" }, "limit", /no more questions from this key/], [{ code: 503 }, "limit", /doesn't answer right now/],
       ["hang up", "limit", /doesn't answer right now/], [{ code: 400 }, "failed", /didn't take the question/], [{ text: "{", cut: true }, "failed", /cut off/],
-      ...(shapes ? [] : [[{ base: 1004 }, "trouble", undefined], [{ base: 1008 }, "limit", /no credit left/], [{ base: 1002 }, "limit", /no more questions/], [{ base: 1027 }, "failed", /didn't take/]] as [VendorDoes, string, RegExp | undefined][]),
+      ...(name !== MINIMAX ? [] : [[{ base: 1004 }, "trouble", undefined], [{ base: 1008 }, "limit", /no credit left/], [{ base: 1002 }, "limit", /no more questions/], [{ base: 1027 }, "failed", /didn't take/]] as [VendorDoes, string, RegExp | undefined][]),
     ];
     for (const [does, status, why] of cases) {
       vendors.does = () => does;
@@ -97,13 +97,36 @@ for (const name of ALL) describe(name, () => {
 
   test("it thinks as hard as chosen, or the next lower one it knows", async () => {
     good(await ask(name, { effort: "max" }));
-    assert.equal(vendors.questions[0].reasoning_effort, shapes ? "xhigh" : "max");
+    assert.equal(vendors.questions[0].reasoning_effort, [MINIMAX, OPENAI].includes(name) ? "max" : "xhigh");
   });
 
   test("a wrong key is found without a question", async () => {
     assert.equal(await aiOf(name).ready!(), null);
     assert.deepEqual(await aiOf(name, "made-up-key-but-wrong-one").ready!(), { status: "trouble", what: "key_refused" });
     assert.equal(vendors.questions.length, 0);
+  });
+});
+
+describe("what only one of them does", () => {
+  test("OpenAI keeps no copy to look at later, and Luna uses tools without thinking", async () => {
+    good(await ask(OPENAI, { tools: [prices], model: "gpt-6-luna", effort: "high" }));
+    assert.deepEqual([vendors.questions[0].store, vendors.questions[0].reasoning_effort], [false, "none"]);
+    vendors.asked.length = 0;
+    good(await ask(OPENAI, { model: "gpt-6-luna", effort: "high" }));
+    assert.equal(vendors.questions[0].reasoning_effort, "high");
+  });
+
+  test("OpenAI says with the same number that the money is gone, and then it isn't tried again in a minute", async () => {
+    for (const why of ["credit_balance_exhausted", "api_key_spend_limit_exceeded"]) {
+      vendors.does = () => ({ code: 429, why });
+      const a = await ask(OPENAI);
+      assert.ok(a.status === "limit" && a.until === undefined && /no credit left, or it reached the limit you set there/.test(a.message), JSON.stringify(a));
+    }
+  });
+
+  test("a key goes to nobody else, as far as its beginning tells", () => {
+    for (const [ai, key] of [[OPENAI, "sk-ant-"], [OPENAI, "sk-or-"], [OPENAI, "xai-"], [GROK, "AIza"], [GEMINI, "xai-"], [MINIMAX, "sk-or-"], ["OpenRouter", "sk-"]]) assert.notEqual(wrongKey(ai, key + "ab12".repeat(12)), "", `${ai} ${key}`);
+    for (const [ai, key] of [[OPENAI, "sk-proj-"], [GROK, "xai-"], [GEMINI, "AIza"], [GEMINI_FREE, "AIza"], [MINIMAX, "sk-"], ["OpenRouter", "sk-or-"]]) assert.equal(wrongKey(ai, key + "ab12".repeat(12)), "", `${ai} ${key}`);
   });
 });
 
@@ -129,6 +152,17 @@ describe("the money", () => {
     near(spentBy(folder, MINIMAX)!.dollars, (600 * 0.8 + 400 * 0.05 + 500 * 3.1) / 1e6);
     good(await ask(GEMINI));
     near(spentBy(folder, GEMINI)!.dollars, (600 * 1.875 + 400 * 0.075 + 500 * 7.5) / 1e6);
+  });
+
+  test("Grok says itself what an answer cost, and that counts if it is more", async () => {
+    good(await ask(GROK));
+    near(spentBy(folder, GROK)!.dollars, (600 * 2 + 400 * 0.5 + 500 * 6) / 1e6);
+    vendors.ticks = 123_000_000;
+    good(await ask(GROK));
+    near(spentBy(folder, GROK)!.dollars, (600 * 2 + 400 * 0.5 + 500 * 6) / 1e6 + 0.0123);
+    vendors.ticks = 1;
+    good(await ask(GROK));
+    near(spentBy(folder, GROK)!.dollars, 2 * (600 * 2 + 400 * 0.5 + 500 * 6) / 1e6 + 0.0123);
   });
 
   test("a clear no costs nothing, and where nobody can say, the most it can have cost counts", async () => {
@@ -174,7 +208,7 @@ describe("where the key goes", () => {
     try {
       for (const v of ["https://far.example.com", "http://127.0.0.1.example.com", ""]) {
         process.env[set] = v;
-        assert.deepEqual(ALL.map((n) => new URL(serviceOf(n, { model: "" }).url).host), ["api.minimax.io", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com"]);
+        assert.deepEqual(ALL.map((n) => new URL(serviceOf(n, { model: "" }).url).host), ["api.minimax.io", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com", "api.openai.com", "api.grok.com"]);
       }
     } finally {
       delete process.env[set];

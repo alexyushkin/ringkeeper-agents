@@ -6,7 +6,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 
 | Table | Holds | Belongs to |
 |---|---|---|
-| settings | Version, sign-in protection, the locked key for the home's own work and what that took | the home |
+| settings | Version, sign-in protection, the locked keys for the home's own work, their limits and what each has spent | the home |
 | helpers | Each computer, its hashed key or pairing code, its AIs, the models they have, what is wrong with them, since when and when that is tried again, and which are out of capacity until when | the home |
 | clients | A client or project. The user's own work is one too | the home |
 | teams | Name, limits and the AIs it may use. A client can have several teams | one client |

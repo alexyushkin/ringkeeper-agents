@@ -1,4 +1,4 @@
-// The home's own work, for when no computer is on: it asks OpenRouter with a key the user added for exactly that.
+// The home's own work, for when no computer is on: it asks an AI with a key the user added for exactly that.
 // To the rest of the home it is a computer called "Your home", so every rule for computers holds for it too. It can't open
 // web pages, reach a client's tools or make a change, so jobs that need one of those wait for a computer.
 import type { Core } from "./core.ts";
@@ -6,6 +6,8 @@ import type { KeyRing, KeyStore } from "./google.ts";
 import { NOWHERE, seal, unseal, unsealable } from "./sealed.ts";
 import { briefFor } from "./shared/brief.ts";
 import { OPENROUTER, OPENROUTER_URL, chat, chosenOnly, effortFor, fits, look } from "./shared/chat.ts";
+import { wrongLimit } from "./shared/spend.ts";
+import { isCounted, vendorModel, vendorOf, wrongKey } from "./shared/vendors.ts";
 import type { ChatEnd, Send, Service, Used } from "./shared/chat.ts";
 import type { Effort } from "./shared/models.ts";
 import { Problem, keepSources, readItem, readMove, readVerdicts } from "./shared/check.ts";
@@ -25,7 +27,8 @@ export const webSend: Send = async (url, how, signal) => {
   return { status: r.status, header: (n) => r.headers.get(n), text: await r.text() };
 };
 
-export type OwnAsk = { do: "on"; key: string; model: string } | { do: "off" };
+/** key: empty keeps the one that is there. limit: in US dollars, for one whose spending the home counts. */
+export type OwnAsk = { do: "on"; ai: string; key: string; model: string; limit?: number } | { do: "off"; ai: string };
 
 export interface OwnParts {
   core: Core;
@@ -35,7 +38,7 @@ export interface OwnParts {
   online: () => number[];
   now: () => number;
   send?: Send;
-  /** For tests only: a made-up OpenRouter on the same computer. */
+  /** For tests only: made-up AIs on the same computer, in place of every service. */
   url?: string;
 }
 
@@ -46,7 +49,7 @@ export class OwnWork {
   private readonly send: Send;
   /** What it is at. A job has many steps, and each one is started by itself. */
   private at: { id: number; job: Job; left: number[]; /** What its last step was asked of. */ model?: string; effort?: Effort } | null = null;
-  private opened: { sealed: string; key: string } | null = null;
+  private opened: { sealed: string; key: string }[] = [];
   /** Stops the question that is open now. */
   private stop: AbortController | null = null;
   private busy = false;
@@ -60,7 +63,7 @@ export class OwnWork {
 
   async set(ask: OwnAsk): Promise<void> {
     this.parts.core.mayCall("own");
-    await (ask.do === "on" ? this.choose(ask) : this.off());
+    await (ask.do === "on" ? this.choose(ask) : this.off(ask.ai));
     this.notBefore = 0;
   }
 
@@ -77,51 +80,61 @@ export class OwnWork {
     }
   }
 
-  /** The user adds a key, or chooses another model for the one that is there. It is kept only if it works. */
-  private async choose(sent: { key: string; model: string }): Promise<void> {
-    const model = sent.model.trim();
-    if (!/^[\w./:-]{1,120}$/.test(model)) throw new Problem("Write the model's name as it is on openrouter.ai/models, such as maker/model.");
-    if (!this.parts.store) throw new Problem(NOWHERE);
-    const typed = sent.key.trim();
-    if (typed && !/^sk-or-[\w-]{20,}$/.test(typed)) throw new Problem("That isn't an OpenRouter key. It starts with sk-or-.");
-    const key = typed || (await this.key());
-    if (!key) throw new Problem("Paste your OpenRouter key.");
-    const signal = AbortSignal.timeout(MINUTE), s = this.service(model, key);
-    const wrong = await look(s, this.send, signal);
-    if (wrong && wrong.status !== "ok") throw new Problem(wrong.status === "trouble" ? (wrong.detail ?? "OpenRouter doesn't accept this key.") : wrong.message);
-    const not = await fits(s, this.send, signal);
+  /** The user adds a key, or changes the model or the limit of one that is there. It is kept only if it works. */
+  private async choose(sent: { ai: string; key: string; model: string; limit?: number }): Promise<void> {
+    const { core, store } = this.parts, { ai, limit } = sent;
+    if (ai !== OPENROUTER && !vendorOf(ai)) throw new Problem("Choose an AI from the list.");
+    // Every member can have a model of its own. This one is only for OpenRouter, which has no standard one.
+    const model = vendorOf(ai) ? "" : sent.model.trim();
+    if (!vendorOf(ai) && !/^[\w./:-]{1,120}$/.test(model)) throw new Problem("Write the model's name as it is on openrouter.ai/models, such as maker/model.");
+    if (!store) throw new Problem(NOWHERE);
+    const typed = sent.key.trim(), not = typed && wrongKey(ai, typed);
     if (not) throw new Problem(not);
-    if (!typed) return this.parts.core.ownModel(model);
-    const sealed = await seal(this.parts.store, "own", key);
-    await this.forget(this.parts.core.ownOn(model, sealed));
-    this.opened = { sealed, key };
+    const key = typed || (await this.key(ai));
+    if (!key) throw new Problem(`Paste your ${ai} key.`);
+    if (isCounted(ai) && (limit !== undefined || !core.ownSpent(ai))) {
+      const wrong = limit === undefined ? `Choose how much ${ai} may spend, in US dollars. Your home counts it and stops before that.` : wrongLimit(limit);
+      if (wrong) throw new Problem(wrong);
+    }
+    const signal = AbortSignal.timeout(MINUTE), s = this.service(ai, model, key);
+    const wrong = await look(s, this.send, signal);
+    if (wrong && wrong.status !== "ok") throw new Problem(wrong.status === "trouble" ? (wrong.detail ?? `${ai} doesn't accept this key.`) : wrong.message);
+    const unfit = await fits(s, this.send, signal);
+    if (unfit) throw new Problem(unfit);
+    const sealed = typed ? await seal(store, "own", key) : null;
+    await this.forget(core.ownOn(ai, model, sealed, isCounted(ai) ? limit : undefined));
   }
 
-  /** The user takes the key away. What it was doing stops, and a computer can go on with it. */
-  private async off(): Promise<void> {
-    const sealed = this.parts.core.ownOff();
-    this.stop?.abort();
+  /** The user takes a key away. What it was doing stops, and a computer or another key can go on with it. */
+  private async off(ai: string): Promise<void> {
+    const sealed = this.parts.core.ownOff(ai);
+    if (this.at?.job.ai === ai) {
+      if (this.stop) this.stop.abort();
+      else if (!this.busy) this.at = null;
+    }
     await this.forget(sealed);
   }
 
   private async forget(sealed: string | null): Promise<void> {
-    this.opened = null;
+    this.opened = this.opened.filter((o) => o.sealed !== sealed);
     await unsealable(this.parts.store, sealed);
   }
 
-  private async key(): Promise<string | null> {
-    const sealed = this.parts.core.ownKey();
+  private async key(ai: string): Promise<string | null> {
+    const sealed = this.parts.core.ownKey(ai)?.sealed;
     if (!sealed) return null;
-    if (this.opened?.sealed === sealed) return this.opened.key;
+    const open = this.opened.find((o) => o.sealed === sealed);
+    if (open) return open.key;
     const key = await unseal(this.parts.store, sealed);
-    if (key === null) return null;
-    this.opened = { sealed, key };
+    if (key !== null) this.opened.push({ sealed, key });
     return key;
   }
 
-  private service(model: string, key: string): Service {
-    const { url } = this.parts;
-    return { name: OPENROUTER, url: url && LOCAL.test(url) ? url : OPENROUTER_URL, model, key };
+  /** A key only ever goes to the one address that belongs to its AI. */
+  private service(ai: string, model: string, key: string): Service {
+    const vendor = vendorOf(ai), url = this.parts.url && LOCAL.test(this.parts.url) ? this.parts.url : (vendor?.url ?? OPENROUTER_URL);
+    const id = model || vendor?.models[0].id || "", price = isCounted(ai) ? vendorModel(ai, id)?.price : undefined;
+    return { name: ai, url, model: id, key, ...(price ? { counted: { price, purse: this.parts.core.ownPurse(ai) } } : {}) };
   }
 
   /** Does one step, if there is one: one result, one check or the lead's one turn. It never throws. */
@@ -138,28 +151,28 @@ export class OwnWork {
       console.error("The home couldn't go on with its own work:", e instanceof Error ? e.name : "unknown");
     } finally {
       this.busy = false;
-      if (this.parts.core.ownIs()) this.parts.core.ownUsed(this.parts.now() - began);
+      if (this.parts.core.ownIs() !== null) this.parts.core.ownUsed(this.parts.now() - began);
     }
   }
 
   private async one(): Promise<boolean> {
     const { core, ring } = this.parts;
     const own = core.ownIs();
-    if (!own) return false;
-    if (this.at?.id !== own.id) this.at = null;
+    if (own === null) return false;
+    if (this.at?.id !== own || !core.ownKey(this.at.job.ai!)) this.at = null;
     if (!this.at) {
       const a = await ring.call(core, "next", () => core.ownNext(this.parts.online()));
       if (a.status !== "job") return false;
-      this.at = { id: own.id, job: a.job, left: a.job.kind === "member" ? [...a.job.left] : [1] };
+      this.at = { id: own, job: a.job, left: a.job.kind === "member" ? [...a.job.left] : [1] };
     }
     const { job, left } = this.at;
     // All its results are here, and only the end was missing, such as after an update of the home.
-    if (!left.length) return this.tell("finish", () => core.finish(own.id, this.stamp(job)), true);
+    if (!left.length) return this.tell("finish", () => core.finish(own, this.stamp(job)), true);
     const stop = (this.stop = new AbortController());
     const alive = setInterval(() => void this.glance(), ALIVE);
     let end: ChatEnd;
     try {
-      end = await this.ask(own.model, { ...job, left }, AbortSignal.any([stop.signal, AbortSignal.timeout(STEP)]));
+      end = await this.ask({ ...job, left }, AbortSignal.any([stop.signal, AbortSignal.timeout(STEP)]));
     } finally {
       clearInterval(alive);
       this.stop = null;
@@ -181,12 +194,15 @@ export class OwnWork {
     }
   }
 
-  private async ask(standard: string, job: Job, signal: AbortSignal): Promise<ChatEnd> {
-    const model = (this.at!.model = job.model || standard);
-    const { core, ring } = this.parts;
-    const key = await this.key();
-    if (!key) return { status: "trouble", what: "key_refused", detail: "Your home can't open the key it keeps. Add the key again." };
-    const s = this.service(model, key);
+  private async ask(job: Job, signal: AbortSignal): Promise<ChatEnd> {
+    const { core, ring } = this.parts, ai = job.ai!;
+    const key = await this.key(ai);
+    if (!key) return { status: "trouble", what: "key_refused", detail: `Your home can't open the ${ai} key it keeps. Add the key again.` };
+    const s = this.service(ai, job.model || (core.ownKey(ai)?.model ?? ""), key);
+    this.at!.model = s.model;
+    // One it doesn't know the price of is never asked.
+    const unknown = vendorOf(ai) && (await fits(s, this.send, signal));
+    if (unknown) return { status: "failed", what: "model", message: unknown };
     this.at!.effort = undefined;
     const wrong = await look(s, this.send, signal);
     if (wrong) return job.model ? chosenOnly(wrong) : wrong;
@@ -205,7 +221,7 @@ export class OwnWork {
     return job.model ? chosenOnly(end) : end;
   }
 
-  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: OPENROUTER, ...(this.at?.model ? { model: this.at.model } : {}), ...(this.at?.effort ? { effort: this.at.effort } : {}) });
+  private stamp = (job: Job) => ({ job: job.id, handover: job.handover, ai: job.ai!, ...(this.at?.model ? { model: this.at.model } : {}), ...(this.at?.effort ? { effort: this.at.effort } : {}) });
 
   /** Tells the home. Whatever it can't use counts as a failure, so the same mistake doesn't go on forever. */
   private async tell(name: string, fn: () => { status: string; message: string }, last: boolean): Promise<boolean> {
@@ -230,7 +246,7 @@ export class OwnWork {
     if (end.status === "trouble") return this.giveBack(job, { why: "trouble", what: end.what, message: end.detail ?? "" }, end.detail);
     if (end.status === "failed") return this.giveBack(job, { why: "failed", message: end.message, ...(end.what ? { what: end.what } : {}) });
     try {
-      const value = hideSecretsIn(end.value, this.opened ? [this.opened.key] : []);
+      const value = hideSecretsIn(end.value, this.opened.map((o) => o.key));
       if (job.kind === "lead") {
         const move = readMove(job.design ? proposed(value) : value);
         return await this.tell("finish", () => core.finish(this.at!.id, { ...this.stamp(job), move }), true);
@@ -247,7 +263,7 @@ export class OwnWork {
       keepSources(item, (s) => (s.url ? passed.some((p) => p.url === s.url) : read.includes(s.title) || passed.some((p) => !p.url && p.title === s.title)));
       for (const s of item.sources) if (s.url) s.readAt = passed.find((p) => p.url === s.url)!.readAt;
       this.at!.left = this.at!.left.slice(1);
-      job.done.push({ ...item, n, member: job.member.name, helper: "", ai: OPENROUTER, savedAt: 0 });
+      job.done.push({ ...item, n, member: job.member.name, helper: "", ai: job.ai!, savedAt: 0 });
       job.decisions.push(...item.decisions);
       job.questions.push(...item.questions);
       return await this.tell("save", () => core.save(this.at!.id, { ...this.stamp(job), n, item }), false);

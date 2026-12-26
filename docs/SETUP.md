@@ -35,7 +35,7 @@ The app is for Windows only for now. It stays in the tray and starts when you si
 - **Claude** or **Codex** use your own plan, through the official program. If it isn't on the computer, the app links to how to install it. If it is signed out, press **Sign in**: the program's own window opens, and nobody else sees your sign-in.
   Before a team works for a client, look at one setting: ChatGPT Plus and Pro use what you send for training until you switch off **Improve the model for everyone** in ChatGPT, under **Settings**, **Data controls**. Claude has **Help Improve our AI models** in your account, under **Settings**, **Privacy**.
 - **OpenRouter** takes a key you pay for by use. Give the key a spending limit there. It stays in this computer's own key store.
-- **MiniMax** or **Gemini** can be added later, under **Add or change an AI**, with a key of yours. You choose how much it may spend, and the app counts it and stops before that. MiniMax and a free Gemini key only do your own work, never a client's, because they may learn from what they get. Neither has been tried with the real service yet.
+- **OpenAI**, **Gemini**, **Grok** or **MiniMax** can be added later, under **Add or change an AI**, with a key of yours. You choose how much it may spend, and the app counts it and stops before that. MiniMax and a free Gemini key only do your own work, never a client's, because they may learn from what they get. None of them has been tried with the real service yet.
 - **A model on this computer** is free and nothing leaves the computer. It needs [Ollama](https://ollama.com/download) and a strong computer.
 - **Practice AI** is made up and free. It only shows how things work.
 
@@ -72,7 +72,13 @@ Your home has a team to start with. Write what it should do and press **Ask the 
   If Claude doesn't see your teams, press **+** in the chat, then **Connectors**, and turn on Ringkeeper Agents. On a Team or Enterprise plan an owner adds the connector first, in the organization's settings.
 
   Claude then gives your teams work and reads what they made. It can't approve or change anything in your home. Press **Allow** only if you have just started this in Claude yourself. Under **Claude** in your home you can change the clients or press **Disconnect**.
-- **Work while no computer is on.** Under **When no computer is on**, add an OpenRouter key made just for this.
+- **Work while no computer is on.** Your home can go on by itself with a key of yours. A ChatGPT or Claude plan can't do this.
+  1. Under **When no computer is on**, press **Add a key**.
+  2. Choose the AI: OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax or OpenRouter.
+  3. Press **Make a key**. Make one just for this on the page that opens, and copy it.
+  4. Paste it, write how many dollars it may spend, and press **Add the key**.
+
+  You can add several. Such work can't read the web or use a client's tools. It is for agents set to **Any AI**, or to an AI your home has a key for.
 
 ## On your phone
 

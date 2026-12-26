@@ -803,10 +803,15 @@ export class Teams {
   mayUse(team: number): (ai: string) => boolean {
     const [t] = this.sql("SELECT t.ais, t.removed, c.own FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.id = ?", team);
     const list = t.ais === null ? null : (JSON.parse(String(t.ais)) as string[]);
-    const key = !!(t.own || t.removed) && this.sql("SELECT 1 FROM settings WHERE key = 'own'").length > 0;
+    const keys = t.own || t.removed ? this.homeAis() : [];
     const named = this.agents(team).flatMap(namedBy);
-    // The key of the home is one for OpenRouter.
-    return (ai) => (!!t.own || !OWN_ONLY.includes(ai)) && (named.includes(ai) || (list ? list.includes(ai) : (key && ai === "OpenRouter") || !NEEDS_YES.includes(ai)));
+    return (ai) => (!!t.own || !OWN_ONLY.includes(ai)) && (named.includes(ai) || (list ? list.includes(ai) : keys.includes(ai) || !NEEDS_YES.includes(ai)));
+  }
+
+  /** The AIs the user gave the home a key for. */
+  private homeAis(): string[] {
+    const own = JSON.parse(String(this.sql("SELECT value FROM settings WHERE key = 'own'")[0]?.value ?? "null"));
+    return own ? JSON.parse(String(this.sql("SELECT ais FROM helpers WHERE id = ?", own.id)[0].ais)) : [];
   }
 
   /** Whether a team does the user's own work, and no client's. */

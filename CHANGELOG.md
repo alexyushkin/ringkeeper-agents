@@ -2,6 +2,15 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.10
+
+- **Your teams can work with every computer off, on more AIs.** In your home, under **When no computer is on**, add a key for OpenAI (the models of ChatGPT), Gemini, Grok, MiniMax or OpenRouter. Add several, and the next one goes on when one is out of money. You choose how much each key may spend. Your home counts it and stops before that.
+- **OpenAI and Grok in the app too**, under **Add or change an AI**, with your own key and a limit.
+- **What to know:** a ChatGPT or Claude plan can't do this, because it works only in its own program on a computer. Without a computer there is no web and none of your clients' tools. MiniMax and a free Gemini key only do your own work. None of these keys has been tried with the real service yet.
+- **Work that waits says how to let your home do it**, if its agent is set to an AI your home has no key for.
+
+Update both your home and the app on your computers. Update your home first.
+
 ## 0.1.9
 
 - **Your team can make pictures.** Change a member and tick **Can make pictures**. Then ask for one, such as a sign or a drawing for a page. You see it with the result and can save it, and the reviewer looks at it before you do.
