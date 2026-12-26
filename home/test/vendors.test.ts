@@ -1,13 +1,13 @@
-// What MiniMax and Gemini may never do, whatever is ticked. Made-up computers only.
+// What the AIs with a key of the user's may never do, whatever is ticked. Made-up computers only.
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Core } from "../src/core.ts";
-import { GEMINI, GEMINI_FREE, MINIMAX } from "../src/shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, MINIMAX, OPENAI } from "../src/shared/models.ts";
 import type { Job, NextAnswer } from "../src/shared/types.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
-const ALL = [MINIMAX, GEMINI, GEMINI_FREE];
+const ALL = [MINIMAX, GEMINI, GEMINI_FREE, OPENAI, GROK];
 let home: TestHome, core: Core, helper: number, bakery: number, count: number;
 beforeEach(() => {
   home = testHome();
@@ -38,7 +38,7 @@ const waits = (run: number) => core.runPage(run, [helper])!.jobs.find((j) => j.w
 describe("an AI that may learn from what it gets", () => {
   test("can't be allowed or chosen for a client, and the page says why", () => {
     has("Claude", ...ALL);
-    assert.deepEqual(page(bakery).ais.map((x) => x.ai).toSorted(), ["Claude", "Codex", GEMINI]);
+    assert.deepEqual(page(bakery).ais.map((x) => x.ai).toSorted(), ["Claude", "Codex", GEMINI, GROK, OPENAI]);
     assert.deepEqual(page(bakery).notHere, [MINIMAX, GEMINI_FREE]);
     for (const ai of [MINIMAX, GEMINI_FREE]) {
       assert.throws(() => allow(bakery, ["Claude", ai]), /Choose the AIs from the list/);
@@ -84,7 +84,7 @@ describe("the user's yes", () => {
 
   test("the paid ones say that they cost money, and the free key doesn't", () => {
     has(...ALL);
-    assert.deepEqual(page(1).ais.filter((x) => x.paid).map((x) => x.ai).toSorted(), [GEMINI, MINIMAX]);
+    assert.deepEqual(page(1).ais.filter((x) => x.paid).map((x) => x.ai).toSorted(), [GEMINI, GROK, MINIMAX, OPENAI]);
   });
 });
 

@@ -58,7 +58,7 @@ Never ask for any of these. If one shows up in the chat anyway, don't repeat it,
 | The private build link | Cloudflare, under **Deploy Hooks** | The home, under **Updates** |
 | A private link that starts a team | The home, after **Make the link**. It is shown once | The service that should start the team, where it asks for a webhook address |
 | An OpenRouter key | OpenRouter, under Keys. It needs a spending limit | The app, or the home under **When no computer is on** |
-| A MiniMax or Gemini key | The vendor's own page. The app links to it with **Make a key** | The app, under **Add or change an AI** |
+| An OpenAI, Gemini, Grok or MiniMax key | The vendor's own page. **Make a key** links to it | The app, under **Add or change an AI**, or the home under **When no computer is on** |
 
 The home's address isn't secret, but don't send it to anyone.
 
@@ -88,7 +88,7 @@ If the home says "Set a password first": in Cloudflare open Workers & Pages, the
    - **Claude** or **Codex**: their own Claude or ChatGPT plan, through the official program on that computer. The app says if it is missing or signed out, and helps with both. The person signs in inside the program's own window.
      Before a team works for a client, the person looks at one setting. In ChatGPT: **Settings**, **Data controls**, **Improve the model for everyone**. With Plus and Pro it is on until they switch it off, and then what they send is used for training. In Claude: **Settings**, **Privacy**, **Help Improve our AI models**.
    - **OpenRouter**: a key they pay for by use.
-   - **MiniMax** and **Gemini** come later, under **Add or change an AI**. MiniMax and a free Gemini key never work for a client, because they may learn from what they get. With a free Gemini key nothing sensitive, confidential or personal may be sent.
+   - **OpenAI**, **Gemini**, **Grok** and **MiniMax** come later, with a key they pay for by use, under **Add or change an AI**. MiniMax and a free Gemini key never work for a client, because they may learn from what they get. With a free Gemini key nothing sensitive, confidential or personal may be sent.
    - **A model on this computer**: free, through Ollama, for a strong computer.
    - **Practice AI**: made up and free. Good for a first look.
 5. Press **Add this computer**.
@@ -109,7 +109,7 @@ Under **Clients and their teams**, **Add a team** makes another one for that cli
 - **The home and its alerts on a phone.** The steps are under "On a phone" below.
 - **Teams that start by themselves.** On the team's page: **Add a schedule** for set times, or **Add a private link** for a service such as a website's form, Zapier or n8n. The person writes what the team should do each time, presses **Make the link**, copies the link and pastes it into the service where it asks for a webhook address. It sends with POST, best as JSON. Each start uses their AI plan, so let them choose how many there may be in 24 hours. **Start after another team** starts it when another team of the same client is done.
 - **Their teams from their own Claude.** In the home, **Connect Claude** shows the address and the steps. On [Claude's connector page](https://claude.ai/customize/connectors) the person presses **+ Add**, **Add custom connector**, pastes the address, presses **Continue**, chooses **OAuth** and **Automatic registration (DCR)**, presses **Add** and then **Connect**. Claude in Chrome can't open that page, so give these steps one by one. The home opens: they sign in, tick the clients Claude may see, and press **Allow** themselves. Work given this way uses their AI plan too, up to the number they choose there.
-- **Work while no computer is on.** The home, **When no computer is on**, **Add a key**.
+- **Work while no computer is on.** The home, **When no computer is on**, **Add a key**. The person chooses the AI, presses **Make a key**, makes one on that page, pastes it themselves and writes how many dollars it may spend. Their ChatGPT or Claude plan can't do this. It works for agents set to **Any AI**, or to an AI the home has a key for.
 - **Their clients' tools.** With Ringkeeper Connect on the same computer: **Choose clients** in the app, then choose on the team's page what each agent may use.
 
 ### On a phone

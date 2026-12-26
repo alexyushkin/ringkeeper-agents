@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 10;
+export const DATA = 11;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -22,6 +22,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "tasks", key: ["id"], rest: ["run_id", "agent_id", "agent_version", "kind", "title", "instructions", "items", "status", "note", "helper_id", "handover", "hold_until", "failures",
     "created_at", "ended_at", "failed_on", "others_until", "given_back", "gets", "waits_for", "ai", "checks", "model", "effort", "why"] },
   { table: "progress", key: ["task_id", "n", "version"], rest: ["state", "handover", "helper_id", "ai", "item", "saved_at", "why"], few: 50 },
+  { table: "made", key: ["task_id", "n", "version", "part"], rest: ["handover", "data"], few: 1 },
   { table: "checks", key: ["task_id", "n", "version", "k"], rest: ["by_whom", "agent_id", "verdict", "notes", "made_at", "ai"] },
   { table: "uses", key: ["task_id", "action"], rest: ["times", "failed", "hidden"] },
   { table: "results", key: ["task_id", "version"], rest: ["helper_id", "ai", "data", "made_at"], few: 10 },
@@ -47,7 +48,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "agent_accounts", key: ["agent_id", "account"], rest: ["off"] },
   { table: "accounts", key: ["client_id", "account"], rest: ["name", "actions", "news"] },
   { table: "ties", key: ["what", "id", "connection"], rest: ["helpers"] },
-  { table: "agents", key: ["id", "version"], rest: ["team_id", "name", "role", "current", "instructions", "main_ai", "backup_ai", "main_model", "backup_model", "main_effort", "level", "backups"] },
+  { table: "agents", key: ["id", "version"], rest: ["team_id", "name", "role", "current", "instructions", "main_ai", "backup_ai", "main_model", "backup_model", "main_effort", "level", "backups", "pictures"] },
   { table: "teams", key: ["id"], rest: ["client_id", "name", "limits", "removed", "ais"] },
   { table: "clients", key: ["id"], rest: ["name", "own"] },
   // Only the names, to say who did what. Each computer is added again with a new code.
@@ -148,7 +149,7 @@ export class SavedHome {
   tidy(): void {
     const gone = (table: string, column: string, other: string, id = "id") => `${table} WHERE ${column} NOT IN (SELECT ${id} FROM ${other})`;
     this.raw(`DELETE FROM ${gone("tasks", "run_id", "runs")}`);
-    for (const t of ["progress", "checks", "results", "actions"]) this.raw(`DELETE FROM ${gone(t, "task_id", "tasks")}`);
+    for (const t of ["progress", "made", "checks", "results", "actions"]) this.raw(`DELETE FROM ${gone(t, "task_id", "tasks")}`);
     for (const t of ["questions", "google", "proposals"]) this.raw(`DELETE FROM ${gone(t, "run_id", "runs")}`);
     this.raw(`DELETE FROM ${gone("events", "run_id", "runs")} AND run_id <> 0`);
     this.raw(`DELETE FROM ${gone("looks", "action_id", "actions")}`);

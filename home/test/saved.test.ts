@@ -314,7 +314,7 @@ describe("while it is restored", () => {
   test("a file that is damaged, changed or something else is refused, and changes nothing", () => {
     const f = saved(), there = testHome();
     for (const head of [null, {}, { ...f.head, "ringkeeper-agents": "team" }, { ...f.head, id: "x" }]) assert.throws(() => there.core.restore({ do: "start", head, parts: 3 }), /isn't a file of a saved home/);
-    for (const newer of [{ version: 2 }, { data: 11 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
+    for (const newer of [{ version: 2 }, { data: 12 }]) assert.throws(() => there.core.restore({ do: "start", head: { ...f.head, ...newer }, parts: 3 }), /newer version/);
     assert.equal(there.core.overview().teams.length, 1);
     start(there.core, f);
     const teams = f.parts.find((p) => p.table === "teams")!, at = teams.columns.indexOf("limits");

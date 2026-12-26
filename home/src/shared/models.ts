@@ -30,11 +30,14 @@ export const LEVELS_CHECKED = "December 25, 2026";
  * work, high "where verification matters".
  * Codex: https://learn.chatgpt.com/docs/models. Luna is for clear, repeatable tasks and starts with high, Astra for the hardest
  * work. Plus offers only light and medium for Astra.
+ * OpenAI: https://developers.openai.com/api/docs/models. Grok: https://docs.x.ai/developers/models.
  * MiniMax: https://platform.minimax.io/docs/guides/text-models-matrix. Gemini's levels only think less or more.
  * Standard is each AI's own standard model, so it works on every plan. */
 const TABLE: Record<string, Record<Level, { model: string; effort: Effort }>> = {
   Claude: { light: { model: "haiku", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "opus", effort: "high" } },
   Codex: { light: { model: "gpt-6-luna", effort: "high" }, standard: { model: "", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
+  OpenAI: { light: { model: "gpt-6-luna", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "gpt-6.3-astra", effort: "medium" } },
+  Grok: { light: { model: "grok-4.3", effort: "low" }, standard: { model: "", effort: "medium" }, strong: { model: "grok-4.7", effort: "high" } },
   MiniMax: { light: { model: "MiniMax-M3.1-Flash", effort: "medium" }, standard: { model: "", effort: "medium" }, strong: { model: "MiniMax-M4", effort: "high" } },
 };
 /** For any other AI, such as OpenRouter and Ollama: the model the user chose for it, thinking less or more. Whoever asks it
@@ -49,14 +52,18 @@ export const levelWords = (ais: string[]): Record<Level, string> => Object.fromE
 export const MINIMAX = "MiniMax";
 export const GEMINI = "Gemini";
 export const GEMINI_FREE = "Gemini free key";
+/** The models of ChatGPT and Grok with a key. A ChatGPT plan is something else: that is Codex. */
+export const OPENAI = "OpenAI";
+export const GROK = "Grok";
 /** AIs that cost money for each question. Nobody uses one without the user's OK. */
-export const PAID: readonly string[] = ["OpenRouter", MINIMAX, GEMINI];
+export const PAID: readonly string[] = ["OpenRouter", OPENAI, GEMINI, GROK, MINIMAX];
 /** AIs no team uses until the user says yes: those that cost money, and the one that learns from what it gets. */
 export const NEEDS_YES: readonly string[] = [...PAID, GEMINI_FREE];
 /** They may learn from what they get, so they never work for a client. Nobody can switch that on. */
 export const OWN_ONLY: readonly string[] = [MINIMAX, GEMINI_FREE];
-/** They never get what was read from Google Workspace: its rules don't let others keep it or learn from it. */
-export const NEVER_GOOGLE: readonly string[] = [MINIMAX, GEMINI, GEMINI_FREE];
+/** They never get what was read from Google Workspace: its rules don't let others keep it or learn from it. OpenAI and
+ * Grok keep every question for 30 days, which can be longer than the home itself may. */
+export const NEVER_GOOGLE: readonly string[] = [OPENAI, GEMINI, GROK, MINIMAX, GEMINI_FREE];
 /** One of an agent's backups. Empty: what its level says. */
 export interface Backup {
   ai: string;
@@ -86,3 +93,7 @@ export function withModel(ai: string, model: unknown, effort?: unknown): string 
   const more = [isModel(model) ? (ai === "Claude" && CLAUDE_MODELS.find((m) => m.id === model)?.name) || model : "", isEffort(effort) ? `${EFFORT_NAMES[effort]} effort` : ""].filter(Boolean);
   return more.length ? `${ai} (${more.join(", ")})` : ai;
 }
+
+/** The AI that makes pictures, whatever AI the agent uses for the rest. Tried for real on December 25, 2026 with version
+ * 0.174.0 of its program and a ChatGPT plan. What a picture takes from the plan: https://learn.chatgpt.com/docs/pricing. */
+export const PAINTER = "Codex";

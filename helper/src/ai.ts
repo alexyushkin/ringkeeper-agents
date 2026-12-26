@@ -10,11 +10,11 @@ import { NotStarted, runProgram } from "./program.ts";
 import { offerTools } from "./tools.ts";
 import type { Note, Offer, Tool } from "./tools.ts";
 
-export { briefFor, pictureFile, stepName } from "../../home/src/shared/brief.ts";
+export { briefFor, filesOf, madeFor, pictureFile, stepName } from "../../home/src/shared/brief.ts";
 export type { Brief };
 
 export type Answer =
-  | { status: "ok"; value: unknown; /** The model that answered, where that is known. */ model?: string; /** How hard it was told to think. */ effort?: Effort }
+  | { status: "ok"; value: unknown; /** What it made, for a step that is a picture. */ picture?: Buffer; /** The model that answered, where that is known. */ model?: string; /** How hard it was told to think. */ effort?: Effort }
   /** Out of capacity. Only this ever counts as a limit; a refused key or a broken answer never does.
    * down: the AI's service doesn't answer, so nothing is used up and it can be back in a moment. */
   | { status: "limit"; until?: number; message: string; what?: "down" }

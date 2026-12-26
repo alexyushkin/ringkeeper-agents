@@ -10,6 +10,8 @@ export interface Price {
   output: number;
   /** The most tokens one picture counts as. */
   picture: number;
+  /** What everything costs in a question with at least this many tokens. */
+  long?: { from: number; input: number; cached: number; output: number };
 }
 
 /** What one key has spent since its limit was chosen. */
@@ -29,16 +31,19 @@ const MILLION = 1_000_000;
 /** What a service puts around a question by itself. */
 const AROUND = 2_000;
 
+const priceAt = (price: Price, tokens: number) => (price.long && tokens >= price.long.from ? price.long : price);
+
 /** The most a question can cost. A token is at least one byte, so the bytes are never too few. */
 export function mostFor(price: Price, bytes: number, pictures: number, mostOut: number): number {
-  return ((bytes + AROUND + pictures * price.picture) * Math.max(price.input, price.cached) + mostOut * price.output) / MILLION;
+  const tokens = bytes + AROUND + pictures * price.picture, p = priceAt(price, tokens);
+  return (tokens * Math.max(p.input, p.cached) + mostOut * p.output) / MILLION;
 }
 
 /** What an answer cost. undefined: the service didn't say enough. */
 export function costOf(price: Price, used: { input?: number; cached?: number; output?: number }): number | undefined {
   if (used.input === undefined || used.output === undefined) return undefined;
-  const cached = Math.min(used.cached ?? 0, used.input);
-  return ((used.input - cached) * price.input + cached * price.cached + used.output * price.output) / MILLION;
+  const cached = Math.min(used.cached ?? 0, used.input), p = priceAt(price, used.input);
+  return ((used.input - cached) * p.input + cached * p.cached + used.output * p.output) / MILLION;
 }
 
 const inUse = (s: Spent): number => Object.values(s.held).reduce((n, x) => n + x, 0);
@@ -58,6 +63,20 @@ export function settle(s: Spent, name: string, cost: number | undefined): Spent 
     ? { ...s, held, unknown: { questions: s.unknown.questions + 1, dollars: s.unknown.dollars + most } }
     : { ...s, held, dollars: s.dollars + cost };
 }
+
+const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+export function isSpent(v: unknown): v is Spent {
+  const s = v as Spent | null | undefined;
+  return !!s && number(s.limit) && number(s.dollars) && number(s.unknown?.questions) && number(s.unknown?.dollars) && !!s.held && Object.values(s.held).every(number);
+}
+
+/** What another start of the same program set aside is over, and nobody can say what it cost. */
+export const afterStart = (s: Spent, start: string): Spent => Object.keys(s.held).filter((name) => !name.startsWith(start)).reduce((x, name) => settle(x, name, undefined), s);
+
+/** The most the user can choose. A typing mistake shouldn't cost more. */
+const MOST_LIMIT = 1_000;
+/** What is wrong with a limit the user chose. Empty: nothing. */
+export const wrongLimit = (limit: number): string => (limit >= 0.1 && limit <= MOST_LIMIT ? "" : `The spending limit should be from $0.10 to $${MOST_LIMIT.toLocaleString("en-US")}.`);
 
 /** Who counts for one key. "lost": what was spent so far can't be read. */
 export interface Purse {

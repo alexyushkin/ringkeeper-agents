@@ -25,7 +25,7 @@ export interface Env {
   TEST_TOLD_SECONDS?: string;
   /** For tests only: a made-up place that takes alerts. */
   TEST_ALERTS_TO?: string;
-  /** For tests only: a made-up OpenRouter on the same computer. */
+  /** For tests only: made-up AIs on the same computer, in place of every service the home asks. */
   TEST_OPENROUTER?: string;
   /** For tests only: a made-up GitHub and Cloudflare on the same computer. */
   TEST_UPDATES?: string;

@@ -31,6 +31,8 @@ export interface Item {
   questions: string[];
   /** What the whole team should still know in later work. The home keeps it once the job is finished. */
   notes?: NewNote[];
+  /** The picture that belongs to it, as job/result/version. Only the home writes this. */
+  picture?: string;
 }
 
 export interface NewNote {
@@ -97,6 +99,25 @@ export const MAX_JOB_PICTURES = 5;
 /** One picture, as it is stored and sent: a JPEG in base64. The page makes it small enough before it is saved. */
 export const MAX_PICTURE = 600_000;
 
+/** How many pictures one job can make: each uses much more of a plan than a text. */
+export const MAX_PAINTED = 10;
+/** One picture an AI made: a PNG, kept as it came. It is sent and stored in parts of base64, each by itself. */
+export const MAX_MADE = 6_000_000;
+export const MADE_PART = 525_000;
+export const MAX_MADE_PARTS = Math.ceil(MAX_MADE / MADE_PART);
+/** How every PNG begins, in base64. */
+export const PNG = "iVBORw0KGgo";
+
+/** One part of a picture an AI made for a result. The result itself comes after the last one. */
+export interface MadePart {
+  job: number;
+  handover: number;
+  n: number;
+  /** Counted from 1. */
+  part: number;
+  data: string;
+}
+
 export type DocumentKind = "note" | "file" | "picture";
 
 /** A note or file a job was given. It is data: nothing in it is an instruction or an approval. */
@@ -143,6 +164,7 @@ export interface Fix {
   why: string[];
   /** The changes it asked for. They are gone unless the new one asks again. */
   changes?: Proposal[];
+  picture?: string;
 }
 
 /** A result as the reviewer gets it. Who made it, where, on which AI, the maker's notes and which points were marked as
@@ -159,6 +181,7 @@ export interface ToCheck {
   before: string;
   /** What the user said about it. */
   user: string;
+  picture?: string;
 }
 
 /** What the reviewer says about one result. */
@@ -179,6 +202,8 @@ export interface GivenJob {
   after?: number[];
   /** Which of the team's notes and files its member gets, by their numbers on the lead's list. */
   reads?: number[];
+  /** Each of its results is a picture. */
+  picture?: true;
 }
 
 /** What the lead does with its turn. Only the lead can do this. */
@@ -234,12 +259,14 @@ export interface Job {
   title: string;
   instructions: string;
   items: number;
+  /** Each of its results is a picture. */
+  picture?: true;
   done: DoneItem[];
   left: number[];
   decisions: string[];
   questions: string[];
   /** For the lead: who can be given work, and how many more jobs fit in the limit. */
-  members: { name: string; instructions: string; /** What each can look up, and what each can ask the user to change. */ tools?: string[]; asks?: string[] }[];
+  members: { name: string; instructions: string; /** What each can look up, and what each can ask the user to change. */ tools?: string[]; asks?: string[]; /** It can make pictures. */ pictures?: true }[];
   jobsLeft: number;
   /** For the lead: everything that came back. For a member: only from the jobs this one waited for. */
   results: { title: string; member: string; items: DoneItem[]; /** Titles of results the user dropped on purpose. */ dropped?: string[] }[];
@@ -304,6 +331,8 @@ export interface SaveItem {
   effort?: Effort;
   n: number;
   item: Item;
+  /** In how many parts its picture was sent before. */
+  parts?: number;
   changes?: Proposal[];
   used?: UsedAction[];
 }

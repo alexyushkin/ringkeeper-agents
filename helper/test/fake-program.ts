@@ -1,6 +1,6 @@
 // Stands in for the Claude Code or Codex program in tests. It prints what the real ones print, copied from runs of
 // version 2.1.325 and 0.174.0 against an AI made up on the same computer. It says nothing about the real ones' locks.
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FakeSetting } from "./real-ai.test.ts";
 
@@ -77,7 +77,18 @@ const failed = (message: string) => {
   process.exit(1);
 };
 const says = (text: string) => print({ type: "item.completed", item: { id: "item_1", type: "agent_message", text } });
-print({ type: "thread.started", thread_id: "0" });
+const thread = set.paints ? "01a2b3c4-0000-7000-8000-00000000000a" : "0";
+print({ type: "thread.started", thread_id: thread });
+if (set.paints) {
+  // Where the real one puts them. Nothing it prints says so, but the AI is told, and may repeat it.
+  const made = join(process.env.CODEX_HOME!, "generated_images", thread);
+  mkdirSync(made, { recursive: true });
+  for (const [i, p] of set.paints.entries()) {
+    writeFileSync(join(made, `call_${i}.png`), Buffer.from(p, "base64"));
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  (answer as { text: string }).text = `Saved as ${join(made, "call_0.png")}.`;
+}
 print({ type: "turn.started" });
 if (trouble === "limit" || trouble === "limit in words") failed("You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 2:46 PM.");
 if (trouble === "busy") failed("exceeded retry limit, last status: 429 Too Many Requests");

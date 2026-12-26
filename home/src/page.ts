@@ -99,7 +99,7 @@ a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:
 .narrow .problem{margin:0 0 1rem}
 .code{font:600 1.8rem/1.3 ui-monospace,monospace;letter-spacing:.12em}
 pre{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:.6rem;margin:.5rem 0;font-size:.85rem}
-.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
+.answer{white-space:pre-wrap}img{display:block;max-width:100%;height:auto;border-radius:.4rem}.made{margin:.5rem 0}.made>a{display:inline-block}.made img{max-height:30rem;width:auto}details{margin-top:.35rem}summary{cursor:pointer}.written p,.written li{white-space:pre-wrap}.written ul,.written ol{padding-left:1.4rem;margin:.25rem 0 .75rem}.written ul{list-style:disc}.written li,.written li:first-child{border:0;padding:.2rem 0}.written .deep{margin-left:1.2rem;list-style:circle}.written h4{margin:1rem 0 .25rem}.written hr{border:0;border-top:1px solid var(--line)}.wide{overflow-x:auto}table{border-collapse:collapse;margin:.5rem 0}th,td{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}.group{margin:0 0 1rem;padding-left:.25rem}.group>summary{color:var(--main);min-height:2rem}
 .details{margin:.5rem 0;padding:.6rem;background:var(--bg);border-radius:8px}.details dt{color:var(--soft);font-size:.9rem}.details dd{margin:0 0 .5rem;white-space:pre-wrap}.details dd:last-child{margin-bottom:0}
 .client{margin-bottom:1.25rem}.under{border-left:2px solid var(--line);margin:.4rem 0 0 .2rem;padding-left:.9rem}
 ol{margin:.25rem 0 .75rem;padding-left:1.4rem}ol li,ol li:first-child{border:0;padding:.25rem 0}
@@ -383,7 +383,7 @@ function claudeBox(o) {
     el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
     el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
       el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect")))))
-    : el("p", {}, "Give your teams work and read results from your own Claude, on any device. The work runs on your computers, or with your home's own key when none is on."),
+    : el("p", {}, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
     el("div", { class: "buttons" }, button("#/claude", o.claude.length ? "Connect another one" : "Connect Claude")));
 }
 function connectClaudePage() {
@@ -415,27 +415,39 @@ function claudeForm(o, id) {
   ], (v) => api("edit/save-claude", { id, clients: o.clients.filter((c) => v["c" + c.id]).map((c) => c.id), perDay: v.perDay }));
 }
 
-/** The home's own work: only with a key the user added, and only while no computer could do it. */
+/** The home's own work: only with keys the user added, and only while no computer could do it. */
 function ownBox(o) {
-  const w = o.own;
+  const w = o.own, words = (k) => [k.model, k.spent].filter(Boolean).join(" · ");
   const paid = w && (w.dollars >= 0.01 || !w.dollars ? "$" + w.dollars.toFixed(2) : "less than $0.01");
   const cost = w && w.questions ? "This month: " + plural(w.questions, "question") + ", " + (w.unknown === w.questions ? "cost unknown" : paid + (w.unknown ? ", and " + w.unknown + " more with an unknown cost" : "")) + "." : "";
   return el("section", {}, el("h2", {}, "When no computer is on"), w ? [
     el("div", { class: "row" }, el("h3", {}, "Your home works by itself"), w.problem ? tag("stuck", "Needs attention") : tag("online", w.doing.startsWith("Working") ? "Working" : "Ready")),
-    el("p", { class: "soft" }, "OpenRouter, " + w.model),
     w.doing ? el("p", {}, w.doing) : null, cost ? el("p", {}, cost) : null, w.problem ? el("p", {}, w.problem) : null,
     w.problem ? el("button", { onclick: act(() => api("helpers/" + w.id + "/try-again", {})) }, "Try again") : null,
-    el("div", { class: "buttons" }, button("#/own", "Change"),
-      el("button", { class: "quiet", onclick: () => { if (confirm("Delete the key from your home? Work then waits for a computer.")) act(() => api("own/off", {}))(); } }, "Delete the key")),
-  ] : [el("p", {}, "Work waits until one is on. Or your home can go on by itself, with an OpenRouter key you pay for."), el("div", { class: "buttons" }, button("#/own", "Add a key"))]);
+    el("ul", {}, w.keys.map((k) => el("li", {}, el("h3", {}, k.ai), words(k) ? el("p", { class: "soft" }, words(k)) : null,
+      el("div", { class: "buttons" }, button("#/own/" + encodeURIComponent(k.ai), "Change"),
+        el("button", { class: "quiet", onclick: () => { if (confirm("Delete the " + k.ai + " key from your home?" + (w.keys.length > 1 ? "" : " Work then waits for a computer."))) act(() => api("own/off", { ai: k.ai }))(); } }, "Delete the key"))))),
+    w.keys.length < o.ownAis.length ? el("div", { class: "buttons" }, button("#/own", "Add another key")) : null,
+  ] : [el("p", {}, "Work waits until one is on. Or your home can go on by itself, with a key of yours for " + either(o.ownAis.filter((a) => !a.ai.endsWith("free key")).map((a) => a.ai)) + ". You pay that company for each question."), el("div", { class: "buttons" }, button("#/own", "Add a key"))]);
 }
-const ownForm = (o) => form("Work without a computer", "#/", o.own ? "Save" : "Add the key", [
-  { note: "When no computer that could do a job is on for a minute, your home asks OpenRouter itself. It can't read the web, use a client's tools or change anything, so such work still waits for a computer." },
-  { name: "key", label: "Your OpenRouter key", type: "password", max: 300, optional: !!o.own, hint: (o.own ? "Leave this empty to keep the one that is there. " : "") + "Make one just for this at openrouter.ai, under Keys, and give it a spending limit. Without a limit it isn't taken. Your home keeps it locked and never shows it again." },
-  { name: "model", label: "Model", max: 120, value: o.own ? o.own.model : "", hint: "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says." },
-  { note: "What a job needs is sent to OpenRouter: the request, notes, files and earlier results. Only companies that don't learn from it are used." },
-  { note: "With the key here, teams for your own work may use it. A client's team may only once you tick OpenRouter there, under Change name, limits and AIs." },
-], (v) => api("own", v).then(() => "#/"));
+const either = (all) => all.length < 2 ? all.join("") : all.slice(0, -1).join(", ") + " or " + all.at(-1);
+const OWN_NAMES = { OpenAI: "OpenAI, the models of ChatGPT", OpenRouter: "OpenRouter, one key for many AIs" };
+/** ai: the one whose key is changed. Without it, one is added. */
+function ownForm(o, ai) {
+  const has = o.own ? o.own.keys : [], now = has.find((k) => k.ai === ai), all = o.ownAis.filter((a) => now ? a.ai === ai : !has.some((k) => k.ai === a.ai));
+  if ((ai && !now) || !all.length) { location.hash = "#/"; return; }
+  const seen = (which) => now ? {} : { after: "ai", when: (i) => all.some((a) => a.ai === i.ai.value && which(a)) }, some = (which) => all.some(which);
+  const router = (a) => a.ai === "OpenRouter", counted = (a) => a.counted, clients = (a) => !a.learns;
+  form(now ? "The " + ai + " key" : "Work without a computer", "#/", now ? "Save" : "Add the key", [
+    { note: "When no computer that could do a job is on for a minute, your home asks the AI itself. It can't read the web, use a client's tools or change anything, so such work still waits for a computer." },
+    now ? null : { name: "ai", label: "AI", value: all[0].ai, options: all.map((a) => ({ value: a.ai, text: OWN_NAMES[a.ai] || a.ai })), hint: "A ChatGPT or Claude plan can't do this: each works only in its own program on a computer. A key is paid for by use, apart from any plan." },
+    ...all.map((a) => ({ note: [a.data + " ", el("a", { href: a.page, target: "_blank", rel: "noopener noreferrer" }, "Make a key")], ...seen((x) => x === a) })),
+    { name: "key", label: "Key", type: "password", max: 1000, optional: !!now, hint: (now ? "Leave this empty to keep the one that is there. " : "Make one just for this. ") + "Your home keeps it locked and never shows it again." },
+    some(router) && { name: "model", label: "Model", max: 120, optional: true, value: now ? now.model : "", hint: "Its name on openrouter.ai/models, such as maker/model. Each question costs what that page says. Give the key a spending limit there too: without one it isn't taken.", ...seen(router) },
+    some(counted) && { name: "limit", label: "It may spend at most, in US dollars", type: "number", min: 1, most: 1000, optional: true, value: "", hint: (now && now.limit ? "Leave this empty to keep the limit of $" + now.limit.toFixed(2) + ". A new one starts the count again. " : "") + "Your home counts what each question costs and stops before that.", ...seen(counted) },
+    some(clients) && { note: "With the key here, teams for your own work may use it. A client's team may only once you tick this AI there, under Change name, limits and AIs.", ...seen(clients) },
+  ], (v) => api("own", { ai: now ? ai : v.ai, key: v.key, model: v.model || "", limit: v.limit || 0 }).then(() => "#/"));
+}
 
 /** From the bottom of the page to the card at the top, opened. */
 function showNews() {
@@ -551,6 +563,7 @@ function teamPage(t) {
         el("p", { class: "soft" }, LEVELS[a.level] + " · uses " + aiWords(a, t.models) + " · " + (a.skills.length ? "Skills: " + a.skills.join(", ") : "No skills") + " · version " + a.version),
         a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
+        a.pictures ? el("p", { class: "soft" }, "Can make pictures, with Codex") : null,
         a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
@@ -1094,7 +1107,7 @@ function agentForm(t, a, o) {
   const had = a && a.mainAi !== "any" ? [{ ai: a.mainAi, model: a.mainModel, effort: a.mainEffort }, ...a.backups] : [];
   const ais = t.ais.map((x) => x.ai).map((x) => ({ value: x, text: x }));
   // Plans first, then what costs money, then the model on a computer. Only what this team may use already.
-  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "Gemini", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "Gemini", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
+  const good = t.ais.filter((x) => x.connected && (x.on || x.by.length)).map((x) => x.ai).sort((x, y) => ["OpenRouter", "OpenAI", "Gemini", "Grok", "MiniMax", "Gemini free key", "Ollama"].indexOf(x) - ["OpenRouter", "OpenAI", "Gemini", "Grok", "MiniMax", "Gemini free key", "Ollama"].indexOf(y));
   const one = (i) => i.ai0.value !== "any";
   const suggest = (i) => {
     const list = good.filter((x) => x !== i.ai0.value);
@@ -1110,6 +1123,8 @@ function agentForm(t, a, o) {
     ...BACKUPS.map((label, n) => ({ name: "ai" + (n + 1), label: ["If it can't go on, use", "Then", "Then"][n], value: had[n + 1] ? had[n + 1].ai : "", options: [{ value: "", text: "No backup" }, ...ais], after: ["ai0", "ai1", "ai2"].slice(0, n + 1), when: (i) => one(i) && (!n || (i.ai1.value !== "" && (n < 2 || i.ai2.value !== ""))),
       hint: n ? "" : "It goes on when the AI is at its limit, down, signed out, has a refused key or can't start its model. Never because an AI refused a job or a check failed. You are still told what to fix." })),
     { button: "Suggest backups", press: suggest, after: "ai0", when: one },
+    ...(!a || a.role === "member") && ((a && a.pictures) || t.ais.some((x) => x.ai === "Codex" && x.connected)) ? [{ name: "pictures", type: "checkbox", value: !!(a && a.pictures), label: "Can make pictures",
+      hint: "Codex makes them, whatever AI is chosen above, so this also allows Codex for this team. One picture uses about 3 to 5 times as much of your ChatGPT plan as other questions do. ChatGPT's free plan can't make any." }] : [],
     { group: "exact", title: "Choose exact models" },
     { in: "exact", note: "Light is " + t.levels.words.light + ".", after: "level", when: (i) => i.level.value === "light" }, { in: "exact", note: "Standard is " + t.levels.words.standard + ".", after: "level", when: (i) => i.level.value === "standard" }, { in: "exact", note: "Strong is " + t.levels.words.strong + ".", after: "level", when: (i) => i.level.value === "strong" },
     { in: "exact", note: "Checked on " + t.levels.checked + ". With a model of your own, the level no longer counts for that AI.", after: "ai0", when: one }, { in: "exact", note: "Choose one AI above to pick its model yourself.", after: "ai0", when: (i) => !one(i) },
@@ -1117,7 +1132,7 @@ function agentForm(t, a, o) {
   ], (v) => {
     const chosen = (n) => { const ai = v["ai" + n]; return { ai, model: v["ai" + n + "Model" + ai] || "", effort: v["ai" + n + "Effort"] || "" }; }, any = v.ai0 === "any", main = chosen(0), backups = [];
     for (const n of [1, 2, 3]) { if (any || !v["ai" + n]) break; backups.push(chosen(n)); }
-    return api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, level: v.level, mainAi: v.ai0, mainModel: any ? "" : main.model, mainEffort: any ? "" : main.effort, backups, ...(a ? { id: a.id, version: a.version } : {}) });
+    return api("edit/save-agent", { team: t.id, name: v.name, instructions: v.instructions, level: v.level, mainAi: v.ai0, mainModel: any ? "" : main.model, mainEffort: any ? "" : main.effort, backups, ...("pictures" in v ? { pictures: v.pictures } : {}), ...(a ? { id: a.id, version: a.version } : {}) });
   },
   a ? [el("section", {}, el("h2", {}, "Skills"), el("p", { class: "soft" }, "Written instructions for one kind of work, usable on any AI. A skill never gives more access. All of them go along with every question, so keep them short."),
     a.skills.length ? el("ul", {}, a.skills.map((s) => el("li", {}, el("h3", {}, s.title), el("p", { class: "soft" }, s.text.length > 200 ? s.text.slice(0, 200) + "…" : s.text),
@@ -1207,7 +1222,7 @@ function result(r, j, d) {
     el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
   return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
-    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d),
+    el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d), madeBox(r.id, d),
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
@@ -1216,12 +1231,19 @@ function result(r, j, d) {
     d.asks.map((c) => changeBox(c)));
 }
 
+/** The picture of a result, with a button to keep it. */
+const madeBox = (run, d) => {
+  if (!d.picture) return null;
+  const src = "/api/runs/" + run + "/pictures/" + d.picture, name = (d.title.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "picture") + ".png";
+  return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text.replaceAll("**", ""), loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
+};
+
 const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
 function versionsPage(run, all) {
   main.className = "form";
   main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
     ...all.map((v) => el("section", {}, el("h2", {}, "Version " + v.version), el("p", { class: "soft" }, v.by + " · " + time(v.savedAt)), madeHow(v),
-      v.title === all[0].title ? null : el("h3", {}, bold(v.title)), formatted(v.text),
+      v.title === all[0].title ? null : el("h3", {}, bold(v.title)), madeBox(run, v), formatted(v.text),
       v.said.length ? el("ul", {}, v.said.map((s) => el("li", {}, el("p", { class: "answer" }, (s.by === "You" ? { ok: "You accepted it" }[s.verdict] || "You " + said[s.verdict] : s.by + " " + said[s.verdict]) + (s.notes ? ": " + s.notes : ".")), el("p", { class: "soft" }, time(s.at))))) : null)));
 }
 
@@ -1449,7 +1471,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)$/))) return { load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: documentPage };
   if ((m = of(/^#\/team\/(\d+)\/document\/(\d+)\/change$/))) return { form: true, load: () => api("teams/" + m[1] + "/documents/" + m[2]), draw: (d) => documentForm(null, d, d.kind) };
   if ((m = of(/^#\/team\/(\d+)\/document\/new-(note|file|picture)$/))) return { form: true, load: () => team(m[1]), draw: (t) => documentForm(t, null, m[2]) };
-  if (hash === "#/own") return { form: true, load: () => api("overview"), draw: ownForm };
+  if ((m = of(/^#\/own(?:\/(.+))?$/))) return { form: true, load: () => api("overview"), draw: (o) => ownForm(o, m[1] ? decodeURIComponent(m[1]) : "") };
   if (hash === "#/home-file") return { form: true, load: () => api("overview"), draw: homeFilePage };
   if (hash === "#/new-team") return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) };
   if ((m = of(/^#\/new-team\/for\/(\d+|new)$/))) { addFor = m[1] === "new" ? "new" : Number(m[1]); return { form: true, load: () => Promise.all([api("overview"), api("starters")]), draw: (d) => newTeamPage(...d) }; }

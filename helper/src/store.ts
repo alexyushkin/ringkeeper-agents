@@ -1,13 +1,14 @@
 // What the helper keeps on this computer: which home it belongs to, its key, the job it holds and anything not sent yet.
 // Written to a second file first, then swapped in, so a power cut leaves the old one or the new one, never half of one.
 import { spawnSync } from "node:child_process";
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { AtChange } from "./changes.ts";
 import type { Chosen } from "./chat-ai.ts";
 import type { Link } from "./connect.ts";
-import type { FinishJob, GiveBack, Job, SaveItem } from "../../home/src/shared/types.ts";
+import { MADE_PART } from "../../home/src/shared/types.ts";
+import type { FinishJob, GiveBack, Job, MadePart, SaveItem } from "../../home/src/shared/types.ts";
 
 export interface Settings {
   home: string;
@@ -27,7 +28,9 @@ export interface Settings {
 export const AT_ONCE = 2;
 
 /** Something the home hasn't confirmed yet. Sent in order, and kept until the home answers, or as long as Google allows. */
-export type Unsent = ({ to: "save"; body: SaveItem } | { to: "finish"; body: FinishJob } | { to: "give-back"; body: GiveBack }) & { google?: number };
+export type Unsent = ({ to: "save"; body: SaveItem } | { to: "finish"; body: FinishJob } | { to: "give-back"; body: GiveBack }
+  /** A part of a picture. What is in it stays in a file of its own, by this name. */
+  | { to: "made"; body: Omit<MadePart, "data">; file: string }) & { google?: number };
 
 export interface State {
   /** The jobs it is at, oldest first. */
@@ -49,6 +52,7 @@ export interface KeyBox {
   keep(keys: Record<string, string>): Promise<void>;
 }
 const HOME = "home";
+const PICTURES = "pictures";
 type Kept = Omit<Settings, "key"> & { key?: string; kept?: true };
 
 const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -113,6 +117,51 @@ export class Store {
 
   saveState(s: State): void {
     this.write("state.json", s);
+    this.clearPictures(s);
+  }
+
+  /** A picture the home doesn't have yet. It is safe here before anything says that it is made. */
+  keepPicture(job: Job, n: number, picture: Buffer): { file: string; parts: number } {
+    const file = `${folderName(job)}-${n}.png`;
+    mkdirSync(join(this.folder, PICTURES), { recursive: true, mode: 0o700 });
+    writeSafely(join(this.folder, PICTURES, file), picture);
+    return { file, parts: Math.ceil(picture.length / MADE_PART) };
+  }
+
+  /** One part of it, counted from 1. Null if it isn't there any more. */
+  picturePart(file: string, part: number): string | null {
+    let f: number;
+    try {
+      f = openSync(join(this.folder, PICTURES, basename(file)), "r");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
+    try {
+      const bytes = Buffer.alloc(MADE_PART);
+      return bytes.subarray(0, readSync(f, bytes, 0, MADE_PART, (part - 1) * MADE_PART)).toString("base64") || null;
+    } finally {
+      closeSync(f);
+    }
+  }
+
+  /** Removes every picture that nothing unsent needs: the home has it, or the job is no longer here. */
+  private clearPictures(s: State): void {
+    let all: string[];
+    try {
+      all = readdirSync(join(this.folder, PICTURES));
+    } catch {
+      return;
+    }
+    const kept = new Set(s.unsent.map((u) => (u.to === "made" ? u.file : "")));
+    for (const name of all) {
+      if (kept.has(name)) continue;
+      try {
+        rmSync(join(this.folder, PICTURES, name), { force: true });
+      } catch {
+        // Held for a moment, such as by a virus scanner. Tried again the next time.
+      }
+    }
   }
 
   /** Takes out jobs that hold something from Google and what is unsent of them: those whose time is over, or all. */
@@ -193,7 +242,8 @@ export class Store {
 /** To a second file first, then swapped in. */
 export function writeSafely(file: string, value: unknown): void {
   const f = openSync(`${file}.new`, "w", 0o600);
-  writeSync(f, JSON.stringify(value));
+  const bytes = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
+  for (let at = 0; at < bytes.length;) at += writeSync(f, bytes, at);
   fsyncSync(f);
   closeSync(f);
   for (let attempt = 0; ; attempt++) {

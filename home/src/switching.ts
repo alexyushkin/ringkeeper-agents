@@ -2,7 +2,7 @@
 // knows about its computers, so the same rules count for handing out work and for what the page says about it.
 import type { Row } from "./core.ts";
 import { OLLAMA, OPENROUTER } from "./shared/chat.ts";
-import { GEMINI, GEMINI_FREE, LEVELS, MINIMAX, NEVER_GOOGLE, OWN_ONLY, atLevel, isEffort, isLevel } from "./shared/models.ts";
+import { GEMINI, GEMINI_FREE, GROK, LEVELS, MINIMAX, NEVER_GOOGLE, OPENAI, OWN_ONLY, PAINTER, atLevel, isEffort, isLevel } from "./shared/models.ts";
 import type { Backup, Effort, Level, Model } from "./shared/models.ts";
 import type { Trouble } from "./shared/trouble.ts";
 
@@ -26,7 +26,7 @@ export interface Wrong {
 }
 
 /** For an AI that may be any: a plan first, then what costs money for each question, then the local model. */
-export const order = (ai: string) => [OPENROUTER, GEMINI, MINIMAX, GEMINI_FREE, OLLAMA].indexOf(ai);
+export const order = (ai: string) => [OPENROUTER, OPENAI, GEMINI, GROK, MINIMAX, GEMINI_FREE, OLLAMA].indexOf(ai);
 
 /** Why an AI can never do this work, whatever is ticked. Empty: it can. */
 export function never(ai: string, work: { own: boolean; google: boolean }): string {
@@ -84,6 +84,14 @@ const pickOf = (ai: string, model: string, effort: unknown, level: unknown, at: 
 export function waysOf(a: Row, any: string[], level: unknown = a.level): Pick[] {
   if (a.main_ai === "any") return any.toSorted((x, y) => order(x) - order(y)).map((ai) => pickOf(ai, "", "", level, 0));
   return [{ ai: String(a.main_ai), model: String(a.main_model), effort: a.main_effort }, ...backupsOf(a)].map((b, i) => pickOf(b.ai, b.model, b.effort, level, i));
+}
+
+/** The one way to make a picture. Its level says nothing here: another model makes the picture itself. What the user chose
+ * for this AI by name counts. There is no backup, so without it the job waits. */
+export function painterWay(a: Row): Pick[] {
+  const own = [{ ai: String(a.main_ai), model: String(a.main_model), effort: a.main_effort }, ...backupsOf(a)].find((b) => b.ai === PAINTER);
+  const effort = isEffort(own?.effort) ? own.effort : "";
+  return [{ ai: PAINTER, model: own?.model ?? "", effort, exact: effort !== "", at: 0 }];
 }
 
 const hasModel = (h: Row, p: Pick) => { const has = modelsOf(h)[p.ai]; return !p.model || !has?.length || has.some((m) => m.id === p.model); };

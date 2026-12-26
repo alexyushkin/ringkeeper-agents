@@ -1,4 +1,4 @@
-// Stands in for MiniMax and Gemini in tests, on this computer, by what their own pages say on December 25, 2026. It refuses
+// Stands in for OpenAI, Gemini, Grok and MiniMax in tests, on this computer, by what their own pages say on December 25, 2026. It refuses
 // what those pages don't name. It says nothing about how the real ones answer.
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -7,7 +7,7 @@ import { answerFor } from "./fake-services.ts";
 type Json = Record<string, any>;
 export const VENDOR_KEY = `made-up-key-${"cd34".repeat(8)}`;
 /** base: what MiniMax says inside an answer that looks all right. */
-export type VendorDoes = { calls: { name: string; input: unknown }[] } | { text: string; cut?: true } | { code: number; after?: string } | { base: number } | "hang up";
+export type VendorDoes = { calls: { name: string; input: unknown }[] } | { text: string; cut?: true } | { code: number; after?: string; why?: string } | { base: number } | "hang up";
 
 const BOTH = ["model", "messages", "stream", "max_completion_tokens", "reasoning_effort", "tools"];
 
@@ -15,6 +15,8 @@ export class FakeVendors {
   url = "";
   readonly asked: { path: string; key: string | undefined; body: Json }[] = [];
   usage: Json | null = { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1500, prompt_tokens_details: { cached_tokens: 400 } };
+  /** What Grok says an answer cost, in its own unit. */
+  ticks: number | null = null;
   does: (body: Json, nth: number) => VendorDoes = (body) => ({ text: JSON.stringify(answerFor(body)) });
   private readonly server = createServer(async (req, res) => {
     let text = "";
@@ -22,27 +24,28 @@ export class FakeVendors {
     const body = (text ? JSON.parse(text) : {}) as Json;
     this.asked.push({ path: req.url!, key: req.headers.authorization, body });
     const end = (code: number, v: unknown, more = {}) => res.writeHead(code, { "Content-Type": "application/json", ...more }).end(JSON.stringify(v));
-    const gemini = String(body.model ?? "gemini").startsWith("gemini");
+    const model = String(body.model ?? "gemini"), gemini = model.startsWith("gemini"), openai = model.startsWith("gpt"), grok = model.startsWith("grok");
     // Gemini says that a key is wrong with a 400.
     if (req.headers.authorization !== `Bearer ${VENDOR_KEY}`) return end(400, [{ error: { code: 400, message: `API key not valid: ${req.headers.authorization}` } }]);
     if (req.url === "/models") return end(200, { object: "list", data: [] });
     if (req.url !== "/chat/completions") return end(404, {});
-    const odd = Object.keys(body).find((k) => ![...BOTH, ...(gemini ? ["tool_choice", "response_format"] : [])].includes(k));
+    const odd = Object.keys(body).find((k) => ![...BOTH, ...(gemini || openai ? ["tool_choice", "response_format"] : []), ...(openai ? ["store"] : [])].includes(k));
     if (odd) return end(400, { error: { message: `Unknown: ${odd}` } });
-    // Both want their own thinking back with a tool's answer.
-    const lost = (body.messages as Json[]).some((m) => m.tool_calls && !(gemini ? m.tool_calls[0].extra_content?.google?.thought_signature : m.reasoning_content));
+    if (model === "gpt-6-luna" && body.tools && body.reasoning_effort !== "none") return end(400, { error: { message: "No tools while it thinks." } });
+    // Gemini and MiniMax want their own thinking back with a tool's answer.
+    const lost = !openai && !grok && (body.messages as Json[]).some((m) => m.tool_calls && !(gemini ? m.tool_calls[0].extra_content?.google?.thought_signature : m.reasoning_content));
     if (lost) return end(400, { error: { message: "The thinking is missing." } });
     const did = this.does(body, this.questions.length);
     if (did === "hang up") return void res.destroy();
-    if ("code" in did) return end(did.code, { error: { message: `Said with ${VENDOR_KEY}` } }, did.after ? { "Retry-After": did.after } : {});
+    if ("code" in did) return end(did.code, { error: { message: `Said with ${VENDOR_KEY}`, ...(did.why ? { code: did.why } : {}) } }, did.after ? { "Retry-After": did.after } : {});
     if ("base" in did) return end(200, { choices: null, base_resp: { status_code: did.base, status_msg: `Said with ${VENDOR_KEY}` } });
     const calls = "calls" in did ? did.calls : [];
     end(200, {
       choices: [{ finish_reason: "cut" in did ? "length" : calls.length ? "tool_calls" : "stop", message: {
-        role: "assistant", content: "text" in did ? did.text : "", ...(gemini ? {} : { reasoning_content: "Thinking" }),
+        role: "assistant", content: "text" in did ? did.text : "", ...(gemini || openai || grok ? {} : { reasoning_content: "Thinking" }),
         ...(calls.length ? { tool_calls: calls.map((c, i) => ({ id: `call_${this.asked.length}_${i}`, type: "function", function: { name: c.name, arguments: JSON.stringify(c.input) }, ...(gemini ? { extra_content: { google: { thought_signature: "made-up" } } } : {}) })) } : {}),
       } }],
-      ...(this.usage ? { usage: this.usage } : {}), ...(gemini ? {} : { base_resp: { status_code: 0, status_msg: "" } }),
+      ...(this.usage ? { usage: { ...this.usage, ...(grok && this.ticks !== null ? { cost_in_usd_ticks: this.ticks } : {}) } } : {}), ...(gemini || openai || grok ? {} : { base_resp: { status_code: 0, status_msg: "" } }),
     });
   });
 

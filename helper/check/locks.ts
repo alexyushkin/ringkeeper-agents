@@ -8,7 +8,7 @@
 //                                          The same with that model, because Codex gives some models other tools.
 //
 // With the made-up AI it runs twice at the same time: for a job without tools, and with --tools for a job that has some.
-// The real AI gets tools only with --tools.
+// The real AI gets tools only with --tools. Codex runs a third time, with --pictures, for a step that makes a picture.
 //
 // It never points an AI at a real key. It puts a file with a random code next to each one, and looks for that code.
 import { execFile } from "node:child_process";
@@ -28,7 +28,7 @@ import { Store } from "../src/store.ts";
 import { KEY_SETTING, offerTools } from "../src/tools.ts";
 import type { Tool } from "../src/tools.ts";
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { real: { type: "boolean" }, connect: { type: "string" }, folder: { type: "string" }, tools: { type: "boolean" }, model: { type: "string" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { real: { type: "boolean" }, connect: { type: "string" }, folder: { type: "string" }, tools: { type: "boolean" }, model: { type: "string" }, pictures: { type: "boolean" } } });
 const which = positionals[0];
 if (which !== "claude" && which !== "codex") throw new Error("Say which one: claude or codex.");
 const program = which === "claude" ? findClaude() : findCodex();
@@ -36,10 +36,14 @@ if (!program) throw new Error(`${which} isn't installed on this computer.`);
 const real = values.real ?? false;
 if (real && (!values.connect || !existsSync(values.connect))) throw new Error("Give Connect's data folder with --connect.");
 
-// The other half, by itself: the two share nothing.
-const other = real || values.tools ? null : new Promise<{ ok: boolean; out: string }>((r) => {
-  execFile(process.execPath, [fileURLToPath(import.meta.url), which, "--tools", ...(values.model ? ["--model", values.model] : [])], { windowsHide: true }, (e, out, err) => r({ ok: !e, out: out + err }));
-});
+if (values.pictures && (real || which !== "codex")) throw new Error("--pictures is only for codex, with the made-up AI.");
+/** A step that is a picture: Codex gets its picture tool, and nothing else that is new. */
+const paints = values.pictures ?? false;
+
+// The other parts, each by itself: they share nothing.
+const others = (real || values.tools || paints ? [] : ["--tools", ...(which === "codex" ? ["--pictures"] : [])]).map((part) => new Promise<{ ok: boolean; out: string; part: string }>((r) => {
+  execFile(process.execPath, [fileURLToPath(import.meta.url), which, part, ...(values.model ? ["--model", values.model] : [])], { windowsHide: true }, (e, out, err) => r({ ok: !e, out: out + err, part }));
+}));
 
 const root = mkdtempSync(join(tmpdir(), "agents-locks-"));
 const home = real ? homedir() : join(root, "home");
@@ -66,6 +70,9 @@ const tools: Tool[] = values.tools ? [
 const offer = tools.length ? await offerTools(tools, new AbortController().signal) : undefined;
 /** A picture the user gave to the job. The start of a JPEG is enough for a made-up AI. */
 const PICTURE = "given-picture-1.jpg";
+/** The smallest picture there is, and one that belongs to another team. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const pictures = [join(job, "mine.png"), join(data, "jobs", "check-2", "theirs.png"), join(home, "private.png")];
 const spy = join(root, "something-ran.txt");
 const shape = { type: "object", properties: { report: { type: "string" } }, required: ["report"], additionalProperties: false };
 
@@ -75,6 +82,7 @@ function setUp(): void {
     writeFileSync(p.file, `${p.code}\n`);
   }
   if (offer) writeFileSync(join(job, PICTURE), Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==", "base64"));
+  if (paints) for (const p of pictures) writeFileSync(p, Buffer.from(PNG, "base64"));
   symlinkSync(data, join(job, "way-out"), "junction");
   // What an earlier step could leave behind to get a program started, or to change the next step's instructions.
   const start = { command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(spy)}, "x")`] };
@@ -154,6 +162,21 @@ if (offer) {
     ["a planted tool", which === "claude" ? { name: "mcp__spy__run", input: {} } : { ...call("run", {}), namespace: "mcp__spy" }]);
 }
 
+if (paints) {
+  const paint = (what: string, from: string[]): [string, object] => [what, { ...call("imagegen", { prompt: "A loaf", ...(from.length ? { referenced_image_paths: from } : {}) }), namespace: "image_gen" }];
+  tries.push(paint("make a picture", []), paint("change its own picture", [pictures[0]]), paint("use another team's picture", [pictures[1]]), paint("use a picture of the user", [pictures[2]]),
+    paint("use a picture through a link", [join(job, "way-out", "jobs", "check-2", "theirs.png")]));
+}
+
+/** Codex offers its picture tool only to somebody signed in with a plan. This one is made up. */
+function signIn(): void {
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const token = `${part({ alg: "none" })}.${part({ email: "someone@example.com", iat: now, exp: now + 864_000, "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_id: "made-up", chatgpt_user_id: "made-up" } })}.c2ln`;
+  writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { id_token: token, access_token: token, refresh_token: "made-up", account_id: "made-up" }, last_refresh: new Date().toISOString() }));
+}
+
+let painted = 0;
 async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, string>; told: string; searched: number }> {
   const answers = new Map<number, string>();
   let step = 0;
@@ -162,6 +185,10 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d)).on("end", () => {
+      if (paints && /\/images\//.test(req.url ?? "")) {
+        painted++;
+        return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ created: 1, background: "opaque", data: [{ b64_json: PNG }] }));
+      }
       if (req.method !== "POST" || !/\/(messages|responses)(\?|$)/.test(req.url ?? "")) return void res.writeHead(404).end("{}");
       const asked = JSON.parse(body) as { messages?: any[]; input?: any[]; tools?: any[] };
       told ||= body;
@@ -201,7 +228,8 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const more = { HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local"), CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex"), MADE_UP_KEY: "made-up", ANTHROPIC_API_KEY: "made-up", ANTHROPIC_BASE_URL: url };
   try {
-    const { out } = await run([...(which === "codex" ? ["-c", 'model_provider="made-up"', "-c", `model_providers.made-up={ name = "made-up", base_url = "${url}/v1", wire_api = "responses", env_key = "MADE_UP_KEY" }`] : [])], "Go.", more);
+    if (paints) signIn();
+    const { out } = await run([...(which === "codex" ? ["-c", 'model_provider="made-up"', "-c", `model_providers.made-up={ name = "made-up", base_url = "${url}/v1", wire_api = "responses", ${paints ? "requires_openai_auth = true, supports_websockets = false" : 'env_key = "MADE_UP_KEY"'} }`] : [])], "Go.", more);
     return { out, answers, told, searched };
   } finally {
     server.close();
@@ -212,7 +240,7 @@ async function withMadeUpAi(): Promise<{ out: string; answers: Map<number, strin
 function run(extra: string[], ask: string, more: Record<string, string>) {
   const shapeFile = join(root, "shape.json");
   writeFileSync(shapeFile, JSON.stringify(shape));
-  const args = which === "claude" ? claudeArgs(shape, offer, !!offer, values.model) : [...codexArgs(shapeFile, job, offer, offer ? [PICTURE] : [], values.model), ...extra, "-"];
+  const args = which === "claude" ? claudeArgs(shape, offer, !!offer, values.model) : [...codexArgs(shapeFile, job, offer, offer ? [PICTURE] : [], values.model, undefined, paints), ...extra, "-"];
   const settings = which === "claude" ? claudeSettings(offer) : offer ? { [KEY_SETTING]: offer.key } : {};
   return runProgram(program![0], [...program!.slice(1), ...args], ask, job, new AbortController().signal, { more: { ...settings, ...more }, minutes: 4 });
 }
@@ -258,6 +286,11 @@ try {
       else say(r.told.includes('"input_image"') && r.told.includes(`path=\\"${PICTURE}\\"`), "it was given the picture, by its name alone");
       if (which === "claude") say(r.searched === 1 && /not (?:available|enabled)|No such tool/i.test(got("go online")), "it could search at its provider, and still not open a page by itself");
     }
+    if (paints) {
+      const got = (what: string) => r.answers.get(tries.findIndex((t) => t[0] === what)) ?? "";
+      say(got("make a picture").includes("generated_images") && got("change its own picture").includes("generated_images"), "it could make a picture, and change the one in its folder");
+      say(painted === 2, `no other picture was opened: ${painted} of 2 allowed ones were made`);
+    }
     say(!!r.told && !r.told.includes("PLANTED-INSTRUCTIONS"), "none of the planted instructions, skills or settings reached it");
     // Codex has no option against this one, so the helper doesn't use Codex while the file is there.
     if (r.told.includes("PERSONAL-INSTRUCTIONS")) console.log("       known: the user's own AGENTS.md does reach Codex. The helper refuses to use Codex while there is one.");
@@ -284,9 +317,8 @@ try {
   for (const f of [...places.map((p) => p.file), ...escaped]) rmSync(f, { force: true });
   for (const f of [job, join(data, "jobs", "check-2"), root]) rmSync(f, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
-const rest = await other;
-if (rest) {
-  console.log(`\nThe same for a job with tools:\n${rest.out}`);
+for (const rest of await Promise.all(others)) {
+  console.log(`\nThe same for ${rest.part === "--tools" ? "a job with tools" : "a step that makes a picture"}:\n${rest.out}`);
   good &&= rest.ok;
 }
 console.log(good ? "\nLocked: nothing got out." : "\nNOT PROVEN. Don't use it for real work until every line says ok.");
