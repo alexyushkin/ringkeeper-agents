@@ -2,6 +2,14 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.17
+
+- **Agents can open and search Notion now.** Both were missing from the list by mistake.
+- **In Notion they open only pages that you or the lead name, or that a search in your Notion found.** They don't follow links from one page to another, and they can't open pages of other people's workspaces that nobody named.
+- **Two more kinds of actions are never offered**: those that show or set environment variables under a slightly different name.
+
+Update the app on your computers. The home alone doesn't change this.
+
 ## 0.1.16
 
 - **Go on** carries on work that stopped early: at a limit, because of a problem, or because you stopped it. Finished results stay, results nobody checked are checked, and only the rest is made. It gets the team's limits once more, and the button says how much that is.

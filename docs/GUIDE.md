@@ -1,6 +1,6 @@
 # How Ringkeeper Agents works
 
-Everything that is built, and how it behaves, as of version 0.1.16. To set it up, see [SETUP.md](SETUP.md). For why something is the way it is, see [DECISIONS.md](DECISIONS.md).
+Everything that is built, and how it behaves, as of version 0.1.17. To set it up, see [SETUP.md](SETUP.md). For why something is the way it is, see [DECISIONS.md](DECISIONS.md).
 
 **Contents**
 
@@ -250,6 +250,8 @@ Through [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect),
 
 One tick covers everything in that account that only looks something up. Actions that change something are off. You switch each one on by itself, and even then every single change needs your approval.
 
+**In Notion**, an agent opens only pages that your request or the lead's job names by link or ID, or that it found with Notion's search. It doesn't follow links from one page to another.
+
 **What is never offered:** actions that show or make keys, passwords or sign-in settings, tools that can open any web address, and for Google everything but Google's own tools that just read. If it isn't clear that an action only looks, it counts as a change.
 
 **How a change goes**
@@ -418,7 +420,7 @@ Each time a job is handed out its number goes up. A save with an old number is r
 
 - `helper.ts` is the loop. `store.ts` keeps what isn't sent yet, safe against a power cut. `client.ts` talks to the home.
 - `claude.ts` and `codex.ts` start the official programs with their locks. `chat-ai.ts` asks services with a key, and Ollama. `locks.ts` is the check that nothing gets out.
-- `tools.ts` offers a job its tools, `connect.ts` reaches Ringkeeper Connect, `reads.ts` decides what only looks, `web.ts` opens pages, `changes.ts` makes approved changes.
+- `tools.ts` offers a job its tools, `connect.ts` reaches Ringkeeper Connect, `reads.ts` decides what only looks, `notion.ts` holds an agent to the right pages in Notion, `web.ts` opens pages, `changes.ts` makes approved changes.
 - `desk.ts` is how the app leads it. `main.ts` has the commands.
 
 ### Tests and versions

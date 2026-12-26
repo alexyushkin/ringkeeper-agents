@@ -96,6 +96,7 @@ describe("what is offered", () => {
     for (const n of ["suggest_keywords", "list_authors", "get_monkey", "list_events"]) assert.notEqual(is(n), "never", n);
     assert.equal(is("get_settings", "Returns the API key and the webhook address, not the password."), "never", "what it says counts too");
     assert.equal(is("get_project", "Gets a project. The answer holds its environment variables."), "never");
+    assert.equal(is("team_reader", "Run one of these (read-only) get-team, get-team-env-vars"), "never");
     assert.equal(is("sign_in", "Opens a page.", { properties: { password: {} } }), "never", "so does what it asks for");
     fake.clients[1].tools.push({ name: "airtable__list_secrets", from: "Airtable", about: "Lists the secrets." });
     const [l] = (await connect.report()).links;
@@ -122,6 +123,14 @@ describe("what is offered", () => {
     fake.clients[1].tools = [{ name: "post__search_mail", from: "Post", about: "Search a Gmail account." }, { name: "post__get_thread", from: "Post", about: "Read a conversation." }];
     const [l] = (await connect.report()).links;
     assert.deepEqual([l.tools, l.left.google], [[], 2]);
+  });
+
+  test("one that says Google isn't in it isn't Google's. One that has it is, whatever else it says", async () => {
+    const all = (about: string) => ({ from: "Pages", about: `Searches the pages. ${about}` });
+    fake.clients[1].tools = [{ name: "pages__search_pages", ...all("Does not search connected apps; use search_apps for Google Drive.") }, { name: "pages__search_all", ...all("Does not search mail. Searches Google Drive too.") },
+      { name: "pages__search_more", ...all("With Google Drive, does not search old files.") }, ...["page", "menu", "note", "photo", "table", "owner", "rota"].map((n) => ({ name: `pages__get_${n}`, from: "Pages" }))];
+    const [l] = (await connect.report()).links;
+    assert.deepEqual([l.tools[0].name, l.tools.length, l.left.google], ["pages__search_pages", 8, 2]);
   });
 });
 
