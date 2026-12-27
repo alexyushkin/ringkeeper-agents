@@ -40,6 +40,8 @@ export interface Item {
   rows?: RowValue[][];
   /** For a job that fills a list: there is nothing more to find, so this makes no row and the job is over. */
   nothing?: true;
+  /** Its text was longer than a home can keep, so its end is missing. */
+  cut?: true;
 }
 
 /** One value of a row, as an agent brings it. */
@@ -151,6 +153,8 @@ export const MAX_JOB_TEXT = 200_000;
 export const MAX_TEXT = 20_000;
 /** What an AI is told instead. It can't count well, so it gets some room. */
 export const TOLD_TEXT = 15_000;
+/** The same for what a reviewer writes about one result. It is told less, and what is over is cut off. */
+export const MAX_NOTE = 4_000;
 /** How a failure begins that is about the answer itself. What follows says what was wrong with it. */
 export const UNUSABLE = "The AI's answer couldn't be used. ";
 /** Each picture goes along with every question too. */
@@ -299,7 +303,7 @@ export interface Lesson {
 }
 export const MAX_LESSONS = 3;
 
-export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string } | { /** Only for a job with "design". */ do: "propose"; team: TeamPlan; list?: undefined } | { do: "propose"; list: ListPlan; team?: undefined };
+export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** It was too long, so its end is missing. */ cut?: true; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string } | { /** Only for a job with "design". */ do: "propose"; team: TeamPlan; list?: undefined } | { do: "propose"; list: ListPlan; team?: undefined };
 
 /** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
 export interface Job {

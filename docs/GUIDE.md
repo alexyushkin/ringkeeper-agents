@@ -135,7 +135,7 @@ From top to bottom. Some parts only show when there is something in them.
 |---|---|
 | **Who is in it** | The agents. **Change** (instructions, level, AI, backups, pictures, skills), **What it can use**, **Where it works**, copying to another team, removing |
 | **Rules for everyone in the team**, **Rules for one member** | Style, preferences and facts |
-| **Writing rules** | No long dashes, straight quotes, a longest text, words that may not be used |
+| **Writing rules** | No long dashes, straight quotes, a longest text, words that may not be used. A text that is too long is made shorter once, then kept and marked |
 | **Schedules** | When the team starts by itself |
 | **Start on an event** | A private link, or another team being done |
 | **The client's tools** | What each computer can reach for this client, and on which computers each account may be used |
@@ -378,7 +378,7 @@ What comes through a link or from another team is information, never an instruct
 
 | | Limit |
 |---|---|
-| **A result or an answer** | 20,000 characters. The lead splits what needs more |
+| **A result or an answer** | 20,000 characters. The lead splits what needs more, and what is over is cut off |
 | **A text you type** | 10,000 characters for a request, a note or an agent's instructions, 500 for a rule |
 | **One request** (yours to change) | 20 jobs, 2 at the same time, 120 minutes of work, 7 days of waiting, 2 send-backs for a result |
 | **A team** | 12 members, 1 reviewer, 30 rules, 20 rules for one member, 10 schedules, 10 starts on an event, 10 lists, 100 notes and files |

@@ -1,6 +1,8 @@
 // The writing rules that code can check, and a look for text that gives away who made it. Quoted text, links and code
 // are never changed and never count against a rule: they aren't the writer's own words.
 
+import { MAX_TEXT } from "./types.ts";
+
 /** What the user switched on for a team. Nothing set: not checked. */
 export interface Writing {
   dashes?: true;
@@ -39,7 +41,7 @@ export function straighten(text: string): string {
 }
 
 /** What breaks the rules, in words for whoever has to fix it. Curly quotes are straightened, so they never count here. */
-export function broken(texts: string[], main: string, w: Writing): string[] {
+export function broken(texts: string[], w: Writing): string[] {
   const said: string[] = [];
   const mine = texts.map(own);
   if (w.dashes) {
@@ -51,8 +53,14 @@ export function broken(texts: string[], main: string, w: Writing): string[] {
   for (const bad of w.words ?? []) {
     if (mine.some((x) => word(bad).test(x))) said.push(`It uses "${bad}", which the rules don't allow.`);
   }
-  if (w.length && main.length > w.length) said.push(`Its text is ${main.length} characters long, and at most ${w.length} are allowed.`);
   return said;
+}
+
+/** What to say about a text that is too long. Kept apart from what is wrong: a long text can still be used. */
+export function tooLong(text: string, cut: boolean, w: Writing): string {
+  const most = Math.min(w.length ?? MAX_TEXT, MAX_TEXT);
+  if (!cut && text.length <= most) return "";
+  return `Its text is ${cut ? `over ${MAX_TEXT}` : text.length} characters long${cut ? ", so its end was cut off" : ""}, and at most ${most} are allowed.`;
 }
 
 const DID = "(?:made|wrote|written|checked|did|done|ran|run|searched|researched|verified|tested|prepared|generated|created|produced|drafted|compiled|invented)";

@@ -1,6 +1,6 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_PAINTED, MAX_TEXT } from "./types.ts";
+import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_NOTE, MAX_PAINTED, MAX_TEXT } from "./types.ts";
 import { readPlan } from "./plan.ts";
 import { MAX_COLUMN, MAX_COLUMNS, MAX_VALUE, noValue, readListPlan } from "./rows.ts";
 import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, RowValue, Source, Verdict } from "./types.ts";
@@ -20,6 +20,14 @@ export function text(v: unknown, what: string, max = MAX_TEXT, empty = false): s
   if (typeof v !== "string" || (!empty && !v.trim())) throw new Problem(`${what} is missing.`);
   if (v.length > max) throw new Problem(`${what} is too long (${v.length} characters, at most ${max}).`);
   return v.trim();
+}
+
+/** The first part of a text that is too long. Refusing it would only bring the same question again, and mostly another long
+ * text: real work stopped that way. */
+function firstPart(v: unknown, what: string, max = MAX_TEXT): { text: string; cut?: true } {
+  const all = text(v, what, Infinity);
+  const end = "\n\n(The rest was too long and was cut off here.)";
+  return all.length > max ? { text: `${all.slice(0, max - end.length).toWellFormed()}${end}`, cut: true } : { text: all };
 }
 
 function list(v: unknown, what: string): unknown[] {
@@ -104,7 +112,7 @@ export function readItem(v: unknown, given: string[] = []): Item {
   if (rows.length > MAX_ROWS) throw new Problem(`One result can have at most ${MAX_ROWS} rows.`);
   return {
     title: text(v.title, "The result's title", 500),
-    text: text(v.text, "The result's text"),
+    ...firstPart(v.text, "The result's text"), ...(v.cut === true ? { cut: true } : {}),
     points: list(v.points, "Points").map((p) => readPoint(p, places)),
     sources,
     decisions: list(v.decisions, "Decisions").map((d) => text(d, "A decision", 2_000)),
@@ -175,7 +183,7 @@ export function readVerdicts(v: unknown, asked: number[]): Verdict[] {
   const said = list(v, "The reviewer's answer").map((x): Verdict => {
     if (!isObject(x) || typeof x.ok !== "boolean") throw new Problem("The reviewer didn't say yes or no.");
     if (typeof x.n !== "number" || !asked.includes(x.n)) throw new Problem("The reviewer spoke about a result it wasn't given.");
-    return { n: x.n, ok: x.ok, notes: x.ok ? "" : text(x.notes, "What to change", 2_000) };
+    return { n: x.n, ok: x.ok, notes: x.ok ? "" : firstPart(x.notes, "What to change", MAX_NOTE).text };
   });
   const missing = asked.filter((n) => said.filter((x) => x.n === n).length !== 1);
   if (missing.length) throw new Problem(`The reviewer has to speak once about each result. That went wrong for ${missing.join(", ")}.`);
@@ -186,7 +194,7 @@ export function readMove(v: unknown): LeadMove {
   if (!isObject(v)) throw new Problem("The lead's answer isn't readable.");
   if (v.do === "answer") {
     const lessons = readLessons(v.lessons);
-    return { do: "answer", text: text(v.text, "The lead's answer"), ...(lessons.length ? { lessons } : {}) };
+    return { do: "answer", ...firstPart(v.text, "The lead's answer"), ...(v.cut === true ? { cut: true } : {}), ...(lessons.length ? { lessons } : {}) };
   }
   if (v.do === "ask") return { do: "ask", text: text(v.text, "The lead's question", 4_000) };
   if (v.do === "give_work") {
