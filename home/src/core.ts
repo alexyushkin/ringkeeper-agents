@@ -461,7 +461,7 @@ export class Core {
     this.claude = new FromClaude(sql, now, {
       // Its words are never looked through for a rule: only what the user says here can be one.
       start: (team, request, once) => this.startRun(team, request, once, `Given through ${gaveIt(once)}.`),
-      page: (run) => this.runPage(run), google: (run) => this.google.ever(run) !== undefined, suggestions: this.suggestions,
+      page: (run, online) => this.runPage(run, online), google: (run) => this.google.ever(run) !== undefined, suggestions: this.suggestions,
     });
     this.tx(() => this.setUp());
   }
@@ -1311,11 +1311,11 @@ export class Core {
   }
 
   /** null: the key isn't right, or not any more. what: null only asks that. */
-  claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string } | null): Said | null {
+  claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string } | null, online: number[] = []): Said | null {
     return this.tx(() => {
       const app = this.claude.whose(keyHash);
       if (!app || !what) return app && { text: "", app: app.app as AppId, suggests: !!app.suggest };
-      const said = this.claude.use(app, what.tool, what.args, what.at);
+      const said = this.claude.use(app, what.tool, what.args, what.at, online);
       if (what.tool === "give_work" && !said.problem) this.signals = { look: true, news: true };
       if (/^suggest_/.test(what.tool) && !said.problem) this.signals.news = true;
       return said;
