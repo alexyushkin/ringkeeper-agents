@@ -17,9 +17,11 @@ const NEWEST = "2026-07-28";
 const DAY = 86_400_000;
 let t: TestHome, core: Core, home: Home, password: string, me: Record<string, string>, helper: number;
 let own: number, harbor: number, orders: number;
+/** The pauses of wait_for_work, and what happens in the home during one. */
+let paused: number[] = [], meanwhile = () => {};
 
 const send = (method: string, path: string, body?: string | object, headers: Record<string, string> = {}) =>
-  handle(new Request(AT + path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), { password, now: () => t.clock.now }, home);
+  handle(new Request(AT + path, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) }), { password, now: () => t.clock.now, pause: async (ms) => { t.clock.now += ms; paused.push(ms); meanwhile(); } }, home);
 const form = (path: string, v: Record<string, string> | [string, string][], headers: Record<string, string> = {}) =>
   send("POST", path, new URLSearchParams(v).toString(), { "Content-Type": "application/x-www-form-urlencoded", ...headers });
 const edit = (what: string, sent: object) => core.edit(what, sent as Record<string, unknown>);
@@ -29,6 +31,8 @@ beforeEach(async () => {
   core = t.core;
   home = plainHome(t);
   password = PASSWORD;
+  paused = [];
+  meanwhile = () => {};
   core.addPairing("code");
   helper = core.pair("code", "key", "Laptop A", ["ai-one"])!.id;
   own = core.overview().clients[0].id;
@@ -363,8 +367,75 @@ describe("what Claude can do", () => {
     const lead = take();
     assert.equal(core.finish(helper, { ...stamp(lead), move: { do: "ask", text: "Which town?" } }).status, "saved");
     assert.match(await said(k, "see_work", { work: core.overview().runs[0].id }), /Only the user can answer it/);
-    assert.deepEqual(TOOLS.map((x) => x.name), ["list_teams", "give_work", "list_work", "see_work", "read_result"]);
+    assert.deepEqual(TOOLS.map((x) => x.name), ["list_teams", "give_work", "list_work", "see_work", "wait_for_work", "read_result"]);
     assert.deepEqual(TOOLS.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name), ["give_work"]);
+  });
+
+  test("the first line says how work stands, always in the same words", async () => {
+    const { access_token: k } = await connect([harbor]);
+    const line = async (id = core.overview().runs[0].id) => (await said(k, "see_work", { work: id })).split("\n")[0];
+    await said(k, "give_work", { team: orders, request: "Find shops" });
+    assert.equal(await line(), "working");
+    core.finish(helper, { ...stamp(take()), move: { do: "ask", text: "Which town?" } });
+    assert.equal(await line(), "waits for you (an answer to the lead's question)");
+    core.stop(core.overview().runs[0].id);
+    assert.equal(await line(), "stopped by the user");
+    await said(k, "give_work", { team: orders, request: "Find bakers" });
+    work();
+    assert.equal(await line(), "done");
+    await said(k, "give_work", { team: orders, request: "Find mills" });
+    for (let i = 0; i < 3; i++) core.giveBack(helper, { ...stamp(take()), why: "failed", message: "It broke." });
+    assert.equal(await line(), "stopped, with an answer");
+    assert.match(await said(k, "see_work", { work: core.overview().runs[0].id }), /The team's answer:\n\*\*This work stopped early\.\*\*[^]*It broke/);
+  });
+
+  test("work at night: only a team the user allowed finishes alone, and Claude reads what was wrong", async () => {
+    const { access_token: k } = await connect([harbor]);
+    await refused(k, "give_work", { team: orders, request: "Find shops", unattended: true }, /^Nothing was started: Orders waits for the user.*only the user can change that.*Finish without me/);
+    await refused(k, "give_work", { team: orders, request: "Find shops", unattended: "yes" }, /true or false/);
+    assert.deepEqual(core.overview().runs, []);
+    const page = core.teamPage(orders)!;
+    edit("add-reviewer", { team: orders });
+    edit("save-team", { ...page.limits, team: orders, name: "Orders", sendBacks: 0, alone: true });
+    assert.match(await said(k, "list_teams"), /It finishes without the user\./);
+    await said(k, "give_work", { team: orders, request: "Find shops", unattended: true });
+    const run = core.overview().runs[0].id;
+    core.finish(helper, { ...stamp(take()), move: { do: "give_work", jobs: [{ member: "Mia", title: "Find shops", instructions: "Look", items: 1 }] } });
+    const j = take();
+    core.save(helper, { ...stamp(j), n: 1, item: item() });
+    core.finish(helper, stamp(j));
+    core.finish(helper, { ...stamp(take()), verdicts: [{ n: 1, ok: false, notes: "The price is missing." }] });
+    core.finish(helper, { ...stamp(take()), move: { do: "answer", text: "Buy it at Mill Street." } });
+    const text = await said(k, "see_work", { work: run });
+    assert.match(text, /^done, some results used without the reviewer's OK\n/);
+    assert.match(text, /## Used without the reviewer's OK\n\n- \*\*Flour\*\* \("Find shops", result 1\): The price is missing\./);
+    assert.match(text, /Result 1: Flour \(used without the reviewer's OK: The price is missing\.\)/);
+    assert.match(await said(k, "read_result", { work: run, job: j.id, result: 1 }), /What was still wrong: The price is missing\./);
+    // false: this once, it waits.
+    await said(k, "give_work", { team: orders, request: "Find mills", unattended: false });
+    assert.equal(core.runPage(core.overview().runs[0].id)!.limits.alone, undefined);
+  });
+
+  test("waiting: it says at once when the work is over, else after two and a half minutes, and counts once", async () => {
+    const { access_token: k } = await connect([harbor]);
+    await said(k, "give_work", { team: orders, request: "Find shops" });
+    const run = core.overview().runs[0].id;
+    assert.match(await said(k, "wait_for_work", { work: run, minutes: 10 }), /^working\n[^]*Call wait_for_work again to go on waiting\.$/);
+    assert.deepEqual(paused, [30_000, 30_000, 30_000, 30_000, 30_000]);
+    paused = [];
+    await said(k, "wait_for_work", { work: run, minutes: 1 });
+    assert.equal(paused.length, 2);
+    paused = [];
+    meanwhile = () => { if (paused.length === 2) work(); };
+    assert.match(await said(k, "wait_for_work", { work: run, minutes: 10 }), /^done\n/);
+    assert.equal(paused.length, 2);
+    paused = [];
+    assert.match(await said(k, "wait_for_work", { work: run, minutes: 10 }), /^done\n/);
+    assert.deepEqual(paused, []);
+    await refused(k, "wait_for_work", { work: run }, /How many minutes to wait/);
+    await refused(k, "wait_for_work", { work: 99, minutes: 5 }, /no such work/);
+    for (let i = 7; i < MAX_ASKED; i++) await said(k, "list_teams");
+    await refused(k, "list_teams", {}, /stops answering for a while/);
   });
 
   test("it hears what the work really waits for: a computer that is on isn't called offline", async () => {
@@ -501,8 +572,8 @@ describe("suggesting teams", () => {
 
   test("it needs a tick of its own, and one connected before doesn't have it", async () => {
     const plain = (await connect([harbor])).access_token;
-    assert.equal((await list(plain)).length, 5);
-    assert.deepEqual((await list(k)).slice(5), ["see_team", "suggest_team", "suggest_change"]);
+    assert.equal((await list(plain)).length, 6);
+    assert.deepEqual((await list(k)).slice(6), ["see_team", "suggest_team", "suggest_change"]);
     for (const [name, args] of [["see_team", { team: orders }], ["suggest_team", suggest()], ["suggest_change", change({ name: "New" })]] as const) await refused(plain, name, args, /hasn't allowed you to suggest teams/);
     assert.doesNotMatch(await said(plain, "list_teams"), /Client \d/);
     assert.equal(open().length, 0);

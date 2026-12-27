@@ -35,7 +35,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "looks", key: ["action_id"], rest: ["tool", "input", "before", "before_at", "tries", "next_at", "helper_id", "found", "found_by"], few: 50 },
   { table: "google", key: ["run_id"], rest: ["client_id", "since", "gone_at"] },
   { table: "proposals", key: ["run_id"], rest: ["data", "team_id", "list_of"] },
-  { table: "rules", key: ["team_id", "id"], rest: ["agent_id", "text", "source", "status", "replaces", "made_at", "code", "run_id", "about"] },
+  { table: "rules", key: ["team_id", "id"], rest: ["agent_id", "text", "source", "status", "replaces", "made_at", "code", "run_id", "about", "said"] },
   { table: "documents", key: ["team_id", "id"], rest: ["kind", "title", "text", "version", "removed", "agent_id", "run_id", "changed_at", "client"], few: 5 },
   { table: "pictures", key: ["team_id", "id"], rest: ["data"], few: 1 },
   { table: "shares", key: ["to_team", "from_team", "id"], rest: ["made_at"] },

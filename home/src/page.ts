@@ -287,17 +287,20 @@ function learnedBox(list, title, where) {
   if (!list.length) return null;
   const edit = (what, x, more) => act(() => api("edit/" + what, { team: x.team.id, id: x.id, ...more }));
   const rows = list.map((x) => {
-    const from = el("p", { class: "soft" }, where ? x.team.name + " · from " : "From ", where === false ? aboutWords[x.about] : el("a", { href: "#/work/" + x.run }, aboutWords[x.about]), " · " + time(x.at));
+    const from = el("p", { class: "soft" }, where ? x.team.name + " · " : "", x.suggested ? "from " : "your own words, from ", where === false ? aboutWords[x.about] : el("a", { href: "#/work/" + x.run }, aboutWords[x.about]), " · " + time(x.at));
     if (x.state === "asked") return el("li", { class: "decide" }, el("p", {}, el("strong", {}, x.suggested ? "The lead suggests a rule: " : "Is this a rule for later work too? "), x.text), from,
       x.google ? el("p", {}, "This work read from Google. A rule is kept for good, so say yes only if it holds nothing that came from there.") : null,
       el("div", { class: "buttons" }, el("button", { onclick: edit("keep-rule", x, { keep: true }) }, "Yes, for the whole team"),
         x.agent ? el("button", { onclick: edit("keep-rule", x, { keep: true, agent: x.agent.id }) }, "Yes, only for " + x.agent.name) : null,
         button("#/team/" + x.team.id + "/rule/" + x.id, "Change it first"), el("button", { class: "quiet", onclick: edit("keep-rule", x, { keep: false }) }, x.suggested ? "No" : "Only this time")));
-    return el("li", {}, el("p", {}, el("strong", {}, "Learned: "), x.text), from, x.agent ? el("p", { class: "soft" }, "Only for " + x.agent.name) : null, x.suggested ? el("p", { class: "soft" }, "Worded by the lead. You said yes to it.") : null, x.code ? el("p", { class: "soft" }, "Your home checks this one itself.") : null,
+    return el("li", {}, el("p", {}, el("strong", {}, "Learned: "), x.text), x.said ? el("p", {}, "You wrote: “" + x.said + "”") : null, from,
+      el("p", { class: "soft" }, x.code ? "From now on your home checks this in every new result of this team, without an AI." : "It goes along with every new job of " + (x.agent ? x.agent.name : "this team") + "."), x.suggested ? el("p", { class: "soft" }, "Worded by the lead. You said yes to it.") : null,
       x.against ? el("p", {}, "There is an older rule about the same thing: " + x.against.text) : null,
       el("div", { class: "buttons" }, x.against ? el("button", { onclick: edit("replace-rule", x, { old: x.against.id }) }, "Drop the older one") : null, el("button", { onclick: edit("undo-rule", x) }, "Undo")));
   });
-  return title ? el("section", {}, el("h2", {}, title), el("ul", {}, rows)) : el("ul", {}, rows);
+  const about = list.some((x) => x.state === "used") ? "A rule comes only from something you typed, or from a suggestion you said yes to. It counts for new jobs. Nothing waits for you here. If one is wrong, press Undo." : "";
+  const open = list.some((x) => x.state === "asked") ? "A question here holds no work up. Until you answer, nothing changes." : "";
+  return title ? el("section", {}, el("h2", {}, title), el("p", { class: "soft" }, [about, open].filter(Boolean).join(" ")), el("ul", {}, rows)) : el("ul", {}, rows);
 }
 
 /** What is new in the accounts the agents use. It stays until the user presses OK. */

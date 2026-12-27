@@ -3,7 +3,7 @@
 // Checked on 25 December 2026: claude.com/docs/connectors/building/authentication and modelcontextprotocol.io/specification/2026-07-28.
 // ChatGPT on 27 December 2026: developers.openai.com/apps-sdk/build/auth. What is named after Claude here serves both.
 import type { Core } from "./core.ts";
-import { APPS, KEY_LASTS, isApp } from "./claude.ts";
+import { APPS, KEY_LASTS, WAIT_PAUSE, WAIT_ROUNDS, isApp } from "./claude.ts";
 import type { AppId, Said } from "./claude.ts";
 import { allowPage, claudePage, claudeProblemPage, signInPage } from "./page.ts";
 import { keyed, randomHex } from "./session.ts";
@@ -36,6 +36,8 @@ export interface Door {
   /** Headers every answer of the home has. */
   safe: Record<string, string>;
   call: Call;
+  /** Waits, for wait_for_work. */
+  pause?: (ms: number) => Promise<unknown>;
 }
 
 export const isClaudes = (path: string) => path === CLAUDE_PATH || path.startsWith(`${CLAUDE_PATH}/`) || path.startsWith("/.well-known/oauth-");
@@ -165,11 +167,14 @@ export const TOOLS = [
   { name: "list_teams", title: "See the teams", description: "Lists the user's teams of AI agents in their Ringkeeper Agents home, with the client each one works for. Use it first to find a team's number.",
     inputSchema: shape({}), annotations: { title: "See the teams", ...READS } },
   { name: "give_work", title: "Give a team work", description: "Gives one of the user's teams a piece of work. It starts right away and uses the user's own AI plans or keys, so use it only when the user asks for it. The team can't see this chat: put everything it needs into the request. It works for minutes to hours. Anything it wants to change or send still waits for the user's approval in the home.",
-    inputSchema: shape({ team: id("The team's number from list_teams."), request: { type: "string", description: "What the team should do, complete and in plain words, with the result the user wants.", maxLength: 10_000 } }, ["team", "request"]),
+    inputSchema: shape({ team: id("The team's number from list_teams."), request: { type: "string", description: "What the team should do, complete and in plain words, with the result the user wants.", maxLength: 10_000 },
+      unattended: { type: "boolean", description: "true: the team has to finish without the user, for example at night. A result that still isn't right after the last try is used, and the answer says so. It works only with a team the user allowed that for. false: it waits for the user. Leave it out to do as the team is set." } }, ["team", "request"]),
     annotations: { title: "Give a team work", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
   { name: "list_work", title: "See the work", description: "Lists the newest pieces of work of the user's teams and how each one stands.", inputSchema: shape({ team: id("Only this team's work. Leave it out for all teams.") }), annotations: { title: "See the work", ...READS } },
-  { name: "see_work", title: "See how work is going", description: "Shows one piece of work: how it stands, what waits for the user, the team's answer and the titles of its results. Work takes a while, so look when the user asks and not again and again.",
+  { name: "see_work", title: "See how work is going", description: "Shows one piece of work. The first line is its status: working; done; done, some results used without the reviewer's OK; stopped, with an answer; stopped; stopped by the user; or waits for you, with the reason, where \"you\" is the user. Then what waits for the user, the team's answer and the titles of its results. Work takes a while, so look when the user asks and not again and again. To wait for it, use wait_for_work.",
     inputSchema: shape({ work: id("The work's number from give_work or list_work.") }, ["work"]), annotations: { title: "See how work is going", ...READS } },
+  { name: "wait_for_work", title: "Wait for work", description: "Waits until a piece of work is done, has stopped or waits for the user, and then says the same as see_work. One call waits at most two and a half minutes. If the first line is still working, call it again. Use it only if you need the result to go on by yourself, such as in a run at night.",
+    inputSchema: shape({ work: id("The work's number."), minutes: { type: "integer", minimum: 1, maximum: 60, description: "How many minutes you would wait in all. One call ends after two and a half at the latest." } }, ["work", "minutes"]), annotations: { title: "Wait for work", ...READS } },
   { name: "read_result", title: "Read a result", description: "Shows one result of a piece of work in full, with its sources.",
     inputSchema: shape({ work: id("The work's number."), job: id("The job's number from see_work."), result: id("The result's number within that job.") }, ["work", "job", "result"]), annotations: { title: "Read a result", ...READS } },
 ];
@@ -251,7 +256,15 @@ async function ask(d: Door, url: URL): Promise<Response> {
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
     let said: Said | null;
     try {
-      said = await use({ tool: tool.name, args, at: url.origin });
+      const what = { tool: tool.name, args, at: url.origin };
+      said = await use(what);
+      const pause = d.pause ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+      const rounds = Math.min(WAIT_ROUNDS, (Number(args.minutes) * 60_000) / WAIT_PAUSE);
+      for (let i = 0; said?.more && i < rounds; i++) {
+        await pause(WAIT_PAUSE);
+        said = await use({ ...what, again: true });
+      }
+      if (said?.more) said = { text: `${said.text}\n\nIt still goes on. Call wait_for_work again to go on waiting.` };
     } catch (e) {
       if (!(e instanceof Problem)) throw e;
       said = { text: e.message, problem: true };

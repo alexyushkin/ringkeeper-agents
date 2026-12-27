@@ -11,7 +11,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | clients | A client or project. The user's own work is one too | the home |
 | teams | Name, limits and the AIs it may use. A client can have several teams | one client |
 | agents | One row per version of each agent: instructions, level, main AI and its backups in order, with the model and effort chosen for each, and whether it can make pictures. An agent keeps its number for good | one team |
-| runs | One request, its limits, time worked and waited, status and answer | one team |
+| runs | One request, its limits, time worked and waited, status and answer. While work that stopped early waits for its last answer, also why it stopped | one team |
 | tasks | One job: which agent and version, which helper holds it, its hand-over number, which computers it failed on, which jobs must be finished first, and which AI does it | one run |
 | progress | Every version of each result, saved at once, and where it stands: new, passed, sent back, dropped, or waiting for the user | one job |
 | results | Every version of a job's result, and who made it: an agent, or the user by editing | one job |
@@ -23,7 +23,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 |---|---|---|
 | skills | One row per version of each skill: title and written instructions. Stored under its agent, so it can't be read without naming the agent | one agent |
 | proposals | A team that was thought up from a description: the work that did it, the answer, and the team you made of it | one client, through its work |
-| rules | Team rules, rules for one member, and things you said that may be a rule: the text, who sees it, where it came from and when, its status, and which rule it replaced. For a writing rule, also what the home itself checks. Stored under its team | one team, and one agent if it's that agent's own |
+| rules | Team rules, rules for one member, and things you said that may be a rule: the text, who sees it, where it came from and when, its status, and which rule it replaced. For a writing rule, also what the home itself checks and what you really wrote. Stored under its team | one team, and one agent if it's that agent's own |
 | checks | What was said about one version of a result: the verdict and notes of the home's own check, the reviewer or the user | one job |
 | questions | What the lead asked the user in a run, and the answer | one run |
 | documents | Notes and files: the name, the text, and who wrote it in which run, or that the user did. A removed one keeps only its number | one team |

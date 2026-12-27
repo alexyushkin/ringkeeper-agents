@@ -37,6 +37,8 @@ export interface Home {
 export interface Settings {
   password: string;
   now: () => number;
+  /** Waits. Tests move the clock instead. */
+  pause?: (ms: number) => Promise<unknown>;
   /** For tests only: one more place that takes alerts. */
   alertsTo?: string;
 }
@@ -139,7 +141,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (pathname.startsWith("/start/")) return startRoute(request, pathname, call);
 
   const signedIn = await validSession(cookieValue(request), settings.password, settings.now());
-  if (isClaudes(pathname)) return claudeRoute({ request, password: settings.password, signedIn, sameOrigin: sameOrigin(request), safe: SAFE, call });
+  if (isClaudes(pathname)) return claudeRoute({ request, password: settings.password, signedIn, sameOrigin: sameOrigin(request), safe: SAFE, call, pause: settings.pause });
   if (at === "GET /") return page(signedIn ? homePage() : signInPage());
   if (!pathname.startsWith("/api/")) return page(notFoundPage(), 404);
   if (!signedIn) return problem("You're signed out. Reload the page and sign in.", 401);
