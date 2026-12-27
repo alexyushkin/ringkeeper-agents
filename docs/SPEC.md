@@ -96,6 +96,7 @@ Borrow:
 - A backup never gets more access than the main AI. Client work goes only to AIs the user allowed for that team. An AI that costs money for each question needs the user's OK beforehand and stays inside its spending limit.
 - Before a backup goes on, the home checks which changes were already made, so nothing is sent or changed twice. If that isn't clear, the work stops and asks the user.
 - Each result says which AI, model and effort made it, and why it switched. If the same AI wrote and checked it, it says that too. The checker never hears any of this.
+- A page tells the user which AI models are new or changed, what each is good and weak at, and for which kind of job. Its notes are one file in this repo that every home reads from GitHub. They only inform: they never change a model, a level, a limit or a setting, and no agent gets them. The app's own rules about data always win over a note. [docs/MODEL-NOTES.md](MODEL-NOTES.md) says how they are written.
 - Show clearly what happens when no helper is online: the work waits, and the user is told which computer it's waiting for.
 
 ### Teams
@@ -209,6 +210,7 @@ M5. For everyone. A helper installer for Windows, then Mac, with no terminal. Th
 15. Google content is gone after 30 days from every place it was kept.
 16. Export from one home and import to a new one: teams, progress and history arrive, keys don't.
 17. A clean install works, and every update keeps existing data.
+18. The notes about AI models: a broken or very large file, GitHub not reachable, text that gives orders, a link that isn't https, a model the app doesn't know, a note against the app's data rules, and a newer format. The last good notes stay, and nothing else changes.
 
 Pass rule: finished work is never lost or redone, no outside change runs twice, a team never reaches more than it was given, and only a person's button press approves anything.
 

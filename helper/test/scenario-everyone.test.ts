@@ -117,7 +117,7 @@ test("a home from the nearly empty copy works, is updated in the middle of work,
   await building;
   assert.equal(failed, "");
   t.diagnostic(`From pressing Update to the new version: ${Math.round((Date.now() - pressed) / 1000)} seconds`);
-  assert.deepEqual(await updates(), { version: VERSION, newest: null, linked: true, doing: "" });
+  assert.deepEqual(await updates(), { version: VERSION, newest: null, linked: true, doing: "", line: null });
   assert.deepEqual([called, builds], [1, 2], "pressed twice is one build");
   const during = await home.page(long.id);
   assert.ok(during.status !== "done" && during.jobs.some((j) => j.done.length), "the update came in the middle");

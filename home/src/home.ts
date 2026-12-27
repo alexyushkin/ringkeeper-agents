@@ -11,6 +11,7 @@ import { sendAlerts } from "./push.ts";
 import { Problem } from "./shared/check.ts";
 import { Updates } from "./updates.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
+import type { ShownModels } from "./model-news.ts";
 
 export interface Env {
   HOME: DurableObjectNamespace<HomeObject>;
@@ -89,6 +90,18 @@ export class HomeObject extends DurableObject<Env> {
     try {
       const value = await this.updates.ask(ask);
       if (ask.do === "look") this.ctx.waitUntil(this.updates.look());
+      return { value };
+    } catch (e) {
+      if (e instanceof Problem) return { problem: e.message };
+      throw e;
+    }
+  }
+
+  /** The page about AI models. now: the user asks for the newest notes. */
+  async models(now: boolean): Promise<{ value: ShownModels } | { problem: string }> {
+    try {
+      const value = await this.updates.models(now);
+      this.ctx.waitUntil(this.updates.look());
       return { value };
     } catch (e) {
       if (e instanceof Problem) return { problem: e.message };

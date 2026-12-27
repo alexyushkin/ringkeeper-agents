@@ -41,6 +41,14 @@ export function plainHome(t: TestHome, own = ownWork(t), updates = updatesOf(t))
         throw e;
       }
     },
+    async models(now) {
+      try {
+        return { value: await updates.models(now) };
+      } catch (e) {
+        if (e instanceof Problem) return { problem: e.message };
+        throw e;
+      }
+    },
     async own(ask) {
       try {
         return { value: await own.set(ask) };

@@ -7,6 +7,7 @@ import { ALERTS_JS, APP_CSS, APP_JS, homePage, linkPage, noPasswordPage, notFoun
 import { clearCookie, cookieValue, makeSession, randomHex, sameOrigin, samePassword, setCookie, sha256, validSession } from "./session.ts";
 import type { OwnAsk } from "./own.ts";
 import type { ShownUpdates, UpdatesAsk } from "./updates.ts";
+import type { ShownModels } from "./model-news.ts";
 import { Problem } from "./shared/check.ts";
 import { VERSION } from "./shared/version.ts";
 import { pictureKind } from "./shared/types.ts";
@@ -27,6 +28,8 @@ export interface Home {
   own(ask: OwnAsk): Promise<{ value: unknown } | { problem: string }>;
   /** New versions of the home. */
   updates(ask: UpdatesAsk): Promise<{ value: ShownUpdates } | { problem: string }>;
+  /** The page about AI models. now: with the newest notes from GitHub. */
+  models(now: boolean): Promise<{ value: ShownModels } | { problem: string }>;
   /** Opens the live connection: "page", or "helper:<id>". */
   live(request: Request, who: string): Promise<Response>;
 }
@@ -181,9 +184,14 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     const r = await home.own(at.endsWith("off") ? { do: "off", ai } : { do: "on", ai, key: String(b.key ?? ""), model: String(b.model ?? ""), ...(b.limit ? { limit: Number(b.limit) } : {}) });
     return "problem" in r ? problem(r.problem) : json({ saved: true });
   }
-  const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update|look-now)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;
+  const updates = at === "GET /api/updates" ? "look" : /^POST \/api\/updates\/(link|unlink|update|look-now|close-line)$/.exec(at)?.[1] as UpdatesAsk["do"] | undefined;
   if (updates) {
-    const r = await home.updates(updates === "link" ? { do: updates, link: String((await body(request)).link ?? "") } : { do: updates });
+    const b = updates === "link" || updates === "close-line" ? await body(request) : {};
+    const r = await home.updates(updates === "link" ? { do: updates, link: String(b.link ?? "") } : updates === "close-line" ? { do: updates, keys: Array.isArray(b.keys) ? b.keys.map(String) : [] } : { do: updates });
+    return "problem" in r ? problem(r.problem) : json(r.value);
+  }
+  if (at === "GET /api/models" || at === "POST /api/models/look") {
+    const r = await home.models(request.method === "POST");
     return "problem" in r ? problem(r.problem) : json(r.value);
   }
   const alerts = /^\/api\/alerts\/(\d{1,12})\/(off|test)$/.exec(pathname);

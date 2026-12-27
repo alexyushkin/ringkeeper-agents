@@ -174,6 +174,16 @@ What it will need is kept from now on, for each result: the model, the effort, t
 - Which model Codex used, if none was chosen for it. Its program doesn't say.
 - Anything of deleted work, and the content of work that read from Google after 30 days.
 
+**Notes about AI models.** The owner asked for them on December 27, 2026, before the pilot was over. They only inform. Comparing and switching stay for later, as above.
+
+- **One file in this repo**, `models/notes.json`, read by every home with the look for a new version. So new notes need no new version. A change goes through a pull request the owner merges.
+- **The home shows them as text** and checks every field, length and link. A note that doesn't fit is left out. They are kept apart from everything a job is made of, so no agent can get them.
+- **What the app knows itself comes first:** whether it can use a model, what a job costs with a key, what happens to the data, and whether an AI may work for clients.
+- **"Not stated" is no for clients.** Codex is the exception that follows from the rule above: how long a ChatGPT plan keeps data isn't stated, but the owner may allow Codex for a client. There the page shows the app's rule and says that not everything is stated.
+- **A good fit needs a test by others.** With only the vendor's word it is "could work". That is stricter than what was asked for, so that a vendor's claim never looks like proof.
+- **If reading them fails, the home doesn't try again by itself for 12 hours.** The user has a button.
+- **No note for Gemini yet**, because it isn't in the table of levels. The page says so if an agent uses it.
+
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
 
 ## Chosen while building M1
@@ -600,7 +610,7 @@ Tested with made-up services, also on Cloudflare's simulator. No real key of the
 ## M5: updates
 
 - **The user's copy is nearly empty** (`starter/`): one small file that fetches the newest released home, checks it and lets that version do the rest. So it never has to change, and a version can bring other tools or settings. From the user's own copy only the name, the account, the addresses and the ids of their stores are used.
-- **The home looks for a new version at most twice a day by itself**, and only while somebody has its page open. **Look for a newer version** makes it look at once, at most once a minute. It asks GitHub for one small file and says nothing about itself.
+- **The home looks for a new version at most twice a day by itself**, and only while somebody has its page open. **Look for a newer version** makes it look at once, at most once a minute. It asks GitHub for two files, the newest version and the notes about AI models, and says nothing about itself.
 - **Update calls the private build link** the user made in Cloudflare. The link is kept like the OpenRouter key: locked, never shown again, never in a saved home. The limits page of Cloudflare lists these links for the free plan too, 10 builds a minute. Tried on a real account on December 25, 2026: the home went from 0.1.2 to 0.1.6 with nothing changed in its copy on GitHub.
 - **Without a link, any change to the user's own copy on GitHub does the same**, such as a word in its README, since every build fetches the newest version. Tried on a real account on 25 December 2026: 0.1.0 became 0.1.2, and everything was still there. "Retry build" in Cloudflare is refused for the first build, the one the Deploy button made ("Cannot retry a build that was created with a seed_repo override"). The other files of the copy must stay: Cloudflare wrote the home's name and the id of its store into them. This replaces the "Run update" button on GitHub from step 0: a copy with such a button would need more rights in the user's GitHub.
 - **An older home never touches newer data.** Cloudflare can go back to an earlier version. That one now says so and does nothing, until it is updated.

@@ -487,13 +487,96 @@ async function lookNow(e) {
 }
 const homeBox = (u) => el("section", { id: "this-home" }, el("h2", {}, "This home"), el("p", {}, "Save everything in one file, or restore it."), el("div", { class: "buttons" }, button("#/home-file", "Save or restore")),
   el("p", { class: "soft", role: "status" }, "Version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + (u.doing === "updating" ? " is on its way." : " is ready.") : heard || "A newer one shows up here by itself.")),
-  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version"), u.newest && u.newest.about ? el("button", { onclick: showNews }, "See what is new") : null), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")));
+  u.newest && u.doing === "updating" ? null : el("div", { class: "buttons" }, u.newest ? updateButton(u) : el("button", { onclick: lookNow }, "Look for a newer version"), u.newest && u.newest.about ? el("button", { onclick: showNews }, "See what is new") : null), el("p", {}, el("a", { href: "#/updates" }, "Updates")), el("p", {}, el("a", { href: "#/with-ai" }, "Set up with your AI app")), el("p", {}, el("a", { href: "#/models" }, "AI models")));
 const updatesPage = (u) => form("Updates", "#/", u.linked ? "Replace the link" : "Add the link", [
   { note: "Your home has version " + u.version + ". " + (u.newest ? "Version " + u.newest.version + " is ready." : "No newer one is known.") + (u.linked ? " A build link is added, so you can update from the first page." : "") },
   { note: "To update with one button, make a private build link once. In Cloudflare open Workers & Pages, choose your home, then Settings, Builds, Deploy Hooks. Press Add, give it any name, choose the branch main, press Save and copy the link." },
   { name: "link", label: "The build link", type: "password", max: 400, hint: "It can only build your home again, nothing else. Your home keeps it locked and never shows it again." },
   { note: "Without a link: on GitHub open your own copy of the home, open README.md, press the pencil, add a word and press Commit changes. Cloudflare then builds your home again, with the newest version. Leave the other files as they are." },
 ], (v) => api("updates/link", v).then(() => "#/"));
+
+// ---------- The page about AI models ----------
+
+/** Which kind of job the user filters by. Empty: all. */
+let jobKind = "", modelsDrawn = "", modelsHeard = "";
+const cents = (d) => d >= 1 ? "$" + d.toFixed(2) : (d < 0.1 ? Number((d * 100).toFixed(1)) : Math.round(d * 100)) + " cents";
+const money = (d) => "$" + (Number.isInteger(d) || !Number.isInteger(Math.round(d * 1e6) / 1e4) ? d : d.toFixed(2));
+const perMillion = (p) => money(p.in) + " in and " + money(p.out) + " out for a million tokens";
+const dayOf = (day) => new Date(day + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+const FITS = { good: "Good fit", could: "Could work", no: "Not a fit", "not known": "Not known" };
+const WAYS = { plan: "With your plan, through ", key: "With a key for ", OpenRouter: "With a key for ", computer: "On your computer, with " };
+const HAPPENED = { new: "New", price: "Price changed", ending: "Being shut down", data: "Data rules changed" };
+/** Who says it, each with a link to where. */
+const whoSays = (n, from) => from.map((k) => [" ", el("a", { class: "soft", href: n.sources[k].url, target: "_blank", rel: "noopener noreferrer" }, n.sources[k].by === "vendor" ? "the vendor says" : "tested by others")]).flat();
+const byWhom = (x) => [x.by.length ? "Used by " + x.by.join(", ") + "." : "", x.backup.length ? "A backup for " + x.backup.join(", ") + "." : ""].filter(Boolean).join(" ");
+
+/** What a typical job costs with a new model, next to what the agents use now. */
+function costLines(m, n) {
+  const mine = n.ways.map((w) => w.cost !== null ? "about " + cents(w.cost) + " with " + w.ai : w.by === "plan" ? "a part of your " + w.ai + " plan's limit, no dollars" : w.by === "computer" ? "nothing on your computer" : "an unknown amount with " + w.ai);
+  const now = m.used.filter((u) => u.by.length), name = (u) => u.name, on = (paid) => now.filter((u) => u.paid === paid), all = (list) => list.length > 1 ? list.slice(0, -1).join(", ") + " and " + list.at(-1) : list.join("");
+  const plan = on("plan"), key = on("key"), here = on("computer");
+  return [el("p", {}, el("strong", {}, "A typical job costs " + either(mine) + ".")),
+    now.length ? el("p", { class: "soft" }, "Your agents now: " + [
+      plan.length ? all(plan.map(name)) + (plan.length > 1 ? " run" : " runs") + " on your plan. There a cheaper model saves a part of the limit, not dollars" : "",
+      ...key.map((u) => name(u) + " costs " + (u.cost === null ? "an unknown amount" : "about " + cents(u.cost)) + " with " + u.ai),
+      here.length ? all(here.map(name)) + " on your computer, for nothing" : ""].filter(Boolean).join(". ") + ".") : null];
+}
+
+function modelCard(m, n) {
+  const key = "model/" + n.id, known = { yes: "yes", no: "no", "not known": "not known" };
+  const line = (title, ...rest) => [el("dt", {}, title), ...rest.filter(Boolean).map((r) => el("dd", {}, r))];
+  const events = n.happened.filter((h) => h.what !== "new" || n.fresh);
+  const job = (k) => [el("strong", {}, FITS[n.jobs[k].fit] + ". "), n.jobs[k].why, ...whoSays(n, n.jobs[k].from)];
+  return el("li", { id: key }, el("div", { class: "row" }, el("h3", {}, n.model), el("span", {}, events.map((h) => [tag(h.what === "new" ? "online" : "asking", HAPPENED[h.what]), " "]).flat())),
+    el("p", { class: "soft" }, n.vendor + (byWhom(n) ? " · " + byWhom(n) : "")), el("p", {}, n.advice),
+    events.filter((h) => h.what !== "new").map((h) => el("p", {}, h.text, whoSays(n, h.from))),
+    jobKind ? el("p", {}, job(jobKind)) : null, n.group === "new" ? costLines(m, n) : null,
+    n.old ? el("p", {}, "This note was last checked on " + dayOf(n.checked) + ". It may be out of date.") : null,
+    el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } }, el("summary", {}, "More about " + n.model), el("dl", { class: "details" },
+      line("How you get it", ...n.ways.map((w) => WAYS[w.by] + w.ai + ". " + (w.can === "yes" ? "This app can use it." : w.can === "no" ? "This app can't use it yet." : "Whether this app can use it isn't known."))),
+      line("What happened", ...(n.happened.length ? n.happened.map((h) => [h.text, ...whoSays(n, h.from)]) : ["When it came out isn't known."])),
+      line("Price", n.price ? [perMillion(n.price) + "." + (n.price.more && " " + n.price.more), ...whoSays(n, n.price.from)] : "Not known.", ...n.ways.filter((w) => w.counts).map((w) => "With " + w.ai + " this app counts " + perMillion(w.counts) + ", to be on the safe side.")),
+      line("How much text at once", n.size ? [n.size.in.toLocaleString() + " tokens in, " + (n.size.out ? n.size.out.toLocaleString() + " out." : "how much out isn't known."), ...whoSays(n, n.size.from)] : "Not known."),
+      line("What it can do", n.can ? ["Use tools: " + known[n.can.tools] + ". Answers in a fixed form: " + known[n.can.shape] + ". Look at pictures: " + known[n.can.pictures] + ". How hard it thinks: " + n.can.efforts + ".", ...whoSays(n, n.can.from)] : "Not known."),
+      line("Good at", ...(n.good.length ? n.good.map((x) => [x.text, ...whoSays(n, x.from)]) : ["Not known."])), line("Weak at", ...(n.weak.length ? n.weak.map((x) => [x.text, ...whoSays(n, x.from)]) : ["Not known."])),
+      Object.entries(m.jobs).map(([k, name]) => line(name, job(k))).flat(),
+      n.ways.map((w) => line("Your data with " + w.ai, w.data, w.clients)).flat(),
+      line("Where this comes from", ...Object.values(n.sources).map((s) => [el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.url.replace(/^https:\/\/(www\.)?/, "")), " " + (s.by === "vendor" ? "The vendor." : "Others, who tested it.") + " Read on " + dayOf(s.day) + "."])))));
+}
+
+/** It only informs: nothing here changes a model. */
+function modelsPage(m) {
+  const now = JSON.stringify([m, jobKind, modelsHeard]);
+  // A redraw would close the list the user is choosing from.
+  if (now === modelsDrawn && document.getElementById("models")) return;
+  modelsDrawn = now;
+  main.className = "form";
+  const fits = (n) => !jobKind || ["good", "could"].includes(n.jobs[jobKind].fit);
+  const group = (name, title, more) => {
+    const all = m.notes.filter((n) => n.group === name), left = all.filter((n) => !fits(n)).map((n) => n.model + " (" + FITS[n.jobs[jobKind].fit].toLowerCase() + ")");
+    return all.length || more.length ? el("section", {}, el("h2", {}, title), el("ul", {}, all.filter(fits).map((n) => modelCard(m, n)), more), left.length ? el("p", { class: "soft" }, "Left out for this kind of job: " + left.join(", ") + ".") : null) : null;
+  };
+  const bare = m.used.filter((u) => !u.noted).map((u) => el("li", {}, el("h3", {}, u.name), el("p", { class: "soft" }, u.ai + " · " + byWhom(u)), el("p", {}, u.known ? "There is no note about this one yet." : u.ai + " doesn't say which model that is, so no note can be shown for it.")));
+  const pick = el("select", { id: "job-kind", onchange: (e) => { jobKind = e.target.value; modelsPage(m); document.getElementById("job-kind").focus(); } }, el("option", { value: "" }, "All"), Object.entries(m.jobs).map(([k, name]) => el("option", { value: k, selected: k === jobKind }, name)));
+  const trouble = { down: "GitHub couldn't be reached last time, so these are the ones from before.", broken: "The newest ones can't be read, so these are the ones from before.", newer: "The newest ones need a newer version of your home. Until then these stay." }[m.trouble] || "";
+  const look = el("button", { onclick: async () => {
+    look.disabled = true; look.textContent = "Looking…"; modelsHeard = "";
+    try { say(""); await api("models/look", {}); modelsHeard = "You have the newest notes."; } catch (e) { say(e.message); window.scrollTo(0, 0); }
+    modelsDrawn = "";
+    await show();
+  } }, "Look for newer notes");
+  main.replaceChildren(el("section", { id: "models" }, el("h1", {}, "AI models"),
+    el("p", {}, "These notes come from documentation and published tests, not from your own work."),
+    el("p", {}, "Nothing changes here. To change a model, open the team's page and press Change next to the agent."),
+    el("p", { class: "soft" }, "\u201cThe vendor says\u201d is what the maker claims, and no proof. Most tests by others let the model think harder than this app does. A typical job here is " + m.typical.in.toLocaleString() + " tokens in and " + m.typical.out.toLocaleString() + " out, with the thinking counted."),
+    m.notes.length ? [el("label", { for: "job-kind" }, "Kind of job"), pick] : null,
+    el("p", { class: "soft", role: "status" }, m.at ? "Read from GitHub on " + time(m.at) + ". " + trouble : trouble ? "No notes yet. GitHub couldn't be reached, or the notes can't be read." : "No notes yet. Your home is getting them from GitHub.", modelsHeard ? " " + modelsHeard : ""),
+    el("div", { class: "buttons" }, look, button("#/", "Back"))),
+  ...[group("used", "Your agents use now", bare), group("new", "New", []), group("other", "Others", [])].filter(Boolean));
+}
+
+/** One line on the first page, only when it matters to this user. */
+const modelLineBox = (l) => l ? el("section", {}, el("p", {}, l.text), el("div", { class: "buttons" }, button("#/models", "AI models"), el("button", { onclick: act(() => api("updates/close-line", { keys: l.keys })) }, "OK"))) : null;
 
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const modelName = (models, ai, id) => id ? " (" + (((models[ai] || []).find((m) => m.id === id) || {}).name || id) + ")" : "";
@@ -1631,7 +1714,7 @@ function homeView(o) {
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
   const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), needsBox(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
@@ -1710,6 +1793,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/claude\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => claudeForm(o, Number(m[1])) };
   if (hash === "#/phone") return { form: true, load: async () => null, draw: phonePage };
   if (hash === "#/with-ai") return { form: true, load: async () => { const [o, updates] = await Promise.all([api("overview"), api("updates")]); return { ...o, updates }; }, draw: withAiPage };
+  if (hash === "#/models") return { load: () => api("models"), draw: modelsPage };
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
   return { load: async () => {
     const at = workAt, [o, updates] = await Promise.all([api("overview?work=" + at), api("updates")]);

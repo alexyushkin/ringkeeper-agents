@@ -1,0 +1,605 @@
+{
+  "format": 1,
+  "notes": [
+    {
+      "id": "claude-opus-5-6",
+      "vendor": "Anthropic",
+      "model": "Claude Opus 5.6",
+      "ways": [
+        {"by": "plan", "ai": "Claude", "id": "opus", "data": {"training": "can be switched off", "kept": "30 days with the switch off, 5 years with it on", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-12-21", "text": "Came out on December 21, 2026.", "from": ["news"]}
+      ],
+      "price": {"in": 4, "out": 20, "more": "With a key. In this app Claude works on your plan instead.", "from": ["models"]},
+      "size": {"in": 1000000, "out": 128000, "from": ["models"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to highest, medium at first", "from": ["models", "effort", "shape"]},
+      "good": [
+        {"text": "Made for long work with many steps, and for work with documents.", "from": ["models"]},
+        {"text": "Seldom makes facts up: 69 points in the Omniscience test, the highest there, at highest effort.", "from": ["omni"]},
+        {"text": "65 points in the Artificial Analysis index at highest effort, 61 at high.", "from": ["index"]}
+      ],
+      "weak": [
+        {"text": "Costs twice as much as Sonnet with a key.", "from": ["models"]},
+        {"text": "Not made for many small tasks. Anthropic names Haiku for those.", "from": ["choose"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "good", "why": "1,685 points at high effort in a test with office tasks.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["models"]},
+        "screen": {"fit": "could", "why": "It can, but a smaller model is meant for this.", "from": ["choose"]},
+        "write": {"fit": "good", "why": "1,685 points at high effort in a test with office tasks.", "from": ["office"]},
+        "check": {"fit": "good", "why": "It seldom makes facts up, measured at highest effort.", "from": ["omni"]},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["models"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures, not make them. Anthropic names work with many pictures.", "from": ["choose"]}
+      },
+      "advice": "For the lead, the reviewer and hard work. Too much for simple lists.",
+      "sources": {
+        "models": {"url": "https://platform.claude.com/docs/en/models/overview", "by": "vendor", "day": "2026-12-27"},
+        "choose": {"url": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://platform.claude.com/docs/en/release-notes/overview", "by": "vendor", "day": "2026-12-27"},
+        "effort": {"url": "https://code.claude.com/docs/en/model-config", "by": "vendor", "day": "2026-12-27"},
+        "shape": {"url": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://code.claude.com/docs/en/data-usage", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"},
+        "omni": {"url": "https://artificialanalysis.ai/evaluations/omniscience", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "vendor": "Anthropic",
+      "model": "Claude Sonnet 5.6",
+      "ways": [
+        {"by": "plan", "ai": "Claude", "id": "sonnet", "data": {"training": "can be switched off", "kept": "30 days with the switch off, 5 years with it on", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-12-21", "text": "Came out on December 21, 2026.", "from": ["news"]}
+      ],
+      "price": {"in": 2, "out": 10, "more": "With a key. In this app Claude works on your plan instead.", "from": ["models"]},
+      "size": {"in": 1000000, "out": 128000, "from": ["models"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to highest, medium at first", "from": ["models", "effort", "shape"]},
+      "good": [
+        {"text": "Anthropic's middle way between speed and quality.", "from": ["models"]},
+        {"text": "1,612 points at medium effort in a test with office tasks. This app asks it with medium too.", "from": ["office"]},
+        {"text": "59 points in the Artificial Analysis index, at highest effort.", "from": ["index"]}
+      ],
+      "weak": [
+        {"text": "Meant for tasks with clear limits. Anthropic names Opus for the longest ones.", "from": ["choose"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "good", "why": "1,612 points at medium effort in a test with office tasks.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["models"]},
+        "screen": {"fit": "could", "why": "It can, but Haiku is meant for this.", "from": ["choose"]},
+        "write": {"fit": "good", "why": "1,612 points at medium effort in a test with office tasks.", "from": ["office"]},
+        "check": {"fit": "could", "why": "Made for clear tasks. No test of this was found.", "from": ["choose"]},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["models"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures, not make them.", "from": ["models"]}
+      },
+      "advice": "A good choice for most agents.",
+      "sources": {
+        "models": {"url": "https://platform.claude.com/docs/en/models/overview", "by": "vendor", "day": "2026-12-27"},
+        "choose": {"url": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://platform.claude.com/docs/en/release-notes/overview", "by": "vendor", "day": "2026-12-27"},
+        "effort": {"url": "https://code.claude.com/docs/en/model-config", "by": "vendor", "day": "2026-12-27"},
+        "shape": {"url": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://code.claude.com/docs/en/data-usage", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "vendor": "Anthropic",
+      "model": "Claude Haiku 5.5",
+      "ways": [
+        {"by": "plan", "ai": "Claude", "id": "haiku", "data": {"training": "can be switched off", "kept": "30 days with the switch off, 5 years with it on", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-10-07", "text": "Came out on October 7, 2026.", "from": ["news"]}
+      ],
+      "price": {"in": 0.1, "out": 0.5, "more": "With a key, up to 100,000 tokens in. Above that $0.50 in and $2.50 out. In this app Claude works on your plan instead.", "from": ["models", "prices"]},
+      "size": {"in": 1000000, "out": 128000, "from": ["models"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to highest, medium at first", "from": ["models", "effort", "shape"]},
+      "good": [
+        {"text": "Made for many small tasks: sorting, taking facts out of texts.", "from": ["models"]},
+        {"text": "Anthropic's fastest and cheapest model.", "from": ["choose"]}
+      ],
+      "weak": [
+        {"text": "34 points in the Artificial Analysis index at highest effort. Sonnet has 59.", "from": ["index"]},
+        {"text": "1,288 points at medium effort in a test with office tasks. Sonnet has 1,612.", "from": ["office"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "could", "why": "It can use tools, but was well behind Sonnet in office tasks.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["models"]},
+        "screen": {"fit": "could", "why": "Made for sorting and taking facts out. No test of this was found.", "from": ["models"]},
+        "write": {"fit": "could", "why": "Well behind Sonnet in office tasks.", "from": ["office"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["models"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures, not make them.", "from": ["models"]}
+      },
+      "advice": "Worth a try for sorting many documents. Not for the lead.",
+      "sources": {
+        "models": {"url": "https://platform.claude.com/docs/en/models/overview", "by": "vendor", "day": "2026-12-27"},
+        "choose": {"url": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://platform.claude.com/docs/en/release-notes/overview", "by": "vendor", "day": "2026-12-27"},
+        "effort": {"url": "https://code.claude.com/docs/en/model-config", "by": "vendor", "day": "2026-12-27"},
+        "shape": {"url": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://code.claude.com/docs/en/data-usage", "by": "vendor", "day": "2026-12-27"},
+        "prices": {"url": "https://platform.claude.com/docs/en/about-claude/pricing", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "vendor": "OpenAI",
+      "model": "GPT-6.2 Sol",
+      "ways": [
+        {"by": "plan", "ai": "Codex", "id": "gpt-6.2-sol", "data": {"training": "can be switched off", "kept": "not known", "clients": false, "from": ["training"]}},
+        {"by": "key", "ai": "OpenAI", "id": "gpt-6.2-sol", "data": {"training": "no", "kept": "up to 30 days", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [],
+      "price": {"in": 2, "out": 10, "more": "With a key. When more than 272,000 tokens go in: $4 in and $15 out.", "from": ["page"]},
+      "size": {"in": 1050000, "out": 128000, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to highest", "from": ["page"]},
+      "good": [
+        {"text": "OpenAI's model for everyday work.", "from": ["page"]},
+        {"text": "54 points in the Artificial Analysis index, at highest effort.", "from": ["index"]}
+      ],
+      "weak": [
+        {"text": "In Codex it takes 500,000 tokens at once, less than with a key.", "from": ["codex"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "good", "why": "54 points in the Artificial Analysis index, at highest effort. This app asks with less.", "from": ["index"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "It can, but Luna is meant for this and costs far less.", "from": ["page"]},
+        "write": {"fit": "good", "why": "1,552 points in a test with office tasks.", "from": ["office"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes about a million tokens at once with a key. How well it reads them wasn't checked here.", "from": ["page"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["page"]}
+      },
+      "advice": "A good choice for most agents.",
+      "sources": {
+        "page": {"url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://developers.openai.com/api/docs/guides/your-data", "by": "vendor", "day": "2026-12-27"},
+        "codex": {"url": "https://learn.chatgpt.com/docs/models", "by": "vendor", "day": "2026-12-27"},
+        "plan": {"url": "https://learn.chatgpt.com/docs/pricing", "by": "vendor", "day": "2026-12-27"},
+        "training": {"url": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "vendor": "OpenAI",
+      "model": "GPT-6.3 Astra",
+      "ways": [
+        {"by": "plan", "ai": "Codex", "id": "gpt-6.3-astra", "data": {"training": "can be switched off", "kept": "not known", "clients": false, "from": ["training"]}},
+        {"by": "key", "ai": "OpenAI", "id": "gpt-6.3-astra", "data": {"training": "no", "kept": "up to 30 days", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [],
+      "price": {"in": 8, "out": 40, "more": "With a key. When more than 272,000 tokens go in: $16 in and $60 out.", "from": ["page"]},
+      "size": {"in": 1050000, "out": 128000, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to highest", "from": ["page"]},
+      "good": [
+        {"text": "OpenAI's strongest model, for the hardest work.", "from": ["page"]},
+        {"text": "First in Arena, where people compare answers, for texts, pictures and documents, at highest effort.", "from": ["texts", "images", "papers"]},
+        {"text": "61 points in the Artificial Analysis index, at highest effort.", "from": ["index"]}
+      ],
+      "weak": [
+        {"text": "With a key it costs four times as much as Sol.", "from": ["page"]},
+        {"text": "With ChatGPT Plus only at light and medium effort.", "from": ["plan"]},
+        {"text": "In Codex it takes 272,000 tokens at once, less than with a key.", "from": ["codex"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "good", "why": "61 points in the Artificial Analysis index, at highest effort. This app asks with less.", "from": ["index"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "no", "why": "It would work, but costs far too much for this.", "from": ["page"]},
+        "write": {"fit": "good", "why": "First in Arena for texts, at highest effort.", "from": ["texts"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "good", "why": "First in Arena for documents, at highest effort.", "from": ["papers"]},
+        "pictures": {"fit": "good", "why": "First in Arena for looking at pictures, at highest effort.", "from": ["images"]}
+      },
+      "advice": "For the hardest work and for hard documents. Expensive with a key.",
+      "sources": {
+        "page": {"url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://developers.openai.com/api/docs/guides/your-data", "by": "vendor", "day": "2026-12-27"},
+        "codex": {"url": "https://learn.chatgpt.com/docs/models", "by": "vendor", "day": "2026-12-27"},
+        "plan": {"url": "https://learn.chatgpt.com/docs/pricing", "by": "vendor", "day": "2026-12-27"},
+        "training": {"url": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "texts": {"url": "https://arena.ai/leaderboard/chat/text", "by": "others", "day": "2026-12-27"},
+        "images": {"url": "https://arena.ai/leaderboard/chat/vision", "by": "others", "day": "2026-12-27"},
+        "papers": {"url": "https://arena.ai/leaderboard/chat/document", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "gpt-6-luna",
+      "vendor": "OpenAI",
+      "model": "GPT-6 Luna",
+      "ways": [
+        {"by": "plan", "ai": "Codex", "id": "gpt-6-luna", "data": {"training": "can be switched off", "kept": "not known", "clients": false, "from": ["training"]}},
+        {"by": "key", "ai": "OpenAI", "id": "gpt-6-luna", "data": {"training": "no", "kept": "up to 30 days", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [],
+      "price": {"in": 0.1, "out": 0.5, "more": "With a key. When more than 272,000 tokens go in: $0.20 in and $0.75 out.", "from": ["page"]},
+      "size": {"in": 1050000, "out": 128000, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "none to highest, medium at first", "from": ["page"]},
+      "good": [
+        {"text": "Made for clear tasks that repeat many times.", "from": ["page"]},
+        {"text": "One of the cheapest models here.", "from": ["page"]}
+      ],
+      "weak": [
+        {"text": "24 points in the Artificial Analysis index at highest effort. Sol has 54.", "from": ["index"]},
+        {"text": "With a key it can use tools only when it doesn't think first.", "from": ["page"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "no", "why": "Far behind Sol in the Artificial Analysis index, and made for simple tasks.", "from": ["index", "page"]},
+        "web": {"fit": "could", "why": "It can use tools, with a key only without thinking first.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "Made for clear tasks in large numbers. No test of this was found.", "from": ["page"]},
+        "write": {"fit": "could", "why": "1,451 points at highest effort in a test with office tasks. Sol has 1,552.", "from": ["office"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes about a million tokens at once. How well it reads them wasn't checked here.", "from": ["page"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["page"]}
+      },
+      "advice": "Worth a try for sorting many documents. Not for the lead.",
+      "sources": {
+        "page": {"url": "https://developers.openai.com/api/docs/models/gpt-6-luna", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://developers.openai.com/api/docs/guides/your-data", "by": "vendor", "day": "2026-12-27"},
+        "plan": {"url": "https://learn.chatgpt.com/docs/pricing", "by": "vendor", "day": "2026-12-27"},
+        "training": {"url": "https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "grok-4.7",
+      "vendor": "xAI",
+      "model": "Grok 4.7",
+      "ways": [
+        {"by": "key", "ai": "Grok", "id": "grok-4.7", "data": {"training": "no", "kept": "30 days", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [],
+      "price": {"in": 2, "out": 6, "more": "From 200,000 tokens in: $4 in and $12 out.", "from": ["page", "prices"]},
+      "size": {"in": 500000, "out": null, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to extra high, high at first", "from": ["page"]},
+      "good": [
+        {"text": "Made for work with many steps and with documents.", "from": ["page"]},
+        {"text": "1,723 points at high effort in a test with office tasks.", "from": ["office"]}
+      ],
+      "weak": [
+        {"text": "34 points in the Artificial Analysis index, at extra high effort. GPT-6.2 Sol has 54.", "from": ["index"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "good", "why": "1,723 points at high effort in a test with office tasks.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "It can, but there are far cheaper models.", "from": ["prices"]},
+        "write": {"fit": "good", "why": "1,723 points at high effort in a test with office tasks.", "from": ["office"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes 500,000 tokens at once. How well it reads them wasn't checked here.", "from": ["page"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["page"]}
+      },
+      "advice": "Worth a try for the lead and for writing. The two tests don't agree about it.",
+      "sources": {
+        "page": {"url": "https://docs.grok.com/developers/models/grok-4.7", "by": "vendor", "day": "2026-12-27"},
+        "prices": {"url": "https://docs.grok.com/developers/pricing", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://docs.grok.com/developers/faq/security", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "grok-4.3",
+      "vendor": "xAI",
+      "model": "Grok 4.3",
+      "ways": [
+        {"by": "key", "ai": "Grok", "id": "grok-4.3", "data": {"training": "no", "kept": "30 days", "clients": true, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [],
+      "price": {"in": 1.25, "out": 2.5, "more": "From 200,000 tokens in: $2.50 in and $5 out.", "from": ["page", "prices"]},
+      "size": {"in": 1000000, "out": null, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "none to extra high, low at first", "from": ["page"]},
+      "good": [
+        {"text": "Fast, and good at using tools and following instructions.", "from": ["page"]}
+      ],
+      "weak": [],
+      "jobs": {
+        "lead": {"fit": "not known", "why": "No test of this was found."},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "Fast, but there are far cheaper models.", "from": ["page", "prices"]},
+        "write": {"fit": "not known", "why": "No test of this was found."},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["page"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["page"]}
+      },
+      "advice": "Only xAI's own word on it was found. Try it on a small job first.",
+      "sources": {
+        "page": {"url": "https://docs.grok.com/developers/models/grok-4.3", "by": "vendor", "day": "2026-12-27"},
+        "prices": {"url": "https://docs.grok.com/developers/pricing", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://docs.grok.com/developers/faq/security", "by": "vendor", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "gpt-oss-120b",
+      "vendor": "OpenAI, run by Groq",
+      "model": "GPT-OSS 120B",
+      "ways": [
+        {"by": "key", "ai": "Groq", "id": "openai/gpt-oss-120b", "data": {"training": "no", "kept": "nothing, or up to 30 days when something goes wrong or looks like misuse", "clients": true, "from": ["terms", "data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2025-08-05", "text": "Came out on August 5, 2025.", "from": ["card"]}
+      ],
+      "price": {"in": 0.33, "out": 0.71, "from": ["page"]},
+      "size": {"in": 131072, "out": 65536, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "no", "efforts": "low, medium, high", "from": ["page", "shape"]},
+      "good": [
+        {"text": "Cheap, and an open model: others may run it too.", "from": ["page", "card"]}
+      ],
+      "weak": [
+        {"text": "Makes up a lot when it doesn't know: about 22 of 100 answers were right in the Omniscience test.", "from": ["omni"]},
+        {"text": "14 of 100 of its summaries had something made up.", "from": ["summaries"]},
+        {"text": "Can't use tools and keep to a fixed form in the same answer.", "from": ["shape"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "no", "why": "621 points in a test with office tasks. The others here have more than 1,200.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools, but often makes things up. Check its sources.", "from": ["page", "omni"]},
+        "screen": {"fit": "could", "why": "Cheap, but 14 of 100 of its summaries had something made up.", "from": ["summaries"]},
+        "write": {"fit": "no", "why": "621 points in a test with office tasks.", "from": ["office"]},
+        "check": {"fit": "no", "why": "It makes up too much to check others.", "from": ["omni"]},
+        "long": {"fit": "no", "why": "Takes only 131,072 tokens at once.", "from": ["page"]},
+        "pictures": {"fit": "no", "why": "It only reads text.", "from": ["page"]}
+      },
+      "advice": "Only for simple work that somebody checks.",
+      "sources": {
+        "page": {"url": "https://console.groq.com/docs/model/openai/gpt-oss-120b", "by": "vendor", "day": "2026-12-27"},
+        "shape": {"url": "https://console.groq.com/docs/structured-outputs", "by": "vendor", "day": "2026-12-27"},
+        "terms": {"url": "https://console.groq.com/docs/legal/services-agreement", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://console.groq.com/docs/your-data", "by": "vendor", "day": "2026-12-27"},
+        "card": {"url": "https://openai.com/index/gpt-oss-model-card/", "by": "vendor", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"},
+        "omni": {"url": "https://artificialanalysis.ai/evaluations/omniscience", "by": "others", "day": "2026-12-27"},
+        "summaries": {"url": "https://github.com/vectara/hallucination-leaderboard", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "gpt-oss-20b",
+      "vendor": "OpenAI, run by Groq",
+      "model": "GPT-OSS 20B",
+      "ways": [
+        {"by": "key", "ai": "Groq", "id": "openai/gpt-oss-20b", "data": {"training": "no", "kept": "nothing, or up to 30 days when something goes wrong or looks like misuse", "clients": true, "from": ["terms", "data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2025-08-05", "text": "Came out on August 5, 2025.", "from": ["card"]}
+      ],
+      "price": {"in": 0.17, "out": 0.36, "from": ["page"]},
+      "size": {"in": 131072, "out": 65536, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "no", "efforts": "low, medium, high", "from": ["page", "shape"]},
+      "good": [
+        {"text": "Very cheap, and an open model: others may run it too.", "from": ["page", "card"]}
+      ],
+      "weak": [
+        {"text": "Can't use tools and keep to a fixed form in the same answer.", "from": ["shape"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "not known", "why": "No test of this was found."},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "Cheap. No test of this was found.", "from": ["page"]},
+        "write": {"fit": "not known", "why": "No test of this was found."},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "no", "why": "Takes only 131,072 tokens at once.", "from": ["page"]},
+        "pictures": {"fit": "no", "why": "It only reads text.", "from": ["page"]}
+      },
+      "advice": "Only for simple work that somebody checks.",
+      "sources": {
+        "page": {"url": "https://console.groq.com/docs/model/openai/gpt-oss-20b", "by": "vendor", "day": "2026-12-27"},
+        "shape": {"url": "https://console.groq.com/docs/structured-outputs", "by": "vendor", "day": "2026-12-27"},
+        "terms": {"url": "https://console.groq.com/docs/legal/services-agreement", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://console.groq.com/docs/your-data", "by": "vendor", "day": "2026-12-27"},
+        "card": {"url": "https://openai.com/index/gpt-oss-model-card/", "by": "vendor", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "mistral-large-4",
+      "vendor": "Mistral",
+      "model": "Mistral Large 4",
+      "ways": [
+        {"by": "key", "ai": "Mistral", "id": "mistral-large-4-0", "data": {"training": "can be switched off", "kept": "not known", "clients": false, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-10-06", "text": "Shown on October 6, 2026. The news calls it a preview, the model's page says it is ready.", "from": ["news", "page"]}
+      ],
+      "price": {"in": 0.7, "out": 2.1, "from": ["page"]},
+      "size": {"in": 1000000, "out": null, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low, medium, high, high at first", "from": ["page", "effort"]},
+      "good": [
+        {"text": "Mistral's strongest model for programming with many steps.", "from": ["page"]},
+        {"text": "Cheap for its size.", "from": ["page"]}
+      ],
+      "weak": [
+        {"text": "24 points in the Artificial Analysis index, at high effort. GPT-6.2 Sol has 54.", "from": ["index"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "could", "why": "1,434 points in a test with office tasks, for its preview.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "Cheap. No test of this was found.", "from": ["page"]},
+        "write": {"fit": "could", "why": "1,434 points in a test with office tasks, for its preview.", "from": ["office"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["page"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["page"]}
+      },
+      "advice": "Worth a try for your own projects. Not for client work.",
+      "sources": {
+        "page": {"url": "https://docs.mistral.ai/models/mistral-large-4-0", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://mistral.ai/news/mistral-large-4/", "by": "vendor", "day": "2026-12-27"},
+        "effort": {"url": "https://docs.mistral.ai/capabilities/reasoning", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "mistral-small-4",
+      "vendor": "Mistral",
+      "model": "Mistral Small 4",
+      "ways": [
+        {"by": "key", "ai": "Mistral", "id": "mistral-small-4-0-26-03", "data": {"training": "can be switched off", "kept": "not known", "clients": false, "from": ["data"]}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-03-16", "text": "Came out on March 16, 2026.", "from": ["news"]}
+      ],
+      "price": {"in": 0.15, "out": 0.6, "from": ["page"]},
+      "size": {"in": 256000, "out": null, "from": ["page"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "none or high", "from": ["page", "effort"]},
+      "good": [
+        {"text": "Meant for chats, programming and understanding documents.", "from": ["news"]},
+        {"text": "Cheap, and an open model: others may run it too.", "from": ["page", "news"]}
+      ],
+      "weak": [],
+      "jobs": {
+        "lead": {"fit": "not known", "why": "No test of this was found."},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["page"]},
+        "screen": {"fit": "could", "why": "Cheap and meant for documents. No test of this was found.", "from": ["page", "news"]},
+        "write": {"fit": "not known", "why": "No test of this was found."},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes 256,000 tokens at once, less than most here.", "from": ["page"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["page"]}
+      },
+      "advice": "Worth a try for sorting your own documents. Not for client work.",
+      "sources": {
+        "page": {"url": "https://docs.mistral.ai/models/mistral-small-4-0-26-03", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://mistral.ai/news/mistral-small-4/", "by": "vendor", "day": "2026-12-27"},
+        "effort": {"url": "https://docs.mistral.ai/capabilities/reasoning", "by": "vendor", "day": "2026-12-27"},
+        "data": {"url": "https://help.mistral.ai/en/articles/455207-can-i-opt-out-of-my-input-or-output-data-being-used-for-training", "by": "vendor", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "minimax-m4",
+      "vendor": "MiniMax",
+      "model": "MiniMax-M4",
+      "ways": [
+        {"by": "key", "ai": "MiniMax", "id": "MiniMax-M4", "data": {"training": "not known", "kept": "not known", "clients": false}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-12-03", "text": "Came out on December 3, 2026.", "from": ["news"]}
+      ],
+      "price": {"in": 0.8, "out": 3.1, "from": ["prices"]},
+      "size": {"in": 1000000, "out": 256000, "from": ["models"]},
+      "can": {"tools": "yes", "shape": "not known", "pictures": "yes", "efforts": "low to highest, highest at first", "from": ["models"]},
+      "good": [
+        {"text": "43 points in the Artificial Analysis index, at highest effort.", "from": ["index"]},
+        {"text": "Takes pictures and video.", "from": ["models"]}
+      ],
+      "weak": [
+        {"text": "MiniMax itself says that a large gap to the very best models remains.", "from": ["news"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "could", "why": "43 points in the Artificial Analysis index, at highest effort. GPT-6.2 Sol has 54.", "from": ["index"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["models"]},
+        "screen": {"fit": "could", "why": "It can, but the Flash model costs about a fifth.", "from": ["prices"]},
+        "write": {"fit": "not known", "why": "No test of this was found."},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["models"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["models"]}
+      },
+      "advice": "Worth a try for your own projects. Not for client work.",
+      "sources": {
+        "models": {"url": "https://platform.minimax.io/docs/guides/text-models-matrix", "by": "vendor", "day": "2026-12-27"},
+        "prices": {"url": "https://platform.minimax.io/docs/guides/pricing-paygo", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://www.minimax.io/blog/m4", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "minimax-m3.1-flash",
+      "vendor": "MiniMax",
+      "model": "MiniMax-M3.1-Flash",
+      "ways": [
+        {"by": "key", "ai": "MiniMax", "id": "MiniMax-M3.1-Flash", "data": {"training": "not known", "kept": "not known", "clients": false}}
+      ],
+      "app": "yes",
+      "happened": [
+        {"what": "new", "day": "2026-10-19", "text": "Came out on October 19, 2026.", "from": ["news"]}
+      ],
+      "price": {"in": 0.15, "out": 0.6, "from": ["prices"]},
+      "size": {"in": 1000000, "out": 512000, "from": ["models"]},
+      "can": {"tools": "yes", "shape": "not known", "pictures": "yes", "efforts": "low to highest, highest at first", "from": ["models"]},
+      "good": [
+        {"text": "Made for work with many steps and for programming.", "from": ["news"]},
+        {"text": "1,480 points in a test with office tasks, for little money.", "from": ["office", "prices"]}
+      ],
+      "weak": [
+        {"text": "11 of 100 of its summaries had something made up.", "from": ["summaries"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "could", "why": "1,480 points in a test with office tasks.", "from": ["office"]},
+        "web": {"fit": "could", "why": "It can use tools. No test of this was found.", "from": ["models"]},
+        "screen": {"fit": "could", "why": "Cheap, but 11 of 100 of its summaries had something made up.", "from": ["summaries"]},
+        "write": {"fit": "could", "why": "1,480 points in a test with office tasks.", "from": ["office"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["models"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["models"]}
+      },
+      "advice": "Worth a try for sorting your own documents. Not for client work.",
+      "sources": {
+        "models": {"url": "https://platform.minimax.io/docs/guides/text-models-matrix", "by": "vendor", "day": "2026-12-27"},
+        "prices": {"url": "https://platform.minimax.io/docs/guides/pricing-paygo", "by": "vendor", "day": "2026-12-27"},
+        "news": {"url": "https://www.minimax.io/blog/minimax-m31f", "by": "vendor", "day": "2026-12-27"},
+        "office": {"url": "https://artificialanalysis.ai/evaluations/gdpval-aa", "by": "others", "day": "2026-12-27"},
+        "summaries": {"url": "https://github.com/vectara/hallucination-leaderboard", "by": "others", "day": "2026-12-27"}
+      }
+    },
+    {
+      "id": "kimi-k3.2-flash",
+      "vendor": "Moonshot AI",
+      "model": "Kimi K3.2 Flash",
+      "ways": [
+        {"by": "OpenRouter", "ai": "OpenRouter", "id": "moonshotai/kimi-k3.2-flash", "data": {"training": "not known", "kept": "not known", "clients": false, "from": ["privacy"]}}
+      ],
+      "app": "not known",
+      "happened": [
+        {"what": "new", "day": "2026-12-25", "text": "On OpenRouter since December 25, 2026.", "from": ["router"]}
+      ],
+      "price": {"in": 0.3, "out": 1.2, "from": ["router"]},
+      "size": {"in": 1048576, "out": 943718, "from": ["router"]},
+      "can": {"tools": "yes", "shape": "yes", "pictures": "yes", "efforts": "low to highest, highest at first", "from": ["router", "guide"]},
+      "good": [
+        {"text": "Made for large numbers of documents: taking facts out and sorting.", "from": ["guide"]},
+        {"text": "44 points in the Artificial Analysis index, at highest effort.", "from": ["index"]}
+      ],
+      "weak": [
+        {"text": "Explains too much, and thinks too long at highest effort.", "from": ["guide"]},
+        {"text": "Now and then it looks at files outside its task.", "from": ["guide"]},
+        {"text": "Moonshot AI names another model, K3.1 Pro, for hard planning.", "from": ["guide"]}
+      ],
+      "jobs": {
+        "lead": {"fit": "no", "why": "Moonshot AI names another model for hard planning.", "from": ["guide"]},
+        "web": {"fit": "could", "why": "Meant for work in a browser too. No test of this was found.", "from": ["guide"]},
+        "screen": {"fit": "could", "why": "Made for this. No test of this was found.", "from": ["guide"]},
+        "write": {"fit": "could", "why": "It explains too much, so ask for short texts.", "from": ["guide"]},
+        "check": {"fit": "not known", "why": "No test of this was found."},
+        "long": {"fit": "could", "why": "Takes a million tokens at once. How well it reads them wasn't checked here.", "from": ["router"]},
+        "pictures": {"fit": "could", "why": "It can look at pictures.", "from": ["router"]}
+      },
+      "advice": "Worth a try for screening public documents. Not for client work.",
+      "sources": {
+        "router": {"url": "https://openrouter.ai/moonshotai/kimi-k3.2-flash", "by": "vendor", "day": "2026-12-27"},
+        "guide": {"url": "https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart", "by": "vendor", "day": "2026-12-27"},
+        "privacy": {"url": "https://platform.kimi.ai/docs/agreement/userprivacy", "by": "vendor", "day": "2026-12-27"},
+        "index": {"url": "https://artificialanalysis.ai/leaderboards/models", "by": "others", "day": "2026-12-27"}
+      }
+    }
+  ]
+}
