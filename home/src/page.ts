@@ -287,7 +287,7 @@ function learnedBox(list, title, where) {
   if (!list.length) return null;
   const edit = (what, x, more) => act(() => api("edit/" + what, { team: x.team.id, id: x.id, ...more }));
   const rows = list.map((x) => {
-    const from = el("p", { class: "soft" }, where ? x.team.name + " · " : "", x.suggested ? "from " : "your own words, from ", where === false ? aboutWords[x.about] : el("a", { href: "#/work/" + x.run }, aboutWords[x.about]), " · " + time(x.at));
+    const from = el("p", { class: "soft" }, where ? x.team.name + " · " : "", x.suggested ? "From " : "Your own words, from ", where === false ? aboutWords[x.about] : el("a", { href: "#/work/" + x.run }, aboutWords[x.about]), " · " + time(x.at));
     if (x.state === "asked") return el("li", { class: "decide" }, el("p", {}, el("strong", {}, x.suggested ? "The lead suggests a rule: " : "Is this a rule for later work too? "), x.text), from,
       x.google ? el("p", {}, "This work read from Google. A rule is kept for good, so say yes only if it holds nothing that came from there.") : null,
       el("div", { class: "buttons" }, el("button", { onclick: edit("keep-rule", x, { keep: true }) }, "Yes, for the whole team"),
