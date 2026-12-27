@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## Next version
+
+- **Your Claude hears what a work really waits for.** When an AI was at its limit, your home said so, but Claude was told that the computer is offline.
+
+Update both your home and the app on your computers.
+
 ## 0.1.21
 
 - **Less in the list of teams.** **Rename team** is only on the team's own page now. Press the team's name to get there.

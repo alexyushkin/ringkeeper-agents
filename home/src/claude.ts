@@ -78,7 +78,7 @@ export type Said = { text: string; problem?: true; /** Only when nothing was ask
 /** What this needs from the rest of the home. */
 export interface HomeForClaude {
   start(team: Row, request: string, once: string): number;
-  page(run: number): RunPage | null;
+  page(run: number, online: number[]): RunPage | null;
   /** It read from Google, now or before. */
   google(run: number): boolean;
   suggestions: Suggestions;
@@ -207,7 +207,7 @@ export class FromClaude {
   // ---------- What Claude can do ----------
 
   /** at: the home's address, for links. */
-  use(a: Row, tool: string, args: Record<string, unknown>, at: string): Said {
+  use(a: Row, tool: string, args: Record<string, unknown>, at: string, online: number[] = []): Said {
     const now = this.now(), id = Number(a.id);
     const n = this.asked.get(id);
     const count = n && now - n.since < HOUR ? n : { since: now, count: 0 };
@@ -220,7 +220,7 @@ export class FromClaude {
       if (tool === "list_teams") return { text: this.teams(a, clients, at) };
       if (tool === "give_work") return this.give(a, clients, args, at);
       if (tool === "list_work") return { text: this.works(clients, args, at) };
-      if (tool === "see_work") return { text: this.work(this.visible(clients, args.work), at) };
+      if (tool === "see_work") return { text: this.work(this.visible(clients, args.work), at, online) };
       if (tool === "read_result") return { text: this.result(this.visible(clients, args.work), args, at) };
       if (tool === "see_team" || tool === "suggest_team" || tool === "suggest_change") return { text: this.suggest(a, tool, clients, args, at) };
     } catch (e) {
@@ -305,10 +305,10 @@ export class FromClaude {
     }), "", `The newest ${LISTED} at most are listed here. All of it is in the home: ${at}`].join("\n");
   }
 
-  private work(r: Row, at: string): string {
+  private work(r: Row, at: string, online: number[]): string {
     const id = Number(r.id), head = `Work ${id}: ${STATUS[String(r.status)]}. ${linkTo(at, id)}`;
     if (this.home.google(id)) return `${head}\n\n${GOOGLE}`;
-    const p = this.home.page(id)!;
+    const p = this.home.page(id, online)!;
     const members = p.jobs.filter((j) => j.kind === "member"), all = members.flatMap((j) => j.done.filter((d) => d.state !== "dropped"));
     const asks = p.questions.some((q) => q.answer === null) && p.status === "working" ? ["The lead has a question. Only the user can answer it, in the home."] : [];
     const decide = p.status === "working" ? all.filter((d) => d.state === "user").length : 0;
@@ -317,14 +317,14 @@ export class FromClaude {
     const waits = p.jobs.map((j) => j.waitingFor).find(Boolean);
     const jobs = members.map((j) => [`Job ${j.id}, ${j.member}: ${j.title}. ${j.done.filter((d) => d.state !== "dropped").length} of ${j.items} results made.`,
       ...j.done.filter((d) => d.state !== "dropped").map((d) => `  Result ${d.n}: ${d.title}${STATE[d.state] ? ` (${STATE[d.state]})` : ""}`)].join("\n"));
-    return [head, p.note, ...needs, p.status === "working" && !needs.length && waits ? waits : "", ...(p.answer || jobs.length ? ["", DATA] : []),
+    return [head, p.note, ...needs, p.status === "working" && !needs.length ? p.now || waits || "" : "", ...(p.answer || jobs.length ? ["", DATA] : []),
       ...(p.answer ? ["", "The team's answer:", p.answer] : []), ...(jobs.length ? ["", "Results. Read one in full with read_result:", ...jobs] : [])].filter((x, i, l) => x || l[i - 1]).join("\n");
   }
 
   private result(r: Row, args: Record<string, unknown>, at: string): string {
     const id = Number(r.id);
     if (this.home.google(id)) return `${GOOGLE} ${linkTo(at, id)}`;
-    const d = this.home.page(id)!.jobs.find((j) => j.id === args.job && j.kind === "member")?.done.find((x) => x.n === args.result);
+    const d = this.home.page(id, [])!.jobs.find((j) => j.id === args.job && j.kind === "member")?.done.find((x) => x.n === args.result);
     if (!d) throw new Problem("There is no such result. Use see_work to see which there are.");
     const list = (title: string, all: string[]) => (all.length ? ["", title, ...all.map((x) => `- ${x}`)] : []);
     return [`Work ${id}, job ${args.job}, result ${d.n}${STATE[d.state] ? ` (${STATE[d.state]})` : ""}. ${DATA}`, "", d.title, "", d.text, ...(d.picture ? ["", "This result is a picture. It can only be seen in the home."] : []), ...points(d), ...list("Sources:", d.sources.map((s) => [s.title, s.url].filter(Boolean).join(": "))),

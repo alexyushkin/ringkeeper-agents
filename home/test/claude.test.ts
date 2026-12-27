@@ -367,6 +367,19 @@ describe("what Claude can do", () => {
     assert.deepEqual(TOOLS.filter((x) => !x.annotations.readOnlyHint).map((x) => x.name), ["give_work"]);
   });
 
+  test("it hears what the work really waits for: a computer that is on isn't called offline", async () => {
+    const { access_token: k } = await connect([harbor]);
+    await said(k, "give_work", { team: orders, request: "Find shops" });
+    const work = core.overview().runs[0].id, key = String(t.sql("SELECT key_hash FROM apps")[0].key_hash);
+    const hears = (...online: number[]) => core.claudeAsk(key, { tool: "see_work", args: { work }, at: "https://home.example" }, online)!.text;
+    const lead = take();
+    assert.match(hears(helper), /The lead is planning\./);
+    core.giveBack(helper, { ...stamp(lead), why: "limit", until: t.clock.now + 3_600_000, message: "" });
+    assert.match(hears(helper), /Waiting for Laptop A: .*out of capacity for now/);
+    assert.doesNotMatch(hears(helper), /offline/);
+    assert.match(hears(), /offline/);
+  });
+
   test("what was read from Google stays in the home", async () => {
     const { access_token: k } = await connect([harbor]);
     await said(k, "give_work", { team: orders, request: "Find shops" });
