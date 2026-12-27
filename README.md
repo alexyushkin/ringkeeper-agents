@@ -79,6 +79,8 @@ None of these has been tried with the real service yet, only with made-up ones. 
 
 Give a team work, see how it goes and read results in a chat with Claude, in the browser, on the computer or on the phone. In your home press **Connect Claude** and follow the steps there. You sign in on your home's own page and tick the clients Claude may see. None is ticked beforehand.
 
+It can also suggest a team, or a change to one, if you tick that. Say in the chat what the team should achieve. The suggestion waits under **Needs you**, and nothing is made or changed until you save it.
+
 Claude can't approve anything, answer a lead's question, make a rule or change a team. What a team read from Google stays in your home. You choose how many pieces of work it may give in 24 hours, and **Disconnect** ends it at once. What it reads goes to Anthropic, like everything in a chat with Claude.
 
 Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. From Claude in the browser, a home on Cloudflare was given one small piece of work on December 25, 2026.
@@ -103,7 +105,9 @@ A team can also make pictures, with Codex and a paid ChatGPT plan, or with an Op
 
 ## Your clients' tools
 
-With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:
+**Do your teams need to look into accounts, such as Notion, Airtable or email?** If not, skip this part: research on the public web doesn't need it. If yes, there is [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect), which is optional. You sign in to each account once, on your computer, and each team only reaches its own client. It works while that computer is on.
+
+With it open on the same computer, a team can look things up in its client's tools, and ask you for changes there. In `helper/`:
 
 1. `npm run helper -- link` shows your clients in the home and in Connect, and which names clearly fit.
 2. `npm run helper -- link "Harbor Bakery" "Harbor"` says that they are the same client. The team can never reach another one.

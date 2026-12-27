@@ -86,6 +86,7 @@ test("from the first window to finished work, a crash, a quit and the next day",
   await until("the answer", () => home.core.runPage(run)!.status === "done");
   await d.see(/Ready/);
   await d.see(/Your home on your phone[\s\S]*How to, step by step/);
+  await d.see(/Ringkeeper Connect isn't on this computer\.[\s\S]*Get Ringkeeper Connect/);
   if (process.env.GITHUB_ACTIONS) {
     await d.press("Copy your home's address");
     await until("the address", () => copied() === home.url);

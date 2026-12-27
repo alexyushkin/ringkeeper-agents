@@ -39,6 +39,8 @@ import type { Trouble } from "./shared/trouble.ts";
 import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, never, order, painterWay, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
 import type { Out, Pick, Stop } from "./switching.ts";
 import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
+import { SUGGESTION_TABLES, Suggestions } from "./suggestions.ts";
+import type { ShownSuggestion } from "./suggestions.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
 import { broken, givesAway, straighten, without } from "./shared/writing.ts";
 import { standing } from "./learn.ts";
@@ -161,6 +163,7 @@ const TABLES = [
   ...GOOGLE_TABLES,
   ...ALERT_TABLES,
   ...CLAUDE_TABLES,
+  ...SUGGESTION_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -207,12 +210,13 @@ const TO_VERSION_8 = [
 ];
 
 /** From version 9: an agent had one backup and no level, and nothing said why another AI did a job. From version 10: no
- * agent made pictures. From version 11: nobody wrote down which notes hold the client's data. A table that was just made has them already. */
+ * agent made pictures. From version 11: nobody wrote down which notes hold the client's data. From version 13: no app could suggest a team. A table that was just made has them already. */
 const NEW_COLUMNS = [
   ["runs", "urgent", "INTEGER NOT NULL DEFAULT 0"], ["teams", "ais", "TEXT"], ["checks", "ai", "TEXT"], ["progress", "why", "TEXT NOT NULL DEFAULT ''"],
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
   ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["proposals", "list_of", "INTEGER"],
+  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -245,6 +249,8 @@ export type Need = {
   | { kind: "result"; job: number; title: string; item: ShownItem }
   /** Two rows of a list that may be the same thing. It belongs to no piece of work, so run is 0. */
   | { kind: "same"; pair: Pair }
+  /** The user's own AI app suggests a team, or a change to one. It belongs to no piece of work either. */
+  | { kind: "suggested"; id: number; app: string; why: string; change: boolean }
 );
 
 /** A change as the user sees it: exactly what will be sent, and why. */
@@ -322,6 +328,8 @@ export interface Overview {
   learned: Learned[];
   /** What is new in the accounts the agents use. */
   accounts: AccountNews[];
+  /** Ringkeeper Connect: whether a computer reaches a client through it, and whether the user closed the line about it. */
+  connect: { linked: boolean; closed: boolean };
 }
 
 /** The newest version of a result, and what was last said about it. */
@@ -417,6 +425,7 @@ export class Core {
   private readonly alerts: Alerts;
   private readonly saved: SavedHome;
   private readonly claude: FromClaude;
+  private readonly suggestions: Suggestions;
   /** Runs with a job that may read from Google, and no key yet. */
   private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
@@ -435,10 +444,11 @@ export class Core {
     this.teams = new Teams(sql, now);
     this.changes = new Changes(sql, now, this.google);
     this.alerts = new Alerts(sql, now);
+    this.suggestions = new Suggestions(sql, now, this.teams);
     this.claude = new FromClaude(sql, now, {
       // Its words are never looked through for a rule: only what the user says here can be one.
       start: (team, request, once) => this.startRun(team, request, once, "Given through Claude."),
-      page: (run) => this.runPage(run), google: (run) => this.google.ever(run) !== undefined,
+      page: (run) => this.runPage(run), google: (run) => this.google.ever(run) !== undefined, suggestions: this.suggestions,
     });
     this.tx(() => this.setUp());
   }
@@ -460,7 +470,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11", "12"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12", "13"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -1253,10 +1263,18 @@ export class Core {
   /** One change to a client, team, agent, skill, rule, note or file, or who may read one. */
   edit(what: string, sent: Record<string, unknown>): { id: number; key?: string } {
     return this.tx(() => {
-      const done = what === "save-claude" ? this.claude.save(sent) : what === "remove-claude" ? this.claude.remove(sent.id) : this.teams.edit(what, sent);
+      if (what === "close-connect") {
+        this.set("connect closed", "1");
+        return { id: 0 };
+      }
+      const done = what === "save-claude" ? this.claude.save(sent) : what === "remove-claude" ? this.claude.remove(sent.id)
+        : what === "make-team" && sent.suggestion !== undefined ? this.suggestions.makeTeam(sent) : what === "save-suggestion" ? this.suggestions.saveChange(sent) : what === "decline-suggestion" ? this.suggestions.decline(sent.id) : this.teams.edit(what, sent);
+      if (what === "remove-team") this.suggestions.teamRemoved(done.id);
+      // The next new client can get the same number, and must not find anything of this one.
+      if (what === "remove-client") { this.suggestions.clientRemoved(done.id); this.claude.clientRemoved(done.id); }
       // Jobs keep what they were given, so helpers have nothing new to look at. Only these can let waiting work go on: where it
       // may go, what it may use, and which AI does it.
-      this.signals = { look: ["save-tie", "save-tools", "save-team", "save-agent"].includes(what), news: true };
+      this.signals = { look: ["save-tie", "save-tools", "save-team", "save-agent", "save-suggestion"].includes(what), news: true };
       return done;
     });
   }
@@ -1282,11 +1300,16 @@ export class Core {
   claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string } | null): Said | null {
     return this.tx(() => {
       const app = this.claude.whose(keyHash);
-      if (!app || !what) return app && { text: "" };
+      if (!app || !what) return app && { text: "", suggests: !!app.suggest };
       const said = this.claude.use(app, what.tool, what.args, what.at);
       if (what.tool === "give_work" && !said.problem) this.signals = { look: true, news: true };
+      if (/^suggest_/.test(what.tool) && !said.problem) this.signals.news = true;
       return said;
     });
+  }
+
+  suggestion(id: number): ShownSuggestion | null {
+    return this.suggestions.page(id);
   }
 
   // ---------- Alerts on the phone ----------
@@ -2685,7 +2708,7 @@ export class Core {
   overview(online: number[] = [], page = 1): Overview {
     const now = this.now(), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), 10_000) : 1;
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [] };
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [], connect: { linked: false, closed: true } };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
     // One more than is shown says whether there is another page, without counting all the work there ever was.
@@ -2726,6 +2749,7 @@ export class Core {
         };
       }),
       own: this.ownShown(), ownAis: OWN_AIS, phones: this.alerts.shown(), claude: this.claude.shown(), learned: this.teams.learned(), accounts: this.teams.accountNews(),
+      connect: { linked: this.sql("SELECT 1 FROM links LIMIT 1").length > 0, closed: !!this.setting("connect closed") },
     };
   }
 
@@ -2757,6 +2781,7 @@ export class Core {
       }
     }
     for (const pair of this.teams.lists.pairs()) all.push({ kind: "same", at: pair.at, run: 0, team: pair.team.name, client: pair.client, request: "", holds: "", pair });
+    for (const { id, app, at, why, client, team, change } of this.suggestions.open()) all.push({ kind: "suggested", at, run: 0, team, client, request: "", holds: "", id, app, why, change });
     return all.toSorted((a, b) => a.at - b.at);
   }
 

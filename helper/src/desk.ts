@@ -7,7 +7,7 @@ import { aiNamed, lookUntilKnown } from "./ais.ts";
 import { CLAUDE } from "./claude.ts";
 import { HomeClient, NoAnswer, Refused, Removed } from "./client.ts";
 import { CODEX } from "./codex.ts";
-import { ConnectSays } from "./connect.ts";
+import { ConnectSays, connectIs } from "./connect.ts";
 import { widerPath } from "./find.ts";
 import type { Helper } from "./helper.ts";
 import { namesIn, suggest } from "./match.ts";
@@ -41,7 +41,7 @@ export interface Now {
 export type Ask =
   | { do: "open"; keys: Record<string, string> }
   | ({ do: "add"; key?: string } & Adding)
-  | { do: "start" | "stop" | "check" | "leave" | "clients" | "plans" | "end" }
+  | { do: "start" | "stop" | "check" | "leave" | "clients" | "connect" | "plans" | "end" }
   | { do: "use"; ai: string; model?: string; key?: string; /** In US dollars, for one whose spending is counted here. */ limit?: number }
   | { do: "drop" | "sign-in"; ai: string }
   | { do: "link"; client: number; name: string; as: string }
@@ -108,6 +108,7 @@ class Desk {
   private answer(a: Ask): Promise<unknown> {
     // Looking doesn't wait, and nothing waits for it: Connect can take a minute.
     if (a.do === "clients") return this.clients();
+    if (a.do === "connect") return connectIs();
     if (a.do === "whose") return connectOf(this.store).whose(a.as);
     if (a.do === "plans") return Promise.all([CLAUDE, CODEX].map((name) => this.plan(name)));
     const done = this.line.then(() => this.act(a));

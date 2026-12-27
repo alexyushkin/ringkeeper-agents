@@ -6,6 +6,10 @@ The section of a version is shown in your home when that version is ready, so it
 
 - **Less in the list of teams.** **Rename team** is only on the team's own page now. Press the team's name to get there.
 - **Find a team faster.** With more than one client or project, **Ask a team** lets you pick the client first and then shows only its teams.
+- **Your own Claude can suggest teams.** Ask it for a team in a chat, or for a change to one. It waits under **Needs you** with a link: look it over, change it, save or decline it. Nothing is made or changed before you save, and it uses no question of your teams' AIs.
+- **You turn that on yourself.** Under **Give work from Claude**, press **Change** and tick **It may suggest teams and changes to them**. Then start a new chat. Claude can say that an agent would need the web or a client's tools, but only you tick it. Suggested schedules start paused.
+- **Do your teams need to look into accounts, such as Notion or email?** Your home and the app now say when Ringkeeper Connect helps with that, and the app says if it isn't there or is closed. It's optional: the public web doesn't need it.
+- **A removed client is gone for Claude too.** Before, a new client added right after could be seen by a connected Claude without your tick.
 - **The lead knows which rows of a list are new.** When a team filled a list, its lead could call new rows duplicates and answer that nothing was found. The list itself was right.
 - **AI models shows the version of Claude that really worked for you.** Before, it could name a newer one than the Claude program on your computer uses.
 

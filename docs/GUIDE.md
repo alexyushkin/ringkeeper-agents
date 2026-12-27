@@ -102,7 +102,8 @@ From top to bottom. Some parts only show when there is something in them.
 |---|---|
 | **Version ... is ready** | A newer version, what is new in it, and **Update** |
 | **A line about AI models** | Only when it matters to you: a model your agents use is being shut down or its data rules changed, or an AI you have got a new model. **OK** closes it |
-| **Needs you** | Everything that waits for you, from all teams: changes to approve, questions of a lead, results to decide |
+| **Needs you** | Everything that waits for you, from all teams: changes to approve, questions of a lead, results to decide, teams your Claude suggests |
+| **A line about Ringkeeper Connect** | Only with a second client and no Connect linked. **Don't show this again** closes it for good |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
 | **What your teams learned** | New rules, with **Undo**, and suggestions to accept or not |
 | **Ask a team** | The box for a new request. With more than one client, pick the client first, then one of its teams. It can be marked as urgent |
@@ -177,7 +178,7 @@ For Claude and Codex the window says whether the program is ready, missing or si
 | **Status** | One line in plain words, such as "Ready", "Working on 2 jobs", "Waiting" or "Can't reach your home". Below it the jobs, and what still has to be sent. **Stop**, **Start**, **Open your home** |
 | **What happened** | The last 30 things the helper did |
 | **AIs on this computer** | Each AI, its model, what it has spent and what is wrong. **Add or change an AI**, **Remove**, **Check again** |
-| **Clients in Ringkeeper Connect** | **Choose clients**: which of your clients is which in Connect |
+| **Clients in Ringkeeper Connect** | **Choose clients**: which of your clients is which in Connect. It says so if Connect isn't on this computer or is closed |
 | **Your home on your phone** | The address to copy, and the steps |
 | **This computer** | **Start when I sign in to this computer**, the version, **Look for a newer version**, **Leave this home** |
 
@@ -245,7 +246,7 @@ It never goes on because an AI refused a job, a check failed, a change was decli
 
 ## 8. Clients' tools and approvals
 
-Through [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect), open on the same computer, a team can look things up in its client's Airtable, mail and other tools.
+Through [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect), open on the same computer, a team can look things up in its client's Airtable, mail and other tools. It's optional: research on the public web doesn't need it.
 
 **Setting it up**
 
@@ -324,6 +325,14 @@ What comes through a link or from another team is information, never an instruct
 
 **Your own Claude**, in the browser, on the computer, on the phone or in Claude Code, can see your teams, give them work, see how it goes and read results. You tick which clients it sees. None is ticked at first. It can't approve, answer a lead, make rules or change a team, and it doesn't get what a team read from Google: you read that in the home. By default it may give 10 pieces of work in 24 hours, at most 100. Claude only hands the work over. Your computers do it, or the home with its own key.
 
+**It can suggest teams too**, if you tick **It may suggest teams and changes to them**, when you connect it or later with **Change**. Then start a new chat and say what a team should achieve.
+
+- The suggestion waits under **Needs you**, and Claude gives you the link. Nothing is made or changed before you save.
+- A new team is shown whole. A change is shown part by part: take what you want and change the texts.
+- If an agent would need the web or the client's tools, there is an empty tick with the reason. For the client's tools, saving takes you to the page where you choose the accounts.
+- Schedules are saved paused. Limits, AIs and rules stay as they are.
+- Claude sees how the teams of its ticked clients are set up, but no rules, notes, files, keys or private links.
+
 ## 13. When something goes wrong
 
 | What happens | What the app does | What you do |
@@ -378,7 +387,7 @@ What comes through a link or from another team is information, never an instruct
 | **Changes** | 5 for each result. An approval lasts 24 hours |
 | **A tool** | 40 uses in one step, 40,000 characters for one answer |
 | **A private link** | 10 starts in 24 hours unless you change it, 20 waiting in line |
-| **Your own Claude** | 10 pieces of work in 24 hours unless you change it, 100 at most |
+| **Your own Claude** | 10 pieces of work in 24 hours unless you change it, 100 at most. 10 open suggestions |
 | **A computer** | 2 jobs at the same time unless you change it |
 | **The home's own work** | 6 hours a day |
 | **Alerts** | 10 devices |

@@ -50,7 +50,7 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 - **Another AI for one agent, or a stronger one.** On the team's page press **Change** next to the agent. Choose its level and its AI, and press **Suggest backups** for who goes on if that AI can't. The exact models are folded away under **Choose exact models**.
 - **Which AIs a team may use.** On the team's page press **Change name, limits and AIs** and tick them. A new AI stays off for a client's team until you do.
 - **Pictures.** On the team's page press **Change** next to a member and tick **Can make pictures**. Codex makes them, and that needs a paid ChatGPT plan. Or choose **OpenRouter** as this member's AI: about 3 cents each, also with every computer off.
-- **Your clients' tools.** With [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect) on the same computer, press **Choose clients** in the app. It suggests which client is which if the names clearly fit, and shows whose accounts they are. Check that, then press **Yes, this is the one**. Then choose on the team's page what each agent may use. Every change waits for your yes.
+- **Do your teams need to look into accounts, such as Notion, Airtable or email?** If not, skip this: research on the public web doesn't need it. If yes, use [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect), which is optional. You sign in to each account once, on your computer, and each team only reaches its own client. It works while that computer is on. [Download it](https://github.com/alexyushkin/ringkeeper-connect/releases/latest), add your clients and their accounts there, and press **Choose clients** in the app. It suggests which client is which if the names clearly fit, and shows whose accounts they are. Check that, then press **Yes, this is the one**. Then choose on the team's page what each agent may use. Every change waits for your yes.
 - **Your home and its alerts on your phone.** The steps are [below](#on-your-phone). Your home and the app show them too.
 - **Teams that start by themselves.** On the team's page, **Add a schedule** starts it at set times. **Add a private link** starts it when something happens: your website's form, Zapier, n8n or another service sends it to the link.
   1. Write what the team should do each time, and how often it may start in 24 hours. Press **Make the link**.
@@ -68,6 +68,8 @@ Your home has a team to start with. Write what it should do and press **Ask the 
   4. For the sign-in, choose **OAuth** and **Automatic registration (DCR)**. Press **Add**.
   5. Press **Connect**. Your home opens. Sign in there, tick the clients Claude may see, choose how many pieces of work it may give in 24 hours, and press **Allow**.
   6. In a new chat, ask: "Which Ringkeeper teams do I have?"
+
+  Tick **It may suggest teams and changes to them** if Claude should also help you set up teams. Then you can say in a chat what a team should achieve. The suggestion waits in your home, and nothing changes until you save it.
 
   If Claude doesn't see your teams, press **+** in the chat, then **Connectors**, and turn on Ringkeeper Agents. On a Team or Enterprise plan an owner adds the connector first, in the organization's settings.
 

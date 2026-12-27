@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { FakeServices } from "../../home/test/fake-services.ts";
+import { connectIs } from "../src/connect.ts";
 import type { ClientsHere } from "../src/desk.ts";
 import { usualPlaces, widerPath } from "../src/find.ts";
 import { InApp, InUse, Store } from "../src/store.ts";
@@ -174,6 +175,21 @@ describe("the app", () => {
     await app.ask({ do: "leave" });
     await app.show("that it isn't added", (n) => !n.home && !n.on && !n.working);
     assert.deepEqual(app.keys, {});
+  });
+
+  test("says whether Connect is here, closed or open, and asks it for nothing", { timeout: 60_000 }, async () => {
+    const folder = w.folder(), here = join(folder, "connect"), look = () => connectIs({ RINGKEEPER_DATA_DIR: here });
+    assert.equal(await look(), "missing");
+    mkdirSync(here);
+    assert.equal(await look(), "closed");
+    const connect = await fakeConnect(here, []);
+    try {
+      assert.equal(await new App({}, [], here).ask({ do: "connect" }), "open");
+    } finally {
+      await connect.close();
+    }
+    // What it wrote down when it last ran is still there.
+    assert.equal(await look(), "closed");
   });
 
   test("chooses a client in Connect, and takes it back", { timeout: 60_000 }, async () => {

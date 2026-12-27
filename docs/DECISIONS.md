@@ -104,7 +104,7 @@ With these choices:
 
    One is agreed already and comes after the pilot and lists: comparing and switching models, below.
 
-**Not now:** running code, permanent work folders, browser control, direct access to databases, a dashboard, or a wizard that designs whole teams. The box that proposes a team from a description has been there since M4. It stays as it is.
+**Not now:** running code, permanent work folders, browser control, direct access to databases, or a dashboard. A wizard that designs whole teams stood here too, until the owner asked on December 27, 2026 for teams suggested by the user's own AI app (below). The box that proposes a team from a description has been there since M4. It stays as it is.
 
 **No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
 
@@ -759,7 +759,7 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 
 - **The user adds it, and signs in on the home's own page.** One address, `/claude`, works in Claude in the browser, on the computer, on the phone and in Claude Code. Nothing is set up in Anthropic's list of connectors, and the home needs no account there.
 - **No client is ticked beforehand.** The user ticks which ones Claude may see. A team of another client looks the same as one that isn't there. All chats of that Claude see all ticked clients, so Claude is told to keep them apart, but the home can't enforce what happens inside a chat. To keep them strictly apart, tick one client only.
-- **Five things and no more**: see teams, give work, see work, look at one piece, read one result. Approving, answering a lead, rules, teams, connections and limits stay with the signed-in person in the home, because what a chat says can come from a web page it read.
+- **Five things, and three more only with a tick of their own** (see "Teams suggested by the user's AI app"): see teams, give work, see work, look at one piece, read one result. Approving, answering a lead, rules, teams, connections and limits stay with the signed-in person in the home, because what a chat says can come from a web page it read.
 - **What Claude says is never a rule**, even with "from now on". It isn't looked through for one. Only what the user writes in the home is.
 - **Work that read from Google is only pointed at.** Google's 30 days can't be kept in somebody's chat, so Claude gets how it stands and a link, no texts, not even the request.
 - **Only Claude's own addresses get a key**: Claude's, and one on the user's own computer for Claude Code. Any other app is refused when it introduces itself, and again on the page. Nothing is stored for that, so nobody can fill the home up from outside.
@@ -767,6 +767,38 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 - **Limits.** 10 pieces of work in 24 hours unless the user chooses another number, 300 questions an hour, 10 connections. The same request to the same team within 10 minutes is the same work, because Claude sends again when an answer got lost.
 - **Not in the saved home.** A restored home has another address, so Claude is connected again there.
 - **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. The same day a real home on Cloudflare was connected from Claude in the browser. From there it gave one small piece of work to a team with real AIs on the owner's plans, after the owner's OK for about 10 questions: five subject lines for an email. Claude wrote the request itself and added the year. The team took a minute and 8 questions, one of them for each of the five lines, which one question could have done. **Not tested yet:** the phone, and several pieces of work at once.
+
+## Teams suggested by the user's AI app
+
+The owner's order of December 27, 2026. It replaces "a wizard that designs whole teams" on the list of things not to build.
+
+- **Three more tools in the same connection**: see a team's setup, suggest a team, suggest a change. The chat's own AI writes the suggestion, so no question goes to a team's AI, and nothing central is needed.
+- **A tick of its own.** It is empty when the user connects Claude, and off for every connection made before. Without it the three tools aren't shown and don't work.
+- **A suggestion does nothing.** It waits under "Needs you". The page shows a new team whole, and a change part by part, each with its own tick. Saving goes through the same checks as the team's page. No alert is sent to the phone, because the user is in that chat.
+- **It can't ask for access, only say why it would be needed.** Only named texts are read from it. Limits, AIs, tools or anything else in it are left out, and Claude is told so. The web is an empty tick with the reason. The client's tools are one too, but accounts are ticked one by one, so that tick opens the agent's page for them after saving. Suggested schedules are saved paused.
+- **What it sees**: the setup of teams of ticked clients. No rules, no titles or texts of notes and files, no keys or private links. The name of a client that isn't ticked is replaced by "the client".
+- **Hidden orders.** Signs nobody can see and long gaps are taken out, so the user sees all that an agent would be told.
+- **Limits**: 10 open suggestions, 60,000 characters each. The same one within a day is the same one, also after it was declined.
+- **A team changed in the meantime**: the page says so, that part isn't ticked, and a newer text is never replaced without the user seeing it. Either everything ticked is saved or nothing.
+- **Clients' numbers.** The number of a removed client can be given to the next one. So a removed client is taken out of every connection too, or Claude would see a client nobody ticked. Found while building this.
+- **Not in the saved home**, like the connections themselves.
+- **Tested with made-up data** on Node and on Cloudflare's runtime on one computer. **Not tried yet with the real Claude.** That comes after the version is out.
+
+**ChatGPT stays closed for now.** Read on OpenAI's pages on December 27, 2026:
+
+- Adding one's own server is described for Business and for Enterprise and Edu, on the web. Free, Go, Plus and Pro aren't named. On Business only owners and admins add one ([help page](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta)).
+- Tools that write are allowed. ChatGPT asks the user before each one unless they choose otherwise ([developer mode](https://developers.openai.com/api/docs/guides/developer-mode)).
+- It comes back after the sign-in to `https://chatgpt.com/connector_platform_oauth_redirect`, or for some servers to an address of its own under `https://chatgpt.com/connector/oauth/` ([sign-in](https://developers.openai.com/apps-sdk/build/auth)).
+
+The list of allowed apps stays fixed in the code. ChatGPT is added only when the owner says so.
+
+## Who needs Ringkeeper Connect
+
+The owner's order of December 27, 2026. People who need it should hear of it, and nobody else.
+
+- **The guides ask one question**: do your teams need to look into accounts, such as Notion, Airtable or email? If not, Connect is skipped. It is always called optional.
+- **The home shows one line** once there is a second client and no computer is linked, and where somebody chooses "The client's tools" without any. "Don't show this again" closes both for good.
+- **The app looks on its own computer** whether Connect is there and open, and says "isn't on this computer" or "is closed". It looks for its folder and asks only for its name, never for clients or accounts. A Connect that was removed but left its folder behind is called closed.
 
 ## Short lists in one question
 

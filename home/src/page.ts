@@ -42,13 +42,14 @@ export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>N
 export const linkPage = () => shell("A private link", `<main class="narrow"><h1>Nothing was started</h1><p>A link like this one starts a team when a service sends something to it. Opening it does nothing.</p><p>Put it into the service that should start the team, such as your form or Zapier, where it asks for a webhook address. Whoever has the link can start the team, so don't pass it on.</p></main>`);
 
 /** On which the user lets their Claude in, and says how far. */
-export const allowPage = (o: { app: string; clients: { id: number; name: string }[]; fields: Record<string, string>; problem: string; ticked: number[]; perDay: string }) =>
+export const allowPage = (o: { app: string; clients: { id: number; name: string }[]; fields: Record<string, string>; problem: string; ticked: number[]; perDay: string; suggest?: boolean }) =>
   shell(`Connect ${o.app}`, `<main class="narrow form"><section>${mark(48)}<h1>Connect ${escape(o.app)} to your home</h1>${o.problem ? `<p class="problem" role="alert">${escape(o.problem)}</p>` : ""}
 <p>Go on only if you have just started this in ${escape(o.app)} yourself.</p>
 <form method="post" action="/claude/allow">${Object.entries(o.fields).map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`).join("")}
 <fieldset><legend>Which clients may it see?</legend>${o.clients.map((c) => `<label class="check"><input type="checkbox" name="client" value="${c.id}"${o.ticked.includes(c.id) ? " checked" : ""}>${escape(c.name)}</label>`).join("")}</fieldset>
 <p>For these clients it can see your teams, give them work, see how that goes and read results. All of that then also goes to Anthropic, the maker of Claude.</p>
 <p>It can't approve anything, answer a team's question, or change your teams and rules. What a team read from Google stays in your home.</p>
+<label class="check"><input type="checkbox" name="suggest" value="yes"${o.suggest ? " checked" : ""}>It may suggest teams and changes to them</label><p class="hint">Then it can also see how these clients' teams are set up. A suggestion changes nothing until you save it in your home.</p>
 <label for="perDay">Pieces of work it may give in 24 hours</label><input id="perDay" name="perDay" type="number" min="1" max="100" required value="${escape(o.perDay) || "10"}"><p class="hint">Each one uses your AI plans or keys.</p>
 <div class="buttons"><button class="main" name="do" value="allow">Allow</button><button name="do" value="no" formnovalidate>Don't allow</button></div></form></section></main>`);
 
@@ -304,12 +305,14 @@ function needsBox(o) {
     const same = n.kind === "change" && groups.find((g) => g[0].kind === "change" && g[0].team === n.team && g[0].client === n.client && g[0].change.what === n.change.what && g[0].change.state === n.change.state);
     if (same) same.push(n); else groups.push([n]);
   }
-  moved(o.needs.map((n) => n.kind + (n.change ? n.change.id : n.run + "/" + (n.job || "") + "/" + (n.item ? n.item.n : n.n) + (n.pair ? pairKey(n.pair) : ""))));
+  moved(o.needs.map((n) => n.kind + (n.kind === "suggested" ? n.id : n.change ? n.change.id : n.run + "/" + (n.job || "") + "/" + (n.item ? n.item.n : n.n) + (n.pair ? pairKey(n.pair) : ""))));
   const about = (n) => [el("p", { class: "soft" }, n.team + ", for " + n.client + " · since " + time(n.at) + " · ", el("a", { href: "#/work/" + n.run }, "Open the work")),
     n.holds ? el("p", {}, el("strong", {}, "Holds up other work. "), n.holds) : null];
   const one = (n) => {
     if (n.kind === "change") return changeBox(n.change, about(n));
     if (n.kind === "same") return pairBox(n.pair, el("p", { class: "soft" }, n.team + ", for " + n.client + " · since " + time(n.at) + " · ", el("a", { href: "#/team/" + n.pair.team.id + "/list/" + n.pair.list.id }, "Open the list")));
+    if (n.kind === "suggested") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, n.app + (n.change ? " suggests a change to " : " suggests a team: ") + n.team), tag("asking")),
+      el("p", { class: "soft" }, "For " + n.client + " · since " + time(n.at)), el("p", {}, n.why), el("div", { class: "buttons" }, button("#/suggestion/" + n.id, "Look at it"), declineButton(n.id)));
     if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), formatted(n.question),
       el("div", { class: "buttons" }, button("#/work/" + n.run + "/reply", "Answer"), el("button", { class: "quiet", onclick: decide(() => api("runs/" + n.run + "/reply", { n: n.n, decide: true })) }, "Let the lead decide")));
     return el("div", { class: "item" }, about(n), el("ul", {}, result({ id: n.run }, { id: n.job, status: "asking", tools: n.item.sources.filter((s) => !s.url).map((s) => s.title).filter((t) => t.includes("__")) }, n.item)));
@@ -383,7 +386,7 @@ function claudeBox(o) {
   return el("section", {}, el("h2", {}, "Give work from Claude"),
     el("p", { class: o.claude.length ? "soft" : "" }, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
     o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("div", { class: "row" }, el("h3", {}, a.name), tag("online", "Connected")),
-    el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client."),
+    el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client.", a.suggest ? " May suggest teams." : ""),
     el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
     el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
       el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect"))))) : null,
@@ -414,8 +417,9 @@ function claudeForm(o, id) {
   form("What " + a.name + " may see", "#/", "Save", [
     { note: "It can see these clients' teams, give them work and read results, also of work it didn't give." },
     ...o.clients.map((c) => ({ name: "c" + c.id, type: "checkbox", label: c.name, value: a.clients.includes(c.id) })),
+    { name: "suggest", type: "checkbox", label: "It may suggest teams and changes to them", value: a.suggest, hint: "Then it can also see how these clients' teams are set up. A suggestion changes nothing until you save it here. If Claude doesn't offer it, start a new chat." },
     { name: "perDay", label: "Pieces of work it may give in 24 hours", type: "number", min: 1, most: 100, value: a.perDay, hint: "Each one uses your AI plans or keys." },
-  ], (v) => api("edit/save-claude", { id, clients: o.clients.filter((c) => v["c" + c.id]).map((c) => c.id), perDay: v.perDay }));
+  ], (v) => api("edit/save-claude", { id, clients: o.clients.filter((c) => v["c" + c.id]).map((c) => c.id), perDay: v.perDay, suggest: v.suggest }));
 }
 
 /** The home's own work: only with keys the user added, and only while no computer could do it. */
@@ -808,7 +812,7 @@ function connectBox(t) {
     t.connections.length ? [el("h3", {}, "Where each one is used"), soft("For all teams of " + t.client.name + "."), el("ul", {}, t.connections.map((c) => el("li", {}, el("div", { class: "row" },
       el("span", {}, c.name + ": " + (c.tied ? "only on " + tiedWords(c.tied) : "any computer that has it")), el("a", { href: "#/team/" + t.id + "/connection/" + encodeURIComponent(c.id) + "/where", "aria-label": "Choose computers for " + c.name }, "Choose")))))] : null,
     el("details", { open: !t.links.length }, el("summary", {}, t.links.length ? "Connect another computer, or choose another client" : "How to connect a computer"),
-      el("p", {}, "On the computer with Ringkeeper Connect, open the Ringkeeper Agents app, press Choose clients and choose what " + t.client.name + " is called in Connect. Without the app, type this in the helper's folder:"),
+      el("p", {}, "It needs ", el("a", { href: CONNECT, target: "_blank", rel: "noreferrer" }, "Ringkeeper Connect"), " on that computer. You only need it for a client's accounts, never for the public web."), el("p", {}, "On the computer with Ringkeeper Connect, open the Ringkeeper Agents app, press Choose clients and choose what " + t.client.name + " is called in Connect. Without the app, type this in the helper's folder:"),
       el("pre", {}, 'npm run helper -- link "' + t.client.name + '" "' + (t.links.length ? t.links[0].as : t.client.name) + '"'),
       soft("It can only be chosen there, so nothing on the web can point a team at another client. New tools in Connect show up here within an hour, or when the helper is started again.")));
 }
@@ -1146,6 +1150,7 @@ function form(title, back, saveText, fields, save, more) {
       if (f.when) seen(f, line);
       return place(f, line);
     }
+    if (f.show) { if (f.when) seen(f, f.show); return place(f, f.show); }
     if (f.heading || f.note) {
       const line = f.heading ? el("h2", {}, f.heading) : el("p", { class: "soft" }, f.note);
       if (f.when) seen(f, line);
@@ -1232,10 +1237,24 @@ function newTeamPage(o, ready) {
 }
 
 /** Everything a proposed team has, to change and save. from: what it comes from, for the server and for the words. */
+const declineButton = (id) => el("button", { type: "button", class: "quiet", onclick: () => { if (confirm("Decline this suggestion? Nothing is changed, and it goes away.")) act(async () => { await api("edit/decline-suggestion", { id }); openForm = ""; location.hash = "#/"; })(); } }, "Decline");
+const EITHER = " can read the web or use the client's tools, never both. Use two members for that.";
+/** What an agent would need, by the app that suggested it. Nothing is ticked: only the user gives access. */
+const wantFields = (k, name, w, app) => [
+  w && w.web ? { name: k + "-web", type: "checkbox", value: false, label: name + " can search the web and open public pages", hint: app + " says why: " + w.web } : null,
+  w && w.tools ? { name: k + "-tools", type: "checkbox", value: false, label: name + " can use the client's tools", hint: app + " says why: " + w.tools + " This tick alone gives no access: you choose the accounts on the next page." } : null,
+];
+/** Where to go after saving: to the first one whose accounts are still to be chosen. */
+async function afterSaving(id, names) {
+  const t = names.length ? await api("teams/" + id) : null, a = t && t.agents.find((x) => names.includes(x.name.trim()));
+  return "#/team/" + id + (a ? "/agent/" + a.id + "/tools" : "");
+}
 function planForm(o, p, from) {
+  const s = from.suggested, want = (a) => s && s.wants[a.name];
   const people = [["lead", p.lead, "The lead"], ...p.members.map((m, i) => ["m" + i, m, "Member " + (i + 1)]), ...(p.reviewer ? [["reviewer", p.reviewer, "The reviewer"]] : [])];
   const read = (v, k, a) => ({ name: v[k + "-name"], instructions: v[k + "-how"], skills: a.skills.map((s, i) => ({ title: s.title, text: v[k + "-skill" + i] })).filter((s) => s.text.trim()) });
   form("Look the team over", from.back, "Make the team", [
+    ...(s ? [{ note: s.app + " suggests this team for " + s.client.name + ": " + s.why }] : []),
     { note: (p.about ? p.about + " " : "") + "Change what you like. Nothing is made until you save." + (from.file ? " It comes from a file, so read what each one is told to do." : "") },
     { name: "name", label: "Team name", max: 60, value: p.name },
     ...(from.client ? [] : clientFields(o)),
@@ -1243,21 +1262,62 @@ function planForm(o, p, from) {
       ...(k[0] === "m" && p.members.length > 1 || k === "reviewer" ? [{ name: k + "-in", type: "checkbox", value: true, label: "Take " + a.name + " into the team" }] : []),
       { name: k + "-name", label: "Name", max: 60, value: a.name }, { name: k + "-how", label: "What " + a.name + " does", long: true, max: 10000, value: a.instructions },
       ...a.skills.map((s, i) => ({ name: k + "-skill" + i, label: "Skill: " + s.title, long: true, optional: true, max: 10000, value: s.text, hint: "Empty: left out." })),
-      ...(k[0] === "m" ? [{ name: k + "-web", type: "checkbox", value: a.web && !from.file, label: "Can search the web and open public pages", hint: a.web && from.file ? "The file says that " + a.name + " needs it. Tick it only if you want that." : "Whoever reads the web can't use the client's tools." }] : [])]),
+      ...(s && k !== "reviewer" ? wantFields(k, a.name, want(a), s.app) : []),
+      ...(k[0] === "m" && !(want(a) && want(a).web) ? [{ name: k + "-web", type: "checkbox", value: a.web && !from.file, label: "Can search the web and open public pages", hint: a.web && from.file ? "The file says that " + a.name + " needs it. Tick it only if you want that." : "Whoever reads the web can't use the client's tools." }] : [])]),
     ...(p.schedules.length ? [{ heading: "Schedules" }, { note: "They are paused at first. Turn them on, on the team's page, when you have seen its work." }] : []),
     ...p.schedules.flatMap((s, i) => [{ name: "s" + i + "-in", type: "checkbox", value: true, label: whenWords({ ...s.picked, tz: HERE }) }, { name: "s" + i, label: "What to ask each time", long: true, max: 10000, optional: true, value: s.request }]),
     ...(p.lists.length ? [{ heading: "Lists" }, ...p.lists.map((l) => ({ note: l.name + ": " + l.columns.join(", ") + ". You can change it on the team's page." }))] : []),
     { heading: "Limits for each request" },
     { name: "jobs", label: "Most jobs", type: "number", min: 1, most: 200, value: p.limits.jobs }, { name: "minutes", label: "Most minutes of work", type: "number", min: 1, most: 1440, value: p.limits.minutes },
   ], async (v) => {
+    const chosen = people.filter(([k]) => v[k + "-in"] !== false && v[k + "-tools"]), both = chosen.find(([k]) => v[k + "-web"]);
+    if (both) throw new Error(v[both[0] + "-name"] + EITHER);
     const plan = { name: v.name, lead: read(v, "lead", p.lead), members: p.members.map((m, i) => ({ ...read(v, "m" + i, m), web: v["m" + i + "-web"], in: v["m" + i + "-in"] !== false })).filter((m) => m.in),
       reviewer: p.reviewer && v["reviewer-in"] ? read(v, "reviewer", p.reviewer) : null, schedules: p.schedules.map((s, i) => ({ ...s, request: v["s" + i], in: v["s" + i + "-in"] })).filter((s) => s.in), lists: p.lists, limits: { ...p.limits, jobs: v.jobs, minutes: v.minutes } };
-    const { id } = await api("edit/make-team", { plan, tz: HERE, ...(from.client ? { client: from.client, run: from.run } : forClient(v)) });
+    const { id } = await api("edit/make-team", { plan, tz: HERE, ...(s ? { suggestion: s.id } : from.client ? { client: from.client, run: from.run } : forClient(v)) });
     // A first request to try waits in the box on the first page. Nothing is asked until the user presses the button.
     if (p.request && !draft) { draft = p.request; teamId = id; parts = null; }
     looked = null;
-    return "#/team/" + id;
+    return afterSaving(id, chosen.map(([k]) => v[k + "-name"].trim()));
+  }, s ? [el("section", {}, el("p", {}, "Don't want this team?"), el("div", { class: "buttons" }, declineButton(s.id)))] : null);
+}
+
+/** What is different between two texts, sentence by sentence. */
+function difference(was, now) {
+  const cut = (t) => t.split(/\n+|(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean), a = cut(was), b = cut(now);
+  const goes = a.filter((x) => !b.includes(x)), comes = b.filter((x) => !a.includes(x));
+  return el("div", { class: "item" }, goes.length ? [el("p", {}, el("strong", {}, "Goes")), el("p", { class: "answer" }, el("s", {}, goes.join("\n")))] : null, comes.length ? [el("p", {}, el("strong", {}, "New")), el("p", { class: "answer" }, comes.join("\n"))] : null,
+    goes.length || comes.length ? null : el("p", {}, "Only the order or the spaces are different."));
+}
+/** What an app would change in a team: each thing with its own tick. */
+function changeTeamForm(s) {
+  const text = (k, label, value) => ({ name: k + "-text", label, long: true, max: 10000, value });
+  const late = "You changed this after it was suggested, so it isn't ticked. Taking it replaces your newer text.", gone = "This can't be done any more, because the team was changed.";
+  const fields = s.parts.flatMap((p, i) => {
+    const k = "p" + i, tick = (label, hint) => ({ name: k, type: "checkbox", value: !p.since, label, hint: p.since ? late : hint });
+    const title = { name: "The team's name", agent: p.now && p.now.name, skill: p.who + ": skill " + p.title, add: "New " + (p.reviewer ? "reviewer" : "member"), wants: p.who, remove: p.who, schedule: "New schedule", list: "New list" }[p.do] || (p.was && p.was.name);
+    if (p.gone) return [{ heading: title }, { note: gone }];
+    if (p.do === "name") return [{ heading: title }, tick("Rename the team", "Now: " + p.now.text), { name: k + "-name", label: "Team name", max: 60, value: p.to }];
+    if (p.do === "agent") return [{ heading: title }, { show: difference(p.now.text, p.to.instructions) }, tick("Change " + p.now.name), { name: k + "-name", label: "Name", max: 60, value: p.to.name }, text(k, "What " + p.to.name + " does", p.to.instructions)];
+    if (p.do === "skill") return [{ heading: title }, { show: difference(p.now ? p.now.text : "", p.to) }, tick(p.now ? "Change this skill" : "Add this skill"), text(k, "The skill", p.to)];
+    if (p.do === "add") return [{ heading: title + ": " + p.agent.name }, tick("Take " + p.agent.name + " into the team"), { name: k + "-name", label: "Name", max: 60, value: p.agent.name }, text(k, "What " + p.agent.name + " does", p.agent.instructions),
+      ...p.agent.skills.map((x) => ({ show: el("details", {}, el("summary", {}, "Skill: " + x.title), el("p", { class: "answer" }, x.text)) })), ...wantFields(k, p.agent.name, p.wants, s.app)];
+    if (p.do === "wants") return [{ heading: title }, ...wantFields(k, p.who, p.wants, s.app)];
+    if (p.do === "remove") return [{ heading: title }, tick("Remove " + p.who + " from the team", "Jobs already given to " + p.who + " are still finished.")];
+    if (p.do === "schedule") return [{ heading: title }, tick(whenWords({ ...p.schedule.picked, tz: HERE }), "Paused at first. You turn it on, on the team's page."), text(k, "What to ask each time", p.schedule.request)];
+    return [{ heading: title }, tick("Add the list " + p.list.name, p.list.columns.join(", "))];
   });
+  form("A change to " + s.team.name, "#/", "Save what is ticked", [{ note: s.app + " suggests this for " + s.client.name + ": " + s.why }, { note: "Nothing is changed until you save. Only what is ticked is taken." }, ...fields], async (v) => {
+    const names = [], take = s.parts.flatMap((p, i) => {
+      const k = "p" + i, web = v[k + "-web"] === true, tools = v[k + "-tools"] === true, name = v[k + "-name"] || p.who;
+      if (p.gone || (p.do === "wants" ? !web && !tools : !v[k])) return [];
+      if (web && tools) throw new Error(name + EITHER);
+      if (tools) names.push(name.trim());
+      return [{ part: i, version: p.now && p.now.version, name: v[k + "-name"], text: v[k + "-text"], web }];
+    });
+    const { id } = await api("edit/save-suggestion", { id: s.id, take, tz: HERE });
+    return afterSaving(id, names);
+  }, [el("section", {}, el("p", {}, "Don't want any of this?"), el("div", { class: "buttons" }, declineButton(s.id)))]);
 }
 
 function proposalBox(r) {
@@ -1394,7 +1454,22 @@ function agentForm(t, a, o) {
     el("div", { class: "buttons" }, button(at + "/skill/new", "Add a skill")))] : [el("p", { class: "soft" }, "You can add skills once the member is saved.")]);
 }
 
-function toolsForm(t, a) {
+const CONNECT = "https://github.com/alexyushkin/ringkeeper-connect/releases/latest";
+const getConnect = () => el("a", { class: "button", href: CONNECT, target: "_blank", rel: "noreferrer" }, "Get Ringkeeper Connect");
+/** Once there is a second client. It is one line, and gone for good once the user closes it. */
+const connectLine = (o) => o.connect.linked || o.connect.closed || o.clients.filter((c) => !c.own).length < 2 ? null : el("section", {},
+  el("p", {}, "Should your teams look into your clients' accounts, such as Notion or email? Ringkeeper Connect does that, and keeps each client apart. It's optional: the public web doesn't need it."),
+  el("div", { class: "buttons" }, getConnect(), el("button", { class: "quiet", onclick: act(() => api("edit/close-connect", {})) }, "Don't show this again")));
+/** What the user sees who chooses the client's tools while there are none. */
+function noToolsYet(t, connect) {
+  if (t.links.length) return el("p", {}, "Ringkeeper Connect has nothing for " + t.client.name + " that can be offered here. Connect an account for this client there first.");
+  if (connect.linked || connect.closed) return el("p", {}, "No computer reaches the tools of " + t.client.name + " yet. The team's page says how, under The client's tools.");
+  const box = el("div", { class: "item" }, el("p", {}, "This needs Ringkeeper Connect on one of your computers. You sign in to each account there once, and each team only reaches its own client. It works while that computer is on."),
+    el("p", { class: "soft" }, "It's optional: research on the public web doesn't need it."),
+    el("div", { class: "buttons" }, getConnect(), el("button", { type: "button", class: "quiet", onclick: async () => { try { await api("edit/close-connect", {}); box.replaceWith(el("p", {}, "This won't be shown again.")); } catch (e) { say(e.message); } } }, "Don't show this again")));
+  return box;
+}
+function toolsForm(t, a, connect) {
   const rest = (o) => { const w = toolWords(o.name.slice(o.name.indexOf("__") + 2)); return w[0].toUpperCase() + w.slice(1); }, key = (n) => n.slice(0, Math.max(0, n.indexOf("__")));
   // The lead makes no results, and a change always belongs to one.
   const all = t.offers.filter((o) => !o.changes || a.role !== "lead").toSorted((x, y) => x.name < y.name ? -1 : 1).map((o, n) => ({ ...o, field: "o" + n }));
@@ -1407,14 +1482,15 @@ function toolsForm(t, a) {
   const missing = a.asks.filter((x) => !all.some((o) => o.name === x && o.changes)).map((x, n) => ({ name: x, field: "g" + n }));
   const hidden = Math.max(0, ...t.links.map((l) => l.left.keys || 0));
   const web = a.tools.includes("web"), some = accounts.length + missing.length > 0;
-  const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), ...(some ? [{ value: "client", text: "The client's tools" }] : [])];
+  const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), { value: "client", text: "The client's tools" }];
   const client = (i) => i.use.value === "client", later = { after: "use", when: client };
   const about = (o, more) => [o.google ? "Google's own tool." : "", more, o.about, o.shared ? "Added in Connect for every client: check that it holds nothing of another client." : "", t.links.length > 1 && o.on.length ? "On " + o.on.join(", ") + "." : ""].filter(Boolean).join(" ");
   form("What " + a.name + " can use", "#/team/" + t.id, "Save", [
     { name: "use", label: "Where " + a.name + " looks things up", value: web ? "web" : a.tools.length + a.asks.length + a.accounts.length ? "client" : "none", options: kinds,
       hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
     { note: "Searches the web and opens public pages, on whichever computer does the job. While none is on, your home can open pages with a key of its own. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
-    { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval."), ...later },
+    ...(some ? [] : [{ show: el("div", {}, noToolsYet(t, connect)), ...later }]),
+    some && { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval."), ...later },
     ...(all.some((o) => o.google) ? [{ note: "Google allows keeping what its tools find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The same happens when Google is disconnected. Copy what you need before.", ...later }] : []),
     ...accounts.flatMap((x) => [
       x.looks.length || x.had ? { name: x.field, type: "checkbox", value: x.on, label: x.name + ": look things up", ...later } : null,
@@ -1428,6 +1504,7 @@ function toolsForm(t, a) {
     ...(missing.length ? [{ heading: "Not there right now", ...later }] : []), ...missing.map((o) => ({ name: o.field, type: "checkbox", value: true, label: toolWords(o.name), hint: "No computer has this at the moment.", ...later })),
   ], (v) => {
     const on = v.use === "client";
+    if (on && !some) throw new Error("Nothing of " + t.client.name + " is connected yet, so there is nothing to choose.");
     return api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks, accounts: a.accounts.map(({ account, off }) => ({ account, off })) },
       tools: v.use === "web" ? ["web"] : [], asks: on ? [...all.filter((o) => o.changes && v[o.field]), ...missing.filter((o) => v[o.field])].map((o) => o.name) : [],
       accounts: on ? accounts.filter((x) => v[x.field] && (x.had || x.looks.some((o) => v[o.field]))).map((x) => ({ account: x.id,
@@ -1726,8 +1803,8 @@ function homeView(o) {
   const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
-  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
+  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
@@ -1789,10 +1866,10 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/schedule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => scheduleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/rule\/(\d+|new)$/))) return { form: true, load: () => team(m[1]), draw: (t) => ruleForm(t, n(m[2])) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), m[2] === "new" ? null : agent(m[1], m[2]), api("overview")]), draw: (d) => agentForm(...d) };
-  if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/tools$/))) return { form: true, load: () => team(m[1]), draw: (t) => {
+  if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/tools$/))) return { form: true, load: () => Promise.all([team(m[1]), api("overview")]), draw: ([t, o]) => {
     const a = t.agents.find((x) => x.id === Number(m[2]));
     if (!a) throw new Error("That agent isn't here any more.");
-    toolsForm(t, a);
+    toolsForm(t, a, o.connect);
   } };
   if ((m = of(/^#\/team\/(\d+)\/(agent|connection)\/([^/]+)\/where$/))) return { form: true, load: () => team(m[1]), draw: (t) => {
     const id = decodeURIComponent(m[3]), mine = m[2] === "agent";
@@ -1802,6 +1879,7 @@ function pageFor(hash) {
   } };
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
+  if ((m = of(/^#\/suggestion\/(\d+)$/))) return { form: true, load: () => Promise.all([api("overview"), api("suggestions/" + m[1])]), draw: ([o, s]) => s.parts ? changeTeamForm(s) : planForm(o, s.plan, { back: "#/", client: s.client.id, suggested: s }) };
   if (hash === "#/claude") return { form: true, load: async () => null, draw: connectClaudePage };
   if ((m = of(/^#\/claude\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => claudeForm(o, Number(m[1])) };
   if (hash === "#/phone") return { form: true, load: async () => null, draw: phonePage };
