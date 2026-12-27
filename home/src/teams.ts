@@ -84,7 +84,7 @@ export const TEAM_TABLES = [
   // agent_id is empty for a rule of the whole team. run_id, about: the work it was said in, and about what.
   `CREATE TABLE IF NOT EXISTS rules (team_id INTEGER NOT NULL, id INTEGER NOT NULL, agent_id INTEGER, text TEXT NOT NULL,
     source TEXT NOT NULL, status TEXT NOT NULL, replaces INTEGER, made_at INTEGER NOT NULL, code TEXT,
-    run_id INTEGER, about TEXT NOT NULL DEFAULT '', PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+    run_id INTEGER, about TEXT NOT NULL DEFAULT '', said TEXT, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
   // What each computer can reach for each client in Ringkeeper Connect, as that computer last said. The choice of the client
   // in Connect is made and kept there: the home can't change it.
   `CREATE TABLE IF NOT EXISTS links (helper_id INTEGER NOT NULL, client_id INTEGER NOT NULL, link TEXT NOT NULL, told_at INTEGER NOT NULL,
@@ -110,11 +110,16 @@ export const RULES_INDEX = "CREATE INDEX IF NOT EXISTS rules_learned ON rules (m
 const DAY = 86_400_000;
 
 /** Something the user said while working with a team, that is a rule now, or may be one. */
+/** Where a rule came from. said: the user's own words, if the rule is worded in another way. */
+type From = { run: number; about: string; said?: string };
+
 export interface Learned {
   id: number;
   team: { id: number; name: string };
   run: number;
   text: string;
+  /** What the user really wrote, if the rule is worded in another way. */
+  said: string;
   /** asked: the user hasn't said yet whether it is a rule. */
   state: "used" | "asked";
   /** Who keeps to it, or who it was said to while that is open. Empty: the whole team. */
@@ -1082,7 +1087,7 @@ export class Teams {
     const check = agent === null ? checkable(said) : null;
     if (check) {
       if (this.writing(team, this.listFor(team, 0))[check]) return null;
-      return { id: this.addRule(team, WRITING[check], JSON.stringify({ [check]: true }), null, null, { run, about }), text: WRITING[check] };
+      return { id: this.addRule(team, WRITING[check], JSON.stringify({ [check]: true }), null, null, { run, about, said }), text: WRITING[check] };
     }
     const all = this.kept(team, agent);
     if (all.some((r) => sameRule(String(r.text), said))) return null;
@@ -1129,7 +1134,7 @@ export class Teams {
       const team = Number(r.team_id), agent = r.agent_id === null ? undefined : this.agents(team).find((a) => a.id === r.agent_id);
       const old = r.code !== null || r.replaces !== null || r.status !== "used" ? undefined : this.kept(team, r.agent_id as number | null).find((x) => !x.code && Number(x.id) < Number(r.id) && close(String(x.text), String(r.text)));
       return {
-        id: Number(r.id), team: { id: team, name: String(this.sql("SELECT name FROM teams WHERE id = ?", team)[0].name) }, run: Number(r.run_id), text: String(r.text), state: r.status as Learned["state"],
+        id: Number(r.id), team: { id: team, name: String(this.sql("SELECT name FROM teams WHERE id = ?", team)[0].name) }, run: Number(r.run_id), text: String(r.text), said: String(r.said ?? ""), state: r.status as Learned["state"],
         agent: agent ? { id: Number(agent.id), name: String(agent.name) } : null, about: String(r.about), at: Number(r.made_at),
         against: old ? { id: Number(old.id), text: String(old.text) } : null, code: r.code !== null,
         suggested: r.source === "agent", google: this.sql("SELECT 1 FROM google WHERE run_id = ?", r.run_id).length > 0,
@@ -1233,16 +1238,16 @@ export class Teams {
     return { id: team };
   }
 
-  private addRule(team: number, said: string, code: string | null, replaces: number | null, agent: number | null = null, from: { run: number; about: string } | null = null, source = "user"): number {
+  private addRule(team: number, said: string, code: string | null, replaces: number | null, agent: number | null = null, from: From | null = null, source = "user"): number {
     if (replaces !== null) this.sql("UPDATE rules SET status = 'replaced' WHERE team_id = ? AND id = ?", team, replaces);
     return this.insertRule(team, said, "used", code, replaces, agent, from, source);
   }
 
-  private insertRule(team: number, said: string, status: string, code: string | null, replaces: number | null, agent: number | null, from: { run: number; about: string } | null, source = "user"): number {
+  private insertRule(team: number, said: string, status: string, code: string | null, replaces: number | null, agent: number | null, from: From | null, source = "user"): number {
     // Jobs name the rules they were given, so a number is never used again: only questions are ever deleted, and no job names those.
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM rules WHERE team_id = ?", team)[0].id);
-    this.sql("INSERT INTO rules (team_id, id, agent_id, text, source, status, replaces, made_at, code, run_id, about) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      team, id, agent, said, source, status, replaces, this.now(), code, from?.run ?? null, from?.about ?? "");
+    this.sql("INSERT INTO rules (team_id, id, agent_id, text, source, status, replaces, made_at, code, run_id, about, said) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      team, id, agent, said, source, status, replaces, this.now(), code, from?.run ?? null, from?.about ?? "", from?.said ?? null);
     return id;
   }
 

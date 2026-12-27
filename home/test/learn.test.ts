@@ -164,6 +164,7 @@ describe("what the user says while deciding", () => {
     toDecide();
     back("From now on, never use long dashes.");
     assert.deepEqual([core.teamPage(1)!.writing, core.overview().learned[0].code], [{ dashes: true }, true]);
+    assert.equal(core.overview().learned[0].said, "From now on, never use long dashes.", "the user sees their own words");
     edit("undo-rule", { id: core.overview().learned[0].id });
     assert.deepEqual(core.teamPage(1)!.writing, {});
   });

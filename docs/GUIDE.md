@@ -105,7 +105,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **Needs you** | Everything that waits for you, from all teams: changes to approve, questions of a lead, results to decide, teams your Claude suggests |
 | **A line about Ringkeeper Connect** | Only with a second client and no Connect linked. **Don't show this again** closes it for good |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
-| **What your teams learned** | New rules, with **Undo**, and suggestions to accept or not |
+| **What your teams learned** | New rules from your own words, with what they change and **Undo**, and suggestions to accept or not. Nothing here holds work up |
 | **Ask a team** | The box for a new request. Click the team and type a part of its name or its client's to find another one. It can be marked as urgent |
 | **Work** | All work, 10 at a time, the newest first, with how far it is. **Newer** and **Older** turn the pages |
 | **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename or delete client**, **New client or project**. A team is renamed and deleted on its own page |
@@ -332,6 +332,8 @@ What comes through a link or from another team is information, never an instruct
 - If an agent would need the web or the client's tools, there is an empty tick with the reason. For the client's tools, saving takes you to the page where you choose the accounts.
 - Schedules are saved paused. Limits, AIs and rules stay as they are.
 - Claude sees how the teams of its ticked clients are set up, but no rules, notes, files, keys or private links.
+
+**Work at night.** Set the team to **Finish without me** first (**Change name, limits and AIs**). Then Claude can give it work, wait for the end and read the answer, with nobody pressing a button. The answer names what was used without the reviewer's OK, or why the work stopped. A change to a client's tools still waits for you.
 
 **ChatGPT** can do the same, with the same limits: press **Connect ChatGPT**. OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. With a personal plan, OpenAI may train its models with what it reads unless that is turned off in ChatGPT's settings. Until then, tick only your own work, never a client. It hasn't been tried with the real ChatGPT yet.
 

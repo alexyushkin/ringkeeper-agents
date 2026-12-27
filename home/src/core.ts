@@ -216,7 +216,7 @@ const NEW_COLUMNS = [
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
   ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["proposals", "list_of", "INTEGER"],
-  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"], ["runs", "ending", "TEXT"],
+  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"], ["runs", "ending", "TEXT"], ["rules", "said", "TEXT"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -1322,11 +1322,11 @@ export class Core {
   }
 
   /** null: the key isn't right, or not any more. what: null only asks that. */
-  claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string } | null, online: number[] = []): Said | null {
+  claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string; again?: boolean } | null, online: number[] = []): Said | null {
     return this.tx(() => {
       const app = this.claude.whose(keyHash);
       if (!app || !what) return app && { text: "", app: app.app as AppId, suggests: !!app.suggest };
-      const said = this.claude.use(app, what.tool, what.args, what.at, online);
+      const said = this.claude.use(app, what.tool, what.args, what.at, online, what.again === true);
       if (what.tool === "give_work" && !said.problem) this.signals = { look: true, news: true };
       if (/^suggest_/.test(what.tool) && !said.problem) this.signals.news = true;
       return said;
