@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { ALERT_TABLES, Alerts, WAITS_FOR_COMPUTER } from "./alerts.ts";
 import type { AlertDue, AlertKey, Cause, Open, Outcome, ShownPhone } from "./alerts.ts";
 import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } from "./changes.ts";
+import { A_DAY } from "./hear.ts";
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
 import type { UpdatesKept } from "./updates.ts";
@@ -1154,6 +1155,17 @@ export class Core {
         if (did) this.event(runId, `Learned: ${did.text}`);
       } else this.teams.askRule(team, s.text, this.google.lock(runId, s.text), runId, about, agent);
     }
+  }
+
+  /** Speech turned into text today, by UTC, as Cloudflare counts. Only how long it was is kept. */
+  heard(seconds: number): { left: number } {
+    return this.tx(() => {
+      const day = Math.floor(this.now() / DAY), before = JSON.parse(this.setting("heard") ?? "null") as { day: number; seconds: number } | null;
+      const all = (before?.day === day ? before.seconds : 0) + Math.ceil(seconds);
+      if (all > A_DAY) throw new Problem(`That's enough speaking for today: ${A_DAY / 60} minutes a day, so that your Cloudflare account stays free. It starts again at midnight UTC. Until then, type, or use the microphone on your keyboard.`);
+      this.set("heard", JSON.stringify({ day, seconds: all }));
+      return { left: A_DAY - all };
+    });
   }
 
   stop(runId: number): boolean {

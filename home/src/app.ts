@@ -12,6 +12,8 @@ import { Problem } from "./shared/check.ts";
 import { VERSION } from "./shared/version.ts";
 import { pictureKind } from "./shared/types.ts";
 import { claudeRoute, isClaudes } from "./connector.ts";
+import { MAX_SOUND, hear } from "./hear.ts";
+import type { Hear } from "./hear.ts";
 import { START_KEY, readEvent } from "./starts.ts";
 import type { Ending, FinishJob, Found, GiveBack, MadePart, RowsAsk, SaveItem, Seen, ToolReport } from "./shared/types.ts";
 
@@ -19,7 +21,7 @@ import type { Ending, FinishJob, Found, GiveBack, MadePart, RowsAsk, SaveItem, S
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "setUrgent" | "carryOn" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "listPage" | "listFile" | "rows" | "pictureShown" | "picture" | "made" | "madePicture" | "madeShown" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
-  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "suggestion" | "addPhone" | "removePhone" | "testAlert";
+  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "suggestion" | "addPhone" | "removePhone" | "testAlert" | "heard";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -39,6 +41,8 @@ export interface Settings {
   now: () => number;
   /** Waits. Tests move the clock instead. */
   pause?: (ms: number) => Promise<unknown>;
+  /** Turns speech into text. Not there in a home that was put in without it. */
+  hear?: Hear;
   /** For tests only: one more place that takes alerts. */
   alertsTo?: string;
 }
@@ -150,7 +154,11 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "GET /api/live") return sameOrigin(request) ? home.live(request, "page") : problem("That didn't come from this page.", 403);
   if (request.method !== "GET" && !sameOrigin(request)) return problem("That didn't come from this page.", 403);
 
-  if (at === "GET /api/overview") return json(await call("overview", undefined, Number(new URL(request.url).searchParams.get("work") ?? 1)));
+  if (at === "GET /api/overview") return json({ ...(await call("overview", undefined, Number(new URL(request.url).searchParams.get("work") ?? 1))), hears: !!settings.hear });
+  if (at === "POST /api/hear") {
+    if (Number(request.headers.get("Content-Length") ?? 0) > MAX_SOUND) return problem("That's too long. Speak for at most 2 minutes at a time.", 413);
+    return json(await hear(await request.text(), settings.hear, (seconds) => call("heard", seconds)));
+  }
   if (at === "POST /api/runs") {
     const b = await body(request);
     return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true, typeof b.alone === "boolean" ? b.alone : undefined));

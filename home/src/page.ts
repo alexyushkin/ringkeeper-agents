@@ -90,6 +90,7 @@ label{display:block;margin-bottom:.25rem}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
 select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
 .buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.finder{position:relative}.finder::after{content:"";position:absolute;right:1rem;top:1.1rem;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}.finder input{padding-right:2.5rem;min-height:2.75rem}.finder ul{position:absolute;z-index:1;left:0;right:0;top:3rem;max-height:17rem;overflow:auto;background:var(--card);border:1px solid var(--soft);border-radius:8px;box-shadow:0 4px 14px #0005}.finder li,.finder li:first-child{display:flex;justify-content:space-between;gap:.75rem;align-items:center;min-height:2.75rem;padding:.4rem .7rem;cursor:pointer}.finder li[aria-selected=true],.finder li[role]:hover{background:var(--bg)}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}fieldset{border:1px solid var(--line);border-radius:.6rem;margin:0 0 .75rem;padding:.25rem .9rem .5rem}
+.speak{display:flex;gap:.75rem;align-items:center;margin-bottom:.75rem}.speak button{flex:none}
 .check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem;margin:0}.check input{width:1.3rem;height:1.3rem;margin:0;flex:none;accent-color:var(--main)}.check+.hint{margin-top:0}
 .decide{border-left:4px solid var(--bad);padding-left:.75rem;margin:.5rem 0}
 a.button{display:inline-flex;align-items:center;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);color:inherit;text-decoration:none}
@@ -143,7 +144,7 @@ const words = { waiting: "Waiting", working: "Working", checking: "Being checked
 /** This page was made by an older version of the home than the one that answers now. */
 let old = false;
 /** Something typed here, or a code to copy, would be lost by loading the page again. */
-const keeps = () => draft.trim() || (pairing && pairing.until > Date.now()) || [...main.querySelectorAll("textarea, input")].some((i) => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
+const keeps = () => speaking || draft.trim() || (pairing && pairing.until > Date.now()) || [...main.querySelectorAll("textarea, input")].some((i) => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
 /** After an update, an open page would go on as the old one. At most once a minute, in case both versions answer for a moment. */
 function renewed() {
   if (!old || keeps() || Date.now() - Number(sessionStorage.getItem("renewed") || 0) < 60000) return false;
@@ -208,7 +209,7 @@ function say(text) { problemBox.textContent = text; problemBox.hidden = !text; }
 async function api(path, body) {
   let r;
   try {
-    r = await fetch("/api/" + path, body === undefined ? { headers: { "X-Page": PAGE } } : { method: "POST", headers: { "X-Page": PAGE, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    r = await fetch("/api/" + path, body === undefined ? { headers: { "X-Page": PAGE } } : { method: "POST", headers: { "X-Page": PAGE, "Content-Type": typeof body === "string" ? "text/plain" : "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
   } catch { throw new Error("Can't reach your home. Check this device's internet connection."); }
   if (r.headers.get("X-Home")) old = r.headers.get("X-Home") !== PAGE;
   if (r.status === 401) { location.reload(); throw new Error("You're signed out."); }
@@ -680,6 +681,60 @@ function teamPick(teams, id, changed) {
   return [el("label", { for: "team" }, several ? "Team. Type a part of its name or its client's" : "Team"), finder(team)];
 }
 
+const SPEAK = "Your own Cloudflare account turns it into text and keeps no recording. You can change the text before you ask the team.";
+/** A recording is going on, or its text is on the way. */
+let speaking = false;
+/** What was recorded, as the home takes it: a WAV file with one channel at 16,000 a second, in base64. At most two minutes. */
+async function soundOf(blob) {
+  const s = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer());
+  const n = Math.min(s.length, 120 * 16000), v = new DataView(new ArrayBuffer(44 + n * 2)), all = Array.from({ length: s.numberOfChannels }, (_, i) => s.getChannelData(i));
+  const word = (at, w) => [...w].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); word(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); word(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { let x = 0; for (const c of all) x += c[i]; v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x / all.length)) * 32767, true); }
+  return new Promise((done, no) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(new Blob([v.buffer])); });
+}
+/** Press Speak, talk, press Stop: the text goes to the end of what is in the box. Nothing is sent to a team by that. */
+function speakLine() {
+  if (!navigator.mediaDevices || !window.MediaRecorder || !window.OfflineAudioContext) return null;
+  const line = el("span", { class: "soft", role: "status" }, SPEAK), b = el("button", { type: "button" }, "Speak");
+  let going = null;
+  const over = (text) => { going = null; speaking = false; b.disabled = false; b.textContent = "Speak"; line.textContent = text; };
+  b.onclick = async () => {
+    if (going) return going.stop();
+    if (speaking) return;
+    speaking = true; b.disabled = true;
+    let sound;
+    try { sound = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { return over(e.name === "NotFoundError" ? "No microphone was found on this device." : "This page may not use the microphone. Allow it for this address in your browser's settings, then press Speak again."); }
+    const parts = [], began = Date.now(), r = new MediaRecorder(sound);
+    const tell = () => {
+      const s = Math.floor((Date.now() - began) / 1000);
+      // The user went to another page, or it was two minutes.
+      if (!b.isConnected || s >= 120) return r.state === "recording" && r.stop();
+      line.textContent = "Listening, " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " of 2:00. Press Stop when you are done.";
+    };
+    const tick = setInterval(tell, 250);
+    r.ondataavailable = (e) => parts.push(e.data);
+    r.onstop = async () => {
+      clearInterval(tick);
+      for (const t of sound.getTracks()) t.stop();
+      going = null;
+      if (!b.isConnected) return over("");
+      b.disabled = true; b.textContent = "Speak"; line.textContent = "Turning it into text…";
+      try {
+        const { text } = await api("hear", await soundOf(new Blob(parts, { type: r.mimeType })));
+        draft = ((draft.trim() ? draft.trimEnd() + " " : "") + text).slice(0, 10000);
+        const now = document.getElementById("ask");
+        if (now) now.value = draft;
+        over("The text is in the box. Look it over before you ask the team.");
+      } catch (e) { over(e.message); }
+    };
+    going = r; r.start(); b.disabled = false; b.textContent = "Stop"; tell();
+  };
+  return el("div", { class: "speak" }, b, line);
+}
+
 function askBox(o) {
   if (!o.teams.length) return el("section", {}, el("h2", {}, "Ask a team"), el("p", {}, "You have no team yet."), button("#/new-team", "New team"));
   if (!o.teams.some((t) => t.id === teamId)) teamId = o.teams[0].id;
@@ -705,7 +760,7 @@ function askBox(o) {
     go.disabled = false;
   } }, "Ask the team");
   return el("section", {}, el("h2", {}, "Ask a team"), ...pick, about,
-    el("label", { for: "ask" }, "What should the team do?"), box,
+    el("label", { for: "ask" }, "What should the team do?"), box, o.hears ? speakLine() : null,
     el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT),
     el("label", { class: "check", for: "alone" }, self, "Finish without me"), el("p", { class: "hint" }, ALONE), go);
 }
