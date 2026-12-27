@@ -102,27 +102,28 @@ From top to bottom. Some parts only show when there is something in them.
 |---|---|
 | **Version ... is ready** | A newer version, what is new in it, and **Update** |
 | **A line about AI models** | Only when it matters to you: a model your agents use is being shut down or its data rules changed, or an AI you have got a new model. **OK** closes it |
-| **Needs you** | Everything that waits for you, from all teams: changes to approve, questions of a lead, results to decide |
+| **Needs you** | Everything that waits for you, from all teams: changes to approve, questions of a lead, results to decide, teams your Claude suggests |
+| **A line about Ringkeeper Connect** | Only with a second client and no Connect linked. **Don't show this again** closes it for good |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
 | **What your teams learned** | New rules, with **Undo**, and suggestions to accept or not |
-| **Ask a team** | The box for a new request. It can be marked as urgent |
+| **Ask a team** | The box for a new request. With more than one client, pick the client first, then one of its teams. It can be marked as urgent |
 | **Work** | All work, 10 at a time, the newest first, with how far it is. **Newer** and **Older** turn the pages |
-| **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename team**, **Rename client**, **New client or project** |
+| **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename client**, **New client or project**. A team is renamed on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |
 | **When no computer is on** | Keys with which your home can work by itself, and what that cost this month |
-| **Give work from Claude** | Your own Claude, what it may see, and **Disconnect** |
+| **Give work from your AI app** | Your own Claude or ChatGPT, what it may see, and **Disconnect** |
 | **Alerts** | Which phones and browsers get alerts, and **Send a test** |
 | **This home** | The version, **Look for a newer version**, **Save or restore**, **Updates**, **Set up with your AI app** and **AI models** |
 
 ### A piece of work
 
-- The request, how it stands, and what it waits for, in words: for example which computer is off.
+- The request, how it stands, and what happens now or what it waits for, in words: for example that the lead is writing the answer, or which computer is off. Of a long request or answer you see the start. **Show all of it** opens the rest.
 - **The lead's answer**, with **Edit the answer** and earlier versions.
 - Each job with its results. Each result folds open to its details and sources, and says which computer, AI and model made it, and why another AI took over if one did. You can see all versions, and edit any result that passed.
 - For a result that waits for you: **Accept as it is**, **Edit it**, **Send back** with a comment, or **Drop it**.
 - **Limits**: jobs, minutes and waiting used so far.
 - **What it looked up with**: each tool, how often, and how many keys were hidden from the AI.
-- **What happened**: the full history.
+- **What happened**: the full history, the older part folded up.
 - **Say what to do next time** turns your words into a rule for the team.
 - While it runs: **Mark as urgent** and **Stop**. Everything finished is kept.
 - When it ended early: **Go on**. See [When something goes wrong](#13-when-something-goes-wrong).
@@ -177,7 +178,7 @@ For Claude and Codex the window says whether the program is ready, missing or si
 | **Status** | One line in plain words, such as "Ready", "Working on 2 jobs", "Waiting" or "Can't reach your home". Below it the jobs, and what still has to be sent. **Stop**, **Start**, **Open your home** |
 | **What happened** | The last 30 things the helper did |
 | **AIs on this computer** | Each AI, its model, what it has spent and what is wrong. **Add or change an AI**, **Remove**, **Check again** |
-| **Clients in Ringkeeper Connect** | **Choose clients**: which of your clients is which in Connect |
+| **Clients in Ringkeeper Connect** | **Choose clients**: which of your clients is which in Connect. It says so if Connect isn't on this computer or is closed |
 | **Your home on your phone** | The address to copy, and the steps |
 | **This computer** | **Start when I sign in to this computer**, the version, **Look for a newer version**, **Leave this home** |
 
@@ -245,7 +246,7 @@ It never goes on because an AI refused a job, a check failed, a change was decli
 
 ## 8. Clients' tools and approvals
 
-Through [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect), open on the same computer, a team can look things up in its client's Airtable, mail and other tools.
+Through [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect), open on the same computer, a team can look things up in its client's Airtable, mail and other tools. It's optional: research on the public web doesn't need it.
 
 **Setting it up**
 
@@ -324,6 +325,16 @@ What comes through a link or from another team is information, never an instruct
 
 **Your own Claude**, in the browser, on the computer, on the phone or in Claude Code, can see your teams, give them work, see how it goes and read results. You tick which clients it sees. None is ticked at first. It can't approve, answer a lead, make rules or change a team, and it doesn't get what a team read from Google: you read that in the home. By default it may give 10 pieces of work in 24 hours, at most 100. Claude only hands the work over. Your computers do it, or the home with its own key.
 
+**It can suggest teams too**, if you tick **It may suggest teams and changes to them**, when you connect it or later with **Change**. Then start a new chat and say what a team should achieve.
+
+- The suggestion waits under **Needs you**, and Claude gives you the link. Nothing is made or changed before you save.
+- A new team is shown whole. A change is shown part by part: take what you want and change the texts.
+- If an agent would need the web or the client's tools, there is an empty tick with the reason. For the client's tools, saving takes you to the page where you choose the accounts.
+- Schedules are saved paused. Limits, AIs and rules stay as they are.
+- Claude sees how the teams of its ticked clients are set up, but no rules, notes, files, keys or private links.
+
+**ChatGPT** can do the same, with the same limits: press **Connect ChatGPT**. OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. With a personal plan, OpenAI may train its models with what it reads unless that is turned off in ChatGPT's settings. Until then, tick only your own work, never a client. It hasn't been tried with the real ChatGPT yet.
+
 ## 13. When something goes wrong
 
 | What happens | What the app does | What you do |
@@ -332,7 +343,7 @@ What comes through a link or from another team is information, never an instruct
 | No computer is on | Work waits, and the page says for which one. With a key in the home, the home goes on | Turn one on |
 | An AI is at its limit | A backup goes on, or the job waits until there is room again | Nothing |
 | An AI is signed out, or its key is refused | A backup goes on after 10 minutes. You are told | Fix it, then **Try again** |
-| A job fails 3 times in a row | The work stops and says why | Fix it, then **Go on** |
+| A job fails 3 times in a row | Each try hears what was wrong with the last answer. Then the work stops and says why | Fix it, then **Go on** |
 | The work reaches a limit | It stops. Everything finished is kept | **Go on**, or leave it |
 | It isn't clear whether a change was made | Nobody repeats it. A computer looks | Say whether it happened, if it asks |
 | The home can't be reached | The helper keeps finished results and sends them later | Check the internet |
@@ -367,6 +378,7 @@ What comes through a link or from another team is information, never an instruct
 
 | | Limit |
 |---|---|
+| **A result or an answer** | 20,000 characters. The lead splits what needs more |
 | **A text you type** | 10,000 characters for a request, a note or an agent's instructions, 500 for a rule |
 | **One request** (yours to change) | 20 jobs, 2 at the same time, 120 minutes of work, 7 days of waiting, 2 send-backs for a result |
 | **A team** | 12 members, 1 reviewer, 30 rules, 20 rules for one member, 10 schedules, 10 starts on an event, 10 lists, 100 notes and files |
@@ -378,7 +390,7 @@ What comes through a link or from another team is information, never an instruct
 | **Changes** | 5 for each result. An approval lasts 24 hours |
 | **A tool** | 40 uses in one step, 40,000 characters for one answer |
 | **A private link** | 10 starts in 24 hours unless you change it, 20 waiting in line |
-| **Your own Claude** | 10 pieces of work in 24 hours unless you change it, 100 at most |
+| **Your own Claude or ChatGPT** | 10 pieces of work in 24 hours unless you change it, 100 at most. 10 open suggestions |
 | **A computer** | 2 jobs at the same time unless you change it |
 | **The home's own work** | 6 hours a day |
 | **Alerts** | 10 devices |

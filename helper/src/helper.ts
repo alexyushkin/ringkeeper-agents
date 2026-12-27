@@ -9,7 +9,7 @@ import { NEVER_GOOGLE, OWN_ONLY, PAINTER } from "../../home/src/shared/models.ts
 import type { Model } from "../../home/src/shared/models.ts";
 import { rowsTool } from "../../home/src/shared/rows.ts";
 import { hideSecretsIn } from "../../home/src/shared/secrets.ts";
-import { EVENT_TITLE, WEB } from "../../home/src/shared/types.ts";
+import { EVENT_TITLE, UNUSABLE, WEB } from "../../home/src/shared/types.ts";
 import type { GiveBack, Job, Proposal, SaveAnswer, Took, UsedAction } from "../../home/src/shared/types.ts";
 import { troubleText } from "../../home/src/shared/trouble.ts";
 import { askAi, briefFor, madeFor, pictureFile } from "./ai.ts";
@@ -435,6 +435,8 @@ export class Helper {
         const passed = new Set(job.results.flatMap((r) => r.items).flatMap((i) => i.sources.filter((s) => !s.url).map((s) => s.title)));
         keepSources(item, (s) => !!(s.url && s.readAt) || read.includes(s.title) || used.has(s.title) || passed.has(s.title));
         job.left = job.left.slice(1);
+        // What was wrong before this one is put right.
+        delete job.wrong;
         // Nothing more to find: only what came back is still to do.
         if (item.nothing) job.left = job.left.filter((x) => job.fix?.some((f) => f.n === x));
         job.done.push({ ...item, n, member: job.member.name, helper: "", ai: ai.name, savedAt: Date.now(),
@@ -449,7 +451,7 @@ export class Helper {
         return this.queue(job, ...list);
       } catch (e) {
         if (!(e instanceof Problem)) throw e;
-        a = { status: "failed", message: `The AI's answer couldn't be used. ${e.message}` };
+        a = { status: "failed", message: `${UNUSABLE}${e.message}` };
       }
     }
     if (a.status === "trouble") {

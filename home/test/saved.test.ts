@@ -81,10 +81,10 @@ const rows = (f: File, table: string) => f.parts.filter((p) => p.table === table
 describe("what is in the file", () => {
   test("every table and column of the home was decided on: in the file, or left out on purpose", () => {
     const out: Record<string, string[] | "all"> = {
-      settings: "all", links: "all", phones: "all", alerts: "all", apps: "all", given: "all", helpers: ["status", "code_hash", "code_until", "key_hash", "ais", "paired_at", "seen_at", "resting_until", "trouble", "rests", "knows", "models"],
+      settings: "all", links: "all", phones: "all", alerts: "all", apps: "all", given: "all", suggestions: "all", helpers: ["status", "code_hash", "code_until", "key_hash", "ais", "paired_at", "seen_at", "resting_until", "trouble", "rests", "knows", "models"],
       google: ["key", "lost_at", "away_at", "dropped"], actions: ["mark"], schedules: ["next_at"], starts: ["key_hash", "paused"],
     };
-    for (const { name } of home.sql("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+    for (const { name } of home.sql("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
       const left = out[String(name)];
       if (left === "all") { assert.ok(!SAVED.some((s) => s.table === name), String(name)); continue; }
       const place = SAVED.find((s) => s.table === name);

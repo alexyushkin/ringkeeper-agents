@@ -48,6 +48,14 @@ const go = (label: string, where: string) => press(label, () => agents.go(where)
 let s: Shown;
 let plans: Plan[] | null = null;
 let clients: ClientsHere | null = null;
+/** Whether Ringkeeper Connect is on this computer, and open. null: not known yet. */
+let connect: "open" | "closed" | "missing" | null = null;
+async function lookForConnect(): Promise<void> {
+  const is = await agents.ask<typeof connect>({ do: "connect" }).catch(() => null);
+  if (is === connect) return;
+  connect = is;
+  if (!open && s?.now?.home) draw();
+}
 /** What the user has open. A form is never drawn again while it is being filled in. */
 let open: "" | "add" | "ai" | "clients" | "leave" = "";
 
@@ -223,9 +231,15 @@ function whoseBox(as: string): HTMLElement {
 }
 
 function clientSection(): HTMLElement {
+  if (open !== "clients" && connect === "missing") {
+    return el("section", { id: "connect" }, el("h2", {}, "Clients in Ringkeeper Connect"), el("p", {}, "Ringkeeper Connect isn't on this computer."),
+      el("p", { className: "soft" }, "You only need it if your teams should look into accounts, such as Notion, Airtable or email. You sign in to each account there once, and each team only reaches its own client. Research on the public web doesn't need it."),
+      el("div", { className: "buttons" }, go("Get Ringkeeper Connect", "connect")));
+  }
   if (open !== "clients") {
     return el("section", {}, el("h2", {}, "Clients in Ringkeeper Connect"),
       el("p", { className: "soft" }, "Your teams can look things up for a client through Ringkeeper Connect on this computer, once you choose which client is which."),
+      connect === "closed" && el("p", { className: "look" }, "Ringkeeper Connect is closed on this computer. Open it, so your teams can use it."),
       el("div", { className: "buttons" }, press("Choose clients", async () => {
         clients = await agents.ask({ do: "clients" });
         [picked, whose] = [{}, {}];
@@ -384,4 +398,6 @@ const reload = async () => {
   draw();
 };
 agents.onShown((next) => news(next));
-void reload();
+void reload().then(lookForConnect);
+// Someone who installs or opens it comes back to this window afterwards.
+addEventListener("focus", () => void lookForConnect());

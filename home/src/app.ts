@@ -19,7 +19,7 @@ import type { Ending, FinishJob, Found, GiveBack, MadePart, RowsAsk, SaveItem, S
 export type CallName =
   | "mayTryPassword" | "passwordWrong" | "addPairing" | "pair" | "helperByKey" | "removeHelper" | "tryAgain" | "ask" | "setUrgent" | "carryOn" | "stop"
   | "clientNames" | "linksFrom" | "next" | "save" | "finish" | "giveBack" | "alive" | "overview" | "runPage" | "teamPage" | "agentPage" | "documentPage" | "listPage" | "listFile" | "rows" | "pictureShown" | "picture" | "made" | "madePicture" | "madeShown" | "edit" | "decide" | "versions" | "reply" | "changeAnswer" | "decideChange" | "startChange" | "endChange" | "foundChange" | "forgetGoogle" | "deleteRun"
-  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "addPhone" | "removePhone" | "testAlert";
+  | "arrive" | "design" | "lookAtFile" | "teamFile" | "starters" | "saveHome" | "restore" | "alertsKey" | "claudeAllow" | "claudePickUp" | "claudeRenew" | "claudeAsk" | "suggestion" | "addPhone" | "removePhone" | "testAlert";
 
 /** The home's logic, wherever it runs. A problem in plain words comes back as { problem }. */
 export interface Home {
@@ -212,6 +212,11 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     }
     const f = await call("listFile", Number(list[1]), Number(list[2]));
     return f ? new Response(f.text, { headers: { ...SAFE, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` } }) : gone();
+  }
+  const suggested = /^\/api\/suggestions\/(\d{1,12})$/.exec(pathname);
+  if (suggested && request.method === "GET") {
+    const found = await call("suggestion", Number(suggested[1]));
+    return found ? json(found) : problem("This suggestion was saved or declined already, or its team is gone.", 404);
   }
   const picture = /^\/api\/teams\/(\d{1,12})\/documents\/(\d{1,12})\/picture$/.exec(pathname);
   if (picture && request.method === "GET") {

@@ -104,7 +104,7 @@ With these choices:
 
    One is agreed already and comes after the pilot and lists: comparing and switching models, below.
 
-**Not now:** running code, permanent work folders, browser control, direct access to databases, a dashboard, or a wizard that designs whole teams. The box that proposes a team from a description has been there since M4. It stays as it is.
+**Not now:** running code, permanent work folders, browser control, direct access to databases, or a dashboard. A wizard that designs whole teams stood here too, until the owner asked on December 27, 2026 for teams suggested by the user's own AI app (below). The box that proposes a team from a description has been there since M4. It stays as it is.
 
 **No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
 
@@ -182,6 +182,7 @@ What it will need is kept from now on, for each result: the model, the effort, t
 - **"Not stated" is no for clients.** Codex is the exception that follows from the rule above: how long a ChatGPT plan keeps data isn't stated, but the owner may allow Codex for a client. There the page shows the app's rule and says that not everything is stated.
 - **A good fit needs a test by others.** With only the vendor's word it is "could work". That is stricter than what was asked for, so that a vendor's claim never looks like proof.
 - **If reading them fails, the home doesn't try again by itself for 12 hours.** The user has a button.
+- **Claude's version is the one that answered last.** The app only gives Claude's program a short name, such as Sonnet, and that program picks the version. On December 27, 2026 a real home showed 5.6 while 5.5 did the work. Until something answered, the page says that the version isn't known.
 - **No note for Gemini yet**, because it isn't in the table of levels. The page says so if an agent uses it.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.
@@ -192,7 +193,7 @@ What it will need is kept from now on, for each result: the model, the effort, t
 - **"Any AI" is the default for a member.** The laptop switch only works on a laptop with a different AI if the member isn't tied to one. A member set to one AI waits for a computer that has it, because a backup never steps in only because a computer is off.
 - **A silent helper keeps its job for 5 minutes**, and after that until another helper takes it.
 - **The home puts a job's result together from what was saved**, not from what the AI says it did.
-- **Three failures in a row with nothing saved** stop the run and tell the user.
+- **Three failures in a row with nothing saved** stop the run and tell the user. If the answer itself couldn't be used, such as a text over 20,000 characters, the next try is told why, also after **Go on**. Real work showed the need: one job got the same question six times and wrote too much each time. Agents are told 15,000, because an AI can't count its own text well, and the lead is told to split what could need more. A longer limit was left out: the reviewer and the lead read every text again. The same work showed that a lead took "sent back" in its feedback for unfinished and gave out three finished results again, so it is told that all of it is settled.
 - **Cloudflare's `exports` setting** instead of the older `migrations` the Board uses. Cloudflare recommends it for new projects, and a project can't go back from it.
 - **Node's own test tool**, and no other packages in the finished home or helper.
 - **A guard program** stops the AI if its helper is killed, so it doesn't go on using a plan.
@@ -758,14 +759,54 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 
 - **The user adds it, and signs in on the home's own page.** One address, `/claude`, works in Claude in the browser, on the computer, on the phone and in Claude Code. Nothing is set up in Anthropic's list of connectors, and the home needs no account there.
 - **No client is ticked beforehand.** The user ticks which ones Claude may see. A team of another client looks the same as one that isn't there. All chats of that Claude see all ticked clients, so Claude is told to keep them apart, but the home can't enforce what happens inside a chat. To keep them strictly apart, tick one client only.
-- **Five things and no more**: see teams, give work, see work, look at one piece, read one result. Approving, answering a lead, rules, teams, connections and limits stay with the signed-in person in the home, because what a chat says can come from a web page it read.
+- **Five things, and three more only with a tick of their own** (see "Teams suggested by the user's AI app"): see teams, give work, see work, look at one piece, read one result. Approving, answering a lead, rules, teams, connections and limits stay with the signed-in person in the home, because what a chat says can come from a web page it read.
 - **What Claude says is never a rule**, even with "from now on". It isn't looked through for one. Only what the user writes in the home is.
 - **Work that read from Google is only pointed at.** Google's 30 days can't be kept in somebody's chat, so Claude gets how it stands and a link, no texts, not even the request.
-- **Only Claude's own addresses get a key**: Claude's, and one on the user's own computer for Claude Code. Any other app is refused when it introduces itself, and again on the page. Nothing is stored for that, so nobody can fill the home up from outside.
+- **Only fixed addresses get a key**: Claude's, one on the user's own computer for Claude Code, and since December 27, 2026 ChatGPT's (below). Any other app is refused when it introduces itself, and again on the page. Nothing is stored for that, so nobody can fill the home up from outside.
 - **Keys.** The code after "Allow" works once and for 5 minutes. A key works for an hour, then Claude gets a new pair by itself. An old one that comes back after 2 minutes was copied by somebody, so then the whole connection ends. After 60 days without use it ends too. Only hashes are kept, made with the home's password, so a new password also ends every connection.
 - **Limits.** 10 pieces of work in 24 hours unless the user chooses another number, 300 questions an hour, 10 connections. The same request to the same team within 10 minutes is the same work, because Claude sends again when an answer got lost.
 - **Not in the saved home.** A restored home has another address, so Claude is connected again there.
 - **Tested with the real Claude Code**, 25 December 2026, on Cloudflare's runtime on one computer: it found the sign-in, went through the home's page, picked up its keys, listed the five things and used each of them. The AI behind it was made up, so no plan was used. The same day a real home on Cloudflare was connected from Claude in the browser. From there it gave one small piece of work to a team with real AIs on the owner's plans, after the owner's OK for about 10 questions: five subject lines for an email. Claude wrote the request itself and added the year. The team took a minute and 8 questions, one of them for each of the five lines, which one question could have done. **Not tested yet:** the phone, and several pieces of work at once.
+
+## Teams suggested by the user's AI app
+
+The owner's order of December 27, 2026. It replaces "a wizard that designs whole teams" on the list of things not to build.
+
+- **Three more tools in the same connection**: see a team's setup, suggest a team, suggest a change. The chat's own AI writes the suggestion, so no question goes to a team's AI, and nothing central is needed.
+- **A tick of its own.** It is empty when the user connects Claude, and off for every connection made before. Without it the three tools aren't shown and don't work.
+- **A suggestion does nothing.** It waits under "Needs you". The page shows a new team whole, and a change part by part, each with its own tick. Saving goes through the same checks as the team's page. No alert is sent to the phone, because the user is in that chat.
+- **It can't ask for access, only say why it would be needed.** Only named texts are read from it. Limits, AIs, tools or anything else in it are left out, and Claude is told so. The web is an empty tick with the reason. The client's tools are one too, but accounts are ticked one by one, so that tick opens the agent's page for them after saving. Suggested schedules are saved paused.
+- **What it sees**: the setup of teams of ticked clients. No rules, no titles or texts of notes and files, no keys or private links. The name of a client that isn't ticked is replaced by "the client".
+- **Hidden orders.** Signs nobody can see and long gaps are taken out, so the user sees all that an agent would be told.
+- **Limits**: 10 open suggestions, 60,000 characters each. The same one within a day is the same one, also after it was declined.
+- **A team changed in the meantime**: the page says so, that part isn't ticked, and a newer text is never replaced without the user seeing it. Either everything ticked is saved or nothing.
+- **Clients' numbers.** The number of a removed client can be given to the next one. So a removed client is taken out of every connection too, or Claude would see a client nobody ticked. Found while building this.
+- **Not in the saved home**, like the connections themselves.
+- **Tested with made-up data** on Node and on Cloudflare's runtime on one computer. **Not tried yet with the real Claude.** That comes after the version is out.
+
+### ChatGPT
+
+Read on OpenAI's pages on December 27, 2026. The owner then chose to add it to the fixed list, tested with made-up data only:
+
+- Adding one's own server is described for Business and for Enterprise and Edu, on the web. Free, Go, Plus and Pro aren't named. On Business only owners and admins add one ([help page](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta)).
+- Tools that write are allowed. ChatGPT asks the user before each one unless they choose otherwise ([developer mode](https://developers.openai.com/api/docs/guides/developer-mode)).
+- It comes back after the sign-in to `https://chatgpt.com/connector_platform_oauth_redirect` if the home names itself in each answer, which it does. For other servers it uses an address of its own under `https://chatgpt.com/connector/oauth/` ([sign-in](https://developers.openai.com/apps-sdk/build/auth)).
+
+What follows from that:
+
+- **The list stays fixed in the code**: Claude, Claude Code and ChatGPT. ChatGPT gets that one exact address. The other kind stays closed, because the home doesn't need it. If the real ChatGPT uses it anyway, connecting fails, and then this is looked at again.
+- **The same address, tools and rules as for Claude.** Nothing is added for ChatGPT, and its keys can't be renewed by another app.
+- **The page says where the data goes.** With a personal ChatGPT plan, OpenAI may train its models with it unless the user turned that off. The page says so before "Allow", and to tick only one's own work until then: what trains on data isn't for client work. The home can't see which plan it is, so it can't enforce this.
+- **The box is called "Give work from your AI app"** now, because two apps can be there.
+- **Not tried with the real ChatGPT.** The steps on the page come from OpenAI's help page. Whether other plans can connect isn't known.
+
+## Who needs Ringkeeper Connect
+
+The owner's order of December 27, 2026. People who need it should hear of it, and nobody else.
+
+- **The guides ask one question**: do your teams need to look into accounts, such as Notion, Airtable or email? If not, Connect is skipped. It is always called optional.
+- **The home shows one line** once there is a second client and no computer is linked, and where somebody chooses "The client's tools" without any. "Don't show this again" closes both for good.
+- **The app looks on its own computer** whether Connect is there and open, and says "isn't on this computer" or "is closed". It looks for its folder and asks only for its name, never for clients or accounts. A Connect that was removed but left its folder behind is called closed.
 
 ## Short lists in one question
 

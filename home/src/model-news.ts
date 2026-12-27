@@ -14,7 +14,7 @@ const FRESH = 60 * DAY;
 export const TYPICAL = { in: 10_000, out: 5_000 };
 
 /** One model an agent works with. model: empty when its AI has a standard one that nobody names. */
-export interface UsedModel { ai: string; model: string; by: string[]; /** Only as a backup. */ backup: string[] }
+export interface UsedModel { ai: string; model: string; /** Claude's full name of the version that answered last, such as claude-sonnet-5-6. */ ran?: string; by: string[]; /** Only as a backup. */ backup: string[] }
 
 /** What the home knows by itself. */
 export const standardOf = (ai: string): string => (ai === "Claude" ? CLAUDE_STANDARD : vendorOf(ai)?.models[0].id ?? "");
@@ -27,13 +27,30 @@ export function costOf(ai: string, id: string, n: ModelNote | null): number | nu
   return price ? (TYPICAL.in * price.in + TYPICAL.out * price.out) / 1e6 : null;
 }
 
-const noteOf = (notes: ModelNote[], u: UsedModel): ModelNote | null => (u.model ? notes.find((n) => n.ways.some((w) => w.ai === u.ai && w.id === u.model)) ?? null : null);
+const named = (notes: ModelNote[], u: UsedModel) => notes.filter((n) => u.model && n.ways.some((w) => w.ai === u.ai && w.id === u.model));
+/** A short name leads to a newer version one day, so what really answered counts, once that is known. */
+const noteOf = (notes: ModelNote[], u: UsedModel): ModelNote | null => {
+  const all = named(notes, u), full = u.ran?.replace(/-\d{8}$/, "");
+  return (full ? all.find((n) => n.id === full) : all[0]) ?? null;
+};
+/** claude-sonnet-5-6 is Claude Sonnet 5.6. */
+const claudeName = (full: string): string => {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(full);
+  return m ? `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : full;
+};
+const whyNone = (notes: ModelNote[], u: UsedModel): string => {
+  const other = u.ran && named(notes, u)[0];
+  return !u.model ? `${u.ai} doesn't say which model that is, so no note can be shown for it.`
+    : other ? `This version answered last. Claude's program on your computer picks it, and there is no note about it. A newer version of that program may bring ${other.model}.` : "There is no note about this one yet.";
+};
 const lately = (day: string, now: number) => now - dayAt(day) < FRESH;
 const isNew = (n: ModelNote, now: number) => n.happened.some((h) => h.what === "new" && lately(h.day, now) && dayAt(h.day) <= now + DAY);
 
 export interface ShownModel extends Omit<ModelNote, "ways" | "app"> {
   ways: { by: Way["by"]; ai: string; can: ReturnType<typeof canUse>; data: string; clients: string; cost: number | null; /** What the app counts with, where that isn't the vendor's price. */ counts: { in: number; out: number } | null }[];
   group: "used" | "new" | "other";
+  /** An agent is to use it, but which version its AI's program picks isn't known before it answered. */
+  unsure: boolean;
   by: string[];
   backup: string[];
   fresh: boolean;
@@ -46,7 +63,7 @@ export interface ShownModels {
   typical: typeof TYPICAL;
   notes: ShownModel[];
   /** What the agents use now, for the comparison. */
-  used: { name: string; ai: string; paid: ReturnType<typeof paidBy>; cost: number | null; by: string[]; backup: string[]; noted: boolean; /** Which model it is. */ known: boolean }[];
+  used: { name: string; ai: string; paid: ReturnType<typeof paidBy>; cost: number | null; by: string[]; backup: string[]; noted: boolean; /** Why there is no note. */ why: string }[];
   /** When the notes were last read from GitHub. */
   at: number | null;
   trouble: NotesTrouble;
@@ -66,7 +83,7 @@ export function shownModels(notes: ModelNote[], used: UsedModel[], now: number, 
     const { ways, app: _, ...rest } = n, mine = used.filter((u) => noteOf(notes, u) === n), fresh = isNew(n, now);
     const checked = Object.values(n.sources).map((s) => s.day).sort()[0];
     return {
-      ...rest, group: mine.length ? "used" : fresh ? "new" : "other", fresh, checked, old: !lately(checked, now),
+      ...rest, group: mine.length ? "used" : fresh ? "new" : "other", unsure: mine.some((u) => u.ai === "Claude" && !u.ran), fresh, checked, old: !lately(checked, now),
       by: [...new Set(mine.flatMap((u) => u.by))], backup: [...new Set(mine.flatMap((u) => u.backup))],
       ways: ways.map((w) => {
         const p = vendorModel(w.ai, w.id)?.price;
@@ -78,7 +95,7 @@ export function shownModels(notes: ModelNote[], used: UsedModel[], now: number, 
     jobs: JOBS, typical: TYPICAL, notes: shown, ...read,
     used: used.map((u) => {
       const n = noteOf(notes, u);
-      return { name: n?.model ?? (u.model ? vendorModel(u.ai, u.model)?.name ?? u.model : `${u.ai}'s standard model`), ai: u.ai, paid: paidBy(u.ai), cost: costOf(u.ai, u.model, n), by: u.by, backup: u.backup, noted: !!n, known: !!u.model };
+      return { name: n?.model ?? (u.ran ? claudeName(u.ran) : u.model ? vendorModel(u.ai, u.model)?.name ?? u.model : `${u.ai}'s standard model`), ai: u.ai, paid: paidBy(u.ai), cost: costOf(u.ai, u.model, n), by: u.by, backup: u.backup, noted: !!n, why: n ? "" : whyNone(notes, u) };
     }),
   };
 }

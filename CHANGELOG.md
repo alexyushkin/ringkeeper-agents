@@ -2,6 +2,25 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.21
+
+- **Less in the list of teams.** **Rename team** is only on the team's own page now. Press the team's name to get there.
+- **Find a team faster.** With more than one client or project, **Ask a team** lets you pick the client first and then shows only its teams.
+- **Your own Claude can suggest teams.** Ask it for a team in a chat, or for a change to one. It waits under **Needs you** with a link: look it over, change it, save or decline it. Nothing is made or changed before you save, and it uses no question of your teams' AIs.
+- **ChatGPT can connect too**, with the same rights as Claude and no more. Press **Connect ChatGPT** and follow the steps. OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. It hasn't been tried with the real ChatGPT yet.
+- **You turn that on yourself.** Under **Give work from your AI app**, press **Change** and tick **It may suggest teams and changes to them**. Then start a new chat. Claude can say that an agent would need the web or a client's tools, but only you tick it. Suggested schedules start paused.
+- **Do your teams need to look into accounts, such as Notion or email?** Your home and the app now say when Ringkeeper Connect helps with that, and the app says if it isn't there or is closed. It's optional: the public web doesn't need it.
+- **A removed client is gone for Claude too.** Before, a new client added right after could be seen by a connected Claude without your tick.
+- **The lead knows which rows of a list are new.** When a team filled a list, its lead could call new rows duplicates and answer that nothing was found. The list itself was right.
+- **A result that is too long no longer stops the work so easily.** One text has room for 20,000 characters. Agents know that now, the lead splits big checks into parts, and if an answer can't be used, the next try hears why. Before, it was asked the same again and failed the same way. After the update, **Go on** also helps work that stopped for this.
+- **The lead no longer orders finished work again.** When the reviewer had sent a result back and it was put right, the lead could still give out the whole job once more. Now it is told that this is settled.
+- **The page of a work is short.** Of a long request and a long answer you see the start, with **Show all of it**. Results of finished jobs fold up when there are many, and so does the older history.
+- **It says what happens now.** When all results are made but the lead is still writing the answer, the work said only "Working". Now it says so. And a result that nobody checked yet no longer counts as done.
+- **The top bar stays in view**, so **Ringkeeper Agents** always brings you home. Further down a page, **Top** brings you back up.
+- **AI models shows the version of Claude that really worked for you.** Before, it could name a newer one than the Claude program on your computer uses.
+
+Update both your home and the app on your computers.
+
 ## 0.1.20
 
 - **A page about AI models.** It shows which models are new or changed, what each is good and weak at, what it costs, what happens to your data, and for which kind of job it fits. The models your agents use come first. You find it at the bottom of the first page.

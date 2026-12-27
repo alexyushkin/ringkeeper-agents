@@ -1,7 +1,7 @@
 // Reaches the user's tools through Ringkeeper Connect on this same computer. Connect holds the keys and does the work.
 // Which of Connect's clients a team may reach is chosen on this computer and kept here (npm run helper -- link). Neither
 // the home nor an AI can name one: every question carries the client from that choice, and every answer has to be for it.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { hideSecrets } from "../../home/src/shared/secrets.ts";
@@ -83,6 +83,29 @@ export function connectFolder(env: NodeJS.ProcessEnv = process.env): string {
   if (process.platform === "win32") return join(env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "Ringkeeper Connect");
   if (process.platform === "darwin") return join(homedir(), "Library", "Application Support", "Ringkeeper Connect");
   return join(env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "Ringkeeper Connect");
+}
+
+/** Where its own installer puts it. */
+function connectProgram(env: NodeJS.ProcessEnv): string {
+  if (process.platform === "win32") return join(env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "Programs", "ringkeeper-connect", "Ringkeeper Connect.exe");
+  return process.platform === "darwin" ? "/Applications/Ringkeeper Connect.app" : "";
+}
+
+export type ConnectIs = "open" | "closed" | "missing";
+/** Whether Connect is on this computer, and running. It asks Connect for nothing. */
+export async function connectIs(env: NodeJS.ProcessEnv = process.env): Promise<ConnectIs> {
+  const folder = connectFolder(env);
+  try {
+    const { port } = JSON.parse(readFileSync(join(folder, "runtime.json"), "utf8")) as { port?: unknown };
+    if (typeof port === "number") {
+      const who = (await (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(3_000), redirect: "error" })).json()) as { app?: unknown };
+      if (who.app === "ringkeeper-connect") return "open";
+    }
+  } catch {
+    // It isn't running, or was never here.
+  }
+  const program = env.RINGKEEPER_DATA_DIR ? "" : connectProgram(env);
+  return existsSync(folder) || (program && existsSync(program)) ? "closed" : "missing";
 }
 
 const texts = (r: Result) => (r.content ?? []).map((c) => c.text ?? "");

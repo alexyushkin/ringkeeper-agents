@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 13;
+export const DATA = 14;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -123,7 +123,7 @@ export class SavedHome {
 
   /** Empties every table that a file fills, and those that hang on it. */
   empty(): void {
-    for (const t of [...SAVED.map((s) => s.table), "links", "alerts", "apps", "given"]) this.raw(`DELETE FROM ${t}`);
+    for (const t of [...SAVED.map((s) => s.table), "links", "alerts", "apps", "given", "suggestions"]) this.raw(`DELETE FROM ${t}`);
   }
 
   /** Writes one part. The same part twice changes nothing. */

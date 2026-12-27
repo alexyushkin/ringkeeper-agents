@@ -17,7 +17,7 @@ import { rowsTool } from "./shared/rows.ts";
 import { proposed, question, shapeFor } from "./shared/question.ts";
 import { hideSecretsIn } from "./shared/secrets.ts";
 import { desk } from "./shared/tool.ts";
-import { EVENT_TITLE, MADE_PART, WEB } from "./shared/types.ts";
+import { EVENT_TITLE, MADE_PART, UNUSABLE, WEB } from "./shared/types.ts";
 import type { GiveBack, Item, Job, Took, UsedAction } from "./shared/types.ts";
 import { INTERNET, counted } from "./web.ts";
 
@@ -326,13 +326,15 @@ export class OwnWork {
         }
       }
       this.at!.left = this.at!.left.slice(1).filter((x) => !item.nothing || job.fix?.some((f) => f.n === x));
+      // What was wrong before this one is put right.
+      delete job.wrong;
       job.done.push({ ...item, n, member: job.member.name, helper: "", ai: job.ai!, savedAt: 0 });
       job.decisions.push(...item.decisions);
       job.questions.push(...item.questions);
       return await this.tell("save", () => core.save(this.at!.id, { ...this.stamp(job), n, item, ...(parts ? { parts } : {}), ...this.used() }), false);
     } catch (e) {
       if (!(e instanceof Problem)) throw e;
-      return this.giveBack(job, { why: "failed", message: `The AI's answer couldn't be used. ${e.message}` });
+      return this.giveBack(job, { why: "failed", message: `${UNUSABLE}${e.message}` });
     }
   }
 }

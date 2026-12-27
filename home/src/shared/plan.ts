@@ -47,6 +47,9 @@ const some = (v: unknown, most: number, what: string): Raw[] => {
 const short = (v: unknown, what: string, max = 60) => text(typeof v === "string" ? v.replace(/\s+/g, " ") : v, what, max);
 const maybe = (v: unknown, what: string, max: number) => text(v ?? "", what, max, true);
 
+/** One agent, as a file or an AI says it. */
+export const plannedAgent = (v: Raw): PlannedAgent => agent({ ...v, name: short(v.name, "A name") }, "", "");
+
 function agent(v: Raw, name: string, own: string): PlannedAgent {
   const called = v.name === undefined || v.name === "" ? name : short(v.name, "A name");
   return {
@@ -56,6 +59,16 @@ function agent(v: Raw, name: string, own: string): PlannedAgent {
 }
 
 const LIMITS: Record<keyof Limits, [string, number, number]> = { jobs: ["The most jobs", 1, 200], atOnce: ["The most jobs at the same time", 1, 10], minutes: ["The most minutes of work", 1, 1_440], waitingDays: ["The most days of waiting", 1, 30], sendBacks: ["How often a result may be sent back", 0, 5] };
+
+export const readSchedules = (v: unknown, byAi = false): TeamPlan["schedules"] => some(v, MOST.schedules, "schedules").flatMap((s) => {
+  try {
+    const { tz: _, ...picked } = pickedFrom({ ...raw(s.picked), tz: "UTC" });
+    return [{ request: text(s.request, "What a schedule asks for", 10_000), picked }];
+  } catch (e) {
+    if (byAi && e instanceof Problem) return [];
+    throw e;
+  }
+});
 
 /** Reads what a file or an AI says a team is. Everything it doesn't know is left out: numbers, tools, clients, approvals.
  * byAi: a number that is too big is made to fit, and a schedule that makes no sense is dropped, because the user looks at it anyway. */
@@ -72,15 +85,7 @@ export function readPlan(v: unknown, byAi = false): TeamPlan {
     if (said === undefined) return [k, PLAN_LIMITS[k]];
     return [k, byAi ? Math.min(max, Math.max(min, Math.round(Number(said)) || PLAN_LIMITS[k])) : whole(said, what, min, max)];
   })) as unknown as Limits;
-  const schedules = some(p.schedules, MOST.schedules, "schedules").flatMap((s) => {
-    try {
-      const { tz: _, ...picked } = pickedFrom({ ...raw(s.picked), tz: "UTC" });
-      return [{ request: text(s.request, "What a schedule asks for", 10_000), picked }];
-    } catch (e) {
-      if (byAi && e instanceof Problem) return [];
-      throw e;
-    }
-  });
+  const schedules = readSchedules(p.schedules, byAi);
   return { name: short(p.name, "The team's name"), about: maybe(p.about, "What the team is for", 500), lead, members, reviewer, schedules, limits, lists: some(p.lists, MOST.lists, "lists").map(readListPlan), request: maybe(p.request, "The first request", 10_000) };
 }
 
@@ -101,13 +106,18 @@ export function fromFile(file: unknown): TeamPlan {
 }
 
 const PLACE = "(?<![\\p{L}\\p{N}])";
-/** Takes out of a team's texts what can point at a client: the names of the home's clients, links and email addresses. */
-export function withoutClients(plan: TeamPlan, clients: string[]): TeamPlan {
+/** Puts "the client" where one of these names stands. */
+export function withoutNames(clients: string[]): (s: string) => string {
   const names = clients.filter(Boolean).toSorted((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"));
   const named = names.length ? new RegExp(`${PLACE}(?:${names.join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
+  return (s) => (named ? s.replace(named, "the client") : s);
+}
+/** Takes out of a team's texts what can point at a client: the names of the home's clients, links and email addresses. */
+export function withoutClients(plan: TeamPlan, clients: string[]): TeamPlan {
+  const hide = withoutNames(clients);
   const clean = (s: string) => {
     const t = s.replace(/\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi, "[a link]").replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[an email address]");
-    return named ? t.replace(named, "the client") : t;
+    return hide(t);
   };
   const all = <T>(v: T): T => (typeof v === "string" ? clean(v) : Array.isArray(v) ? v.map(all) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, all(x)])) : v) as T;
   return all(plan);

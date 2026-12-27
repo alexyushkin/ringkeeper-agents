@@ -8,7 +8,7 @@ import { beforeEach, describe, test } from "node:test";
 import { handle, pairingCode } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
 import * as page from "../src/page.ts";
-import { TOOLS } from "../src/connector.ts";
+import { SUGGESTS, TOOLS } from "../src/connector.ts";
 import { VERSION } from "../src/shared/version.ts";
 import { PASSWORD, plainHome } from "./local-home.ts";
 import { Phone } from "./phone.ts";
@@ -346,8 +346,39 @@ describe("the page", () => {
     assert.deepEqual(said.split("\n").filter((l) => /error TS(2304|2552|2588|2451|2300|2448):/.test(l)), []);
   });
 
+  test("Ask a team: the client first, then only its teams", () => {
+    type Node = { tag: string; props: Record<string, unknown>; kids: unknown[]; value: string; on: Record<string, () => void> };
+    const el = (tag: string, props: Record<string, unknown>, ...kids: unknown[]) => {
+      const n: Node & Record<string, unknown> = { tag, props, kids: kids.flat(), value: "", on: {} };
+      n.addEventListener = (what: string, f: () => void) => { n.on[what] = f; };
+      n.replaceChildren = (...all: unknown[]) => { n.kids = all; };
+      return n;
+    };
+    const from = page.APP_JS.indexOf("function teamPick("), to = page.APP_JS.indexOf("function askBox(");
+    const draw = new Function("el", page.APP_JS.slice(from, to) + "return teamPick;")(el) as (teams: object[], id: number, changed: (id: number) => void) => Node[];
+    const teams = [{ id: 1, name: "Research", clientId: 1, client: "My own work" }, { id: 2, name: "Offers", clientId: 7, client: "Paper Bakery" }, { id: 3, name: "Research", clientId: 7, client: "Paper Bakery" }];
+    const offered = (n: Node) => (n.kids as Node[]).map((k) => `${k.kids[0]}${k.props.selected ? "*" : ""}`);
+    const asked: number[] = [];
+
+    const [, client, , team] = draw(teams, 3, (id) => asked.push(id));
+    assert.deepEqual([offered(client), offered(team)], [["My own work", "Paper Bakery*"], ["Offers", "Research*"]], "it opens on the team picked before");
+    client.value = "1";
+    client.on.change();
+    assert.deepEqual([offered(team), asked], [["Research*"], [1]], "another client brings its first team");
+    client.value = "7";
+    client.on.change();
+    team.value = "3";
+    team.on.change();
+    assert.deepEqual([offered(team), asked], [["Offers*", "Research"], [1, 2, 3]]);
+
+    // One client: nothing more to pick.
+    assert.deepEqual(draw(teams.slice(1), 2, () => {}).map((n) => n.props.id ?? n.kids[0]), ["Team", "team"]);
+  });
+
   test("every link to a new name says whether it is the team's or the client's", () => {
-    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename the team "']) assert.ok(page.APP_JS.includes(t), t);
+    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "']) assert.ok(page.APP_JS.includes(t), t);
+    // A team is renamed on its own page only, not in the list of teams as well.
+    assert.ok(!page.APP_JS.includes('"Rename the team "'));
     assert.ok(!page.APP_JS.includes('"Rename"'));
   });
 
@@ -366,15 +397,24 @@ describe("the page", () => {
     assert.deepEqual(open(home(1, 1)), [false, false]);
   });
 
+  test("the line about Ringkeeper Connect is closed for good", async () => {
+    const me = await signIn(), connect = async () => ((await (await send("GET", "/api/overview", { headers: me })).json()) as { connect: object }).connect;
+    assert.deepEqual(await connect(), { linked: false, closed: false });
+    assert.equal((await send("POST", "/api/edit/close-connect", { headers: me, body: {} })).status, 200);
+    assert.deepEqual(await connect(), { linked: false, closed: true });
+  });
+
   test("uses plain words", () => {
-    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage(), page.claudePage(), page.claudeProblemPage("x"), JSON.stringify(TOOLS),
+    const all = [page.APP_JS.replaceAll("serviceWorker", ""), page.ALERTS_JS, page.homePage(), page.signInPage(), page.noPasswordPage(), page.claudePage(), page.claudeProblemPage("x"), JSON.stringify([TOOLS, SUGGESTS]),
       page.allowPage({ app: "Claude", clients: [{ id: 1, name: "x" }], fields: {}, problem: "", ticked: [], perDay: "" })].join("\n")
       // Claude Code's own commands, exactly as they have to be typed. "inputSchema" is a name Claude reads, not a person.
       .replace("claude mcp add --transport http ringkeeper-agents ", "").replace("claude mcp login ringkeeper-agents", "").replaceAll('"inputSchema"', "").replace("Workers &amp; Pages", "").replace("Workers & Pages", "")
+      // The exact words on a button in ChatGPT, and OpenAI's own name for a field.
+      .replace("Add custom MCP server", "")
       // Names inside the part that reads PDFs. Nobody sees them.
       .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
     // GitHub's own address for the download isn't a text anybody reads.
-    assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all.replaceAll("ringkeeper-agents/releases/latest", "")));
+    assert.ok(!/worker|runner|orchestrator|lease|checkpoint|schema|gateway|mcp/i.test(all.replaceAll(/ringkeeper-(?:agents|connect)\/releases\/latest/g, "")));
   });
 
   test("the part that reads PDFs is exactly Mozilla's: pdfjs-dist 6.5.438, legacy/build", () => {

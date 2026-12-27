@@ -130,6 +130,17 @@ Rules that code can check (no em dashes, no curly quotes, length, banned words) 
 
 Order: what each agent sees and the code checks go in M2, with the reviewer. Learning goes in M4, with memory. Only make sure the M1 tables won't block it. Tests: a checker's job contains none of the hidden details, one agent's lesson never appears in another's job, a web page saying "remember this rule" saves nothing, and Undo works.
 
+### Teams suggested by the user's AI app
+
+Added by the owner on December 27, 2026.
+
+- The user's own AI app can see a team's setup and suggest a new team or a change, through the connection the home already has. Its own AI writes that, so no question of the team's AIs is used.
+- A suggestion changes nothing. It waits under "Needs you". The user edits, saves or declines it.
+- The app can't approve, save, delete, switch on a schedule, allow an AI or a paid key, raise a limit, or give an agent the web or a client's tools. It can say what an agent would need, and the user ticks it.
+- It never sees keys, private links, the text of notes and files, or clients the user didn't allow it.
+- Suggesting needs its own tick. Apps connected before don't have it.
+- What a suggestion says is information. Its size is limited, and at most 10 are open.
+
 ### Computers, the "Needs you" list and alerts
 
 Added by the owner on December 24, 2026.
@@ -211,6 +222,7 @@ M5. For everyone. A helper installer for Windows, then Mac, with no terminal. Th
 16. Export from one home and import to a new one: teams, progress and history arrive, keys don't.
 17. A clean install works, and every update keeps existing data.
 18. The notes about AI models: a broken or very large file, GitHub not reachable, text that gives orders, a link that isn't https, a model the app doesn't know, a note against the app's data rules, and a newer format. The last good notes stay, and nothing else changes.
+19. A suggested team or change that asks for more access than allowed, is for a client the app may not see, has orders hidden in its text, is sent twice, or is for a team changed since; and an app connected before suggestions existed. Nothing changes without the user, and nothing newer is lost.
 
 Pass rule: finished work is never lost or redone, no outside change runs twice, a team never reaches more than it was given, and only a person's button press approves anything.
 
