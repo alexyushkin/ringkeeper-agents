@@ -90,7 +90,10 @@ label{display:block;margin-bottom:.25rem}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
 select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
 .buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.finder{position:relative}.finder::after{content:"";position:absolute;right:1rem;top:1.1rem;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}.finder input{padding-right:2.5rem;min-height:2.75rem}.finder ul{position:absolute;z-index:1;left:0;right:0;top:3rem;max-height:17rem;overflow:auto;background:var(--card);border:1px solid var(--soft);border-radius:8px;box-shadow:0 4px 14px #0005}.finder li,.finder li:first-child{display:flex;justify-content:space-between;gap:.75rem;align-items:center;min-height:2.75rem;padding:.4rem .7rem;cursor:pointer}.finder li[aria-selected=true],.finder li[role]:hover{background:var(--bg)}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}fieldset{border:1px solid var(--line);border-radius:.6rem;margin:0 0 .75rem;padding:.25rem .9rem .5rem}
-.speak{display:flex;gap:.75rem;align-items:center;margin-bottom:.75rem}.speak button{flex:none}
+.field{background:var(--bg);border:1px solid var(--soft);border-radius:8px}.field textarea{display:block;border:0;margin:0;background:none}.field textarea:focus-visible{outline:none}.field:has(textarea:focus-visible){outline:3px solid var(--main);outline-offset:2px}.field+.hint{margin:.35rem 0 .5rem}
+.tools{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;padding:0 .4rem .4rem .7rem}.tools button{flex:none;display:grid;place-items:center;width:2.75rem;padding:0;border-radius:50%;border-color:transparent}.tools button:hover{background:var(--card)}.tools svg{width:1.5rem;height:1.5rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tools .drop,.bars{display:none}
+.hears .drop{display:grid}.hears .mic,.hears .mic:hover{background:var(--main);color:var(--card)}.hears .mic svg{fill:currentColor}.hears .bars,.works .bars{display:flex}.bars{flex:1;min-width:0;height:1.9rem;overflow:hidden;align-items:center;justify-content:flex-end;gap:3px}.bars i{flex:none;width:3px;height:100%;border-radius:2px;background:var(--main);transform:scaleY(.1)}
+.works .bars i{animation:works 1.2s ease-in-out infinite}.works .bars i:nth-child(4n+1){animation-delay:.15s}.works .bars i:nth-child(4n+2){animation-delay:.3s}.works .bars i:nth-child(4n+3){animation-delay:.45s}@keyframes works{50%{transform:scaleY(.6)}}@media(prefers-reduced-motion:reduce){.works .bars i{animation:none}}
 .check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem;margin:0}.check input{width:1.3rem;height:1.3rem;margin:0;flex:none;accent-color:var(--main)}.check+.hint{margin-top:0}
 .decide{border-left:4px solid var(--bad);padding-left:.75rem;margin:.5rem 0}
 a.button{display:inline-flex;align-items:center;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);color:inherit;text-decoration:none}
@@ -681,7 +684,7 @@ function teamPick(teams, id, changed) {
   return [el("label", { for: "team" }, several ? "Team. Type a part of its name or its client's" : "Team"), finder(team)];
 }
 
-const SPEAK = "Your own Cloudflare account turns it into text and keeps no recording. You can change the text before you ask the team.";
+const SPEAK = "Type, or press the microphone and speak. Your own Cloudflare account turns it into text and keeps no recording.";
 /** A recording is going on, or its text is on the way. */
 let speaking = false;
 /** What was recorded, as the home takes it: a WAV file with one channel at 16,000 a second, in base64. At most two minutes. */
@@ -694,45 +697,78 @@ async function soundOf(blob) {
   for (let i = 0; i < n; i++) { let x = 0; for (const c of all) x += c[i]; v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x / all.length)) * 32767, true); }
   return new Promise((done, no) => { const r = new FileReader(); r.onload = () => done(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(new Blob([v.buffer])); });
 }
-/** Press Speak, talk, press Stop: the text goes to the end of what is in the box. Nothing is sent to a team by that. */
-function speakLine() {
-  if (!navigator.mediaDevices || !window.MediaRecorder || !window.OfflineAudioContext) return null;
-  const line = el("span", { class: "soft", role: "status" }, SPEAK), b = el("button", { type: "button" }, "Speak");
-  let going = null;
-  const over = (text) => { going = null; speaking = false; b.disabled = false; b.textContent = "Speak"; line.textContent = text; };
-  b.onclick = async () => {
+/** The microphone, the square and the cross: lines on a field of 24 by 24. */
+const icon = (lines) => {
+  const make = (tag, all) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(all)) n.setAttribute(k, v); return n; };
+  const s = make("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  s.append(make("path", { d: lines }));
+  return s;
+};
+const MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", SQUARE = "M7 7h10v10H7z", CROSS = "M6 6l12 12M18 6L6 18";
+/** The box with a microphone in it. While the user talks, bars show how loud it is. The text goes to the end of what is in the box. Nothing is sent to a team by that. busy: hears when a recording starts and ends. */
+function talkField(box, busy) {
+  if (!navigator.mediaDevices || !window.MediaRecorder || !window.OfflineAudioContext) return box;
+  const line = el("p", { class: "hint", role: "status" }, SPEAK), bars = el("span", { class: "bars", "aria-hidden": "true" }, Array.from({ length: 120 }, () => el("i"))), time = el("span", { class: "soft", "aria-hidden": "true" });
+  const mic = el("button", { type: "button", class: "mic" }), drop = el("button", { type: "button", class: "drop", "aria-label": "Throw the recording away", title: "Throw the recording away" }, icon(CROSS));
+  const field = el("div", { class: "field" }, box, el("div", { class: "tools" }, bars, time, drop, mic));
+  let going = null, thrown = false;
+  // "": waiting for a press. hears: recording. works: the text is on its way.
+  const turn = (to, said, clock) => {
+    field.className = "field " + to; line.textContent = said; time.textContent = clock || "";
+    const name = to === "hears" ? "Done speaking" : "Speak instead of typing";
+    mic.replaceChildren(icon(to === "hears" ? SQUARE : MIC)); mic.setAttribute("aria-label", name); mic.title = name;
+  };
+  const over = (text) => { going = null; speaking = false; mic.disabled = false; turn("", text); busy(false); };
+  turn("", SPEAK);
+  drop.onclick = () => { if (!going) return; thrown = true; going.stop(); mic.focus(); };
+  field.addEventListener("keydown", (e) => { if (e.key === "Escape" && going) drop.onclick(); });
+  mic.onclick = async () => {
     if (going) return going.stop();
     if (speaking) return;
-    speaking = true; b.disabled = true;
+    speaking = true; thrown = false; mic.disabled = true; busy(true); line.textContent = "Allow the microphone if your browser asks.";
     let sound;
     try { sound = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch (e) { return over(e.name === "NotFoundError" ? "No microphone was found on this device." : "This page may not use the microphone. Allow it for this address in your browser's settings, then press Speak again."); }
-    const parts = [], began = Date.now(), r = new MediaRecorder(sound);
+    catch (e) { return over(e.name === "NotFoundError" ? "No microphone was found on this device." : "This page may not use the microphone. Allow it for this address in your browser's settings, then press the microphone again."); }
+    const parts = [], began = Date.now(), r = new MediaRecorder(sound), loud = Array(120).fill(0);
+    // Only for the bars. Where this doesn't work, they stay flat and the recording goes on.
+    let ears = null, meter = null, wave = null, most = 0, silent = false;
+    try { ears = new AudioContext(); meter = ears.createAnalyser(); meter.fftSize = 1024; wave = new Float32Array(1024); ears.createMediaStreamSource(sound).connect(meter); ears.resume().catch(() => {}); } catch { meter = null; }
+    const LISTENS = "Listening. Press the square when you are done, or the cross to throw it away.";
     const tell = () => {
-      const s = Math.floor((Date.now() - began) / 1000);
+      const gone = Date.now() - began, s = Math.floor(gone / 1000);
       // The user went to another page, or it was two minutes.
-      if (!b.isConnected || s >= 120) return r.state === "recording" && r.stop();
-      line.textContent = "Listening, " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + " of 2:00. Press Stop when you are done.";
+      if (!mic.isConnected || s >= 120) return r.state === "recording" && r.stop();
+      time.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      if (!meter || ears.state !== "running") return;
+      meter.getFloatTimeDomainData(wave);
+      let sum = 0;
+      for (const x of wave) sum += x * x;
+      const now = Math.sqrt(sum / wave.length);
+      most = Math.max(most, now); loud.shift(); loud.push(now);
+      loud.forEach((x, i) => { bars.children[i].style.transform = "scaleY(" + Math.max(.1, Math.min(1, Math.sqrt(x) * 2.2)).toFixed(2) + ")"; });
+      if (silent !== (gone > 3000 && most < .002)) { silent = !silent; line.textContent = silent ? "No sound is coming in. Check your microphone." : LISTENS; }
     };
-    const tick = setInterval(tell, 250);
+    const tick = setInterval(tell, 80);
     r.ondataavailable = (e) => parts.push(e.data);
     r.onstop = async () => {
       clearInterval(tick);
       for (const t of sound.getTracks()) t.stop();
+      if (ears) ears.close().catch(() => {});
+      for (const b of bars.children) b.style.transform = "";
       going = null;
-      if (!b.isConnected) return over("");
-      b.disabled = true; b.textContent = "Speak"; line.textContent = "Turning it into text…";
+      if (thrown || !mic.isConnected) return over(SPEAK);
+      mic.disabled = true; turn("works", "Your words will be in the box in a moment.", "Turning it into text\u2026");
       try {
         const { text } = await api("hear", await soundOf(new Blob(parts, { type: r.mimeType })));
         draft = ((draft.trim() ? draft.trimEnd() + " " : "") + text).slice(0, 10000);
         const now = document.getElementById("ask");
-        if (now) now.value = draft;
-        over("The text is in the box. Look it over before you ask the team.");
+        if (now) { now.value = draft; now.scrollTop = now.scrollHeight; }
+        over("Look the text over before you ask the team.");
       } catch (e) { over(e.message); }
     };
-    going = r; r.start(); b.disabled = false; b.textContent = "Stop"; tell();
+    going = r; r.start(); mic.disabled = false; turn("hears", LISTENS); tell();
   };
-  return el("div", { class: "speak" }, b, line);
+  return el("div", {}, field, line);
 }
 
 function askBox(o) {
@@ -760,7 +796,7 @@ function askBox(o) {
     go.disabled = false;
   } }, "Ask the team");
   return el("section", {}, el("h2", {}, "Ask a team"), ...pick, about,
-    el("label", { for: "ask" }, "What should the team do?"), box, o.hears ? speakLine() : null,
+    el("label", { for: "ask" }, "What should the team do?"), o.hears ? talkField(box, (on) => { go.disabled = on; }) : box,
     el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT),
     el("label", { class: "check", for: "alone" }, self, "Finish without me"), el("p", { class: "hint" }, ALONE), go);
 }

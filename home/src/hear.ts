@@ -28,7 +28,7 @@ export function secondsOf(sound: string): number {
   const word = (at: number) => String.fromCharCode(...[0, 1, 2, 3].map((i) => head.getUint8(at + i)));
   if (word(0) !== "RIFF" || word(8) !== "WAVE" || word(36) !== "data" || head.getUint16(20, true) !== 1 || head.getUint16(22, true) !== 1 || head.getUint32(24, true) !== RATE || head.getUint16(34, true) !== 16) throw bad();
   const seconds = ((sound.length * 3) / 4 - (/=*$/.exec(sound.slice(-2))![0].length) - HEAD) / A_SECOND;
-  if (seconds < 0.3) throw new Problem("That was too short. Press Speak, talk, then press Stop.");
+  if (seconds < 0.3) throw new Problem("That was too short. Press the microphone, talk, then press the square.");
   return seconds;
 }
 
