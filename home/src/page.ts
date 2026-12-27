@@ -89,7 +89,7 @@ li{padding:.7rem 0;border-top:1px solid var(--line)}li:first-child{border-top:0;
 label{display:block;margin-bottom:.25rem}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
 select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
-.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}fieldset{border:1px solid var(--line);border-radius:.6rem;margin:0 0 .75rem;padding:.25rem .9rem .5rem}
+.buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.finder{position:relative}.finder::after{content:"";position:absolute;right:1rem;top:1.1rem;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}.finder input{padding-right:2.5rem;min-height:2.75rem}.finder ul{position:absolute;z-index:1;left:0;right:0;top:3rem;max-height:17rem;overflow:auto;background:var(--card);border:1px solid var(--soft);border-radius:8px;box-shadow:0 4px 14px #0005}.finder li,.finder li:first-child{display:flex;justify-content:space-between;gap:.75rem;align-items:center;min-height:2.75rem;padding:.4rem .7rem;cursor:pointer}.finder li[aria-selected=true],.finder li[role]:hover{background:var(--bg)}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}fieldset{border:1px solid var(--line);border-radius:.6rem;margin:0 0 .75rem;padding:.25rem .9rem .5rem}
 .check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem;margin:0}.check input{width:1.3rem;height:1.3rem;margin:0;flex:none;accent-color:var(--main)}.check+.hint{margin-top:0}
 .decide{border-left:4px solid var(--bad);padding-left:.75rem;margin:.5rem 0}
 a.button{display:inline-flex;align-items:center;min-height:2.75rem;padding:.4rem 1rem;border-radius:8px;border:1px solid var(--soft);color:inherit;text-decoration:none}
@@ -625,16 +625,53 @@ const button = (href, text) => el("a", { class: "button", href }, text);
 const URGENT = "If an AI has a problem, its backup goes on at once. Otherwise that AI is tried again for 10 minutes first.";
 let urgent = false;
 /** Which team to ask. With more than one client, the client is picked first, and only its teams are offered. */
+const plainLetters = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** What has every typed word in its name or in the client's. A choice such as "A new client" is always there. */
+const matching = (all, typed) => { const words = plainLetters(typed).split(/\s+/).filter(Boolean); return all.filter((o) => o.value === "new" || words.every((w) => plainLetters(o.text + " " + o.more).includes(w))); };
+
+/** A drop-down to type in: it shows only what fits. The list itself stays behind it, so whoever reads its value finds it as before. */
+function finder(pick) {
+  const all = [...pick.options].map((o) => ({ value: o.value, text: o.text, more: o.dataset.more || "" })), id = pick.id;
+  const chosen = () => { const o = all.find((x) => x.value === pick.value); return o ? o.text + (o.more ? ", for " + o.more : "") : ""; };
+  let fits = [], at = -1;
+  const box = el("input", { id, type: "text", role: "combobox", autocomplete: "off", spellcheck: "false", "aria-expanded": "false", "aria-controls": id + "-list", "aria-autocomplete": "list" });
+  const menu = el("ul", { id: id + "-list", role: "listbox", hidden: true, onmousedown: (e) => e.preventDefault() });
+  const mark = (n) => {
+    at = n;
+    [...menu.children].forEach((li, k) => { if (li.id) li.setAttribute("aria-selected", String(k === n)); });
+    if (n < 0) return box.removeAttribute("aria-activedescendant");
+    box.setAttribute("aria-activedescendant", id + "-" + n);
+    menu.children[n].scrollIntoView({ block: "nearest" });
+  };
+  const close = () => { menu.hidden = true; box.setAttribute("aria-expanded", "false"); box.removeAttribute("aria-activedescendant"); box.value = chosen(); };
+  const take = (o) => { pick.value = o.value; close(); pick.dispatchEvent(new Event("change")); };
+  const open = (typed) => {
+    fits = matching(all, typed);
+    menu.replaceChildren(...fits.map((o, n) => el("li", { id: id + "-" + n, role: "option", onclick: () => take(o) }, o.text, o.more ? el("span", { class: "soft" }, o.more) : null)), ...(fits.length ? [] : [el("li", { class: "soft" }, "Nothing fits. Type less, or another name.")]));
+    menu.hidden = false;
+    box.setAttribute("aria-expanded", "true");
+    mark(typed ? (fits.length ? 0 : -1) : fits.findIndex((o) => o.value === pick.value));
+  };
+  box.addEventListener("focus", () => { open(""); box.select(); });
+  box.addEventListener("click", () => { if (menu.hidden) { open(""); box.select(); } });
+  box.addEventListener("input", () => open(box.value));
+  box.addEventListener("blur", close);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (menu.hidden) open(""); else if (fits.length) mark((at + (e.key === "ArrowDown" ? 1 : -1) + fits.length) % fits.length); }
+    else if (e.key === "Enter" && !menu.hidden) { e.preventDefault(); if (fits[at]) take(fits[at]); }
+    else if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); close(); }
+  });
+  pick.removeAttribute("id");
+  pick.hidden = true;
+  box.value = chosen();
+  return el("div", { class: "finder" }, box, menu, pick);
+}
+
+/** One box for all teams. It finds them by their own name and by their client's. */
 function teamPick(teams, id, changed) {
-  const clients = [...new Map(teams.map((t) => [t.clientId, t.client]))], of = (c) => teams.filter((t) => t.clientId === c);
-  let now = teams.find((t) => t.id === id).clientId;
-  const team = el("select", { id: "team" });
-  const fill = (chosen) => team.replaceChildren(...of(now).map((t) => el("option", { value: t.id, selected: t.id === chosen }, t.name)));
-  fill(id);
-  team.addEventListener("change", () => changed(Number(team.value)));
-  const client = el("select", { id: "ask-client" }, clients.map(([c, name]) => el("option", { value: c, selected: c === now }, name)));
-  client.addEventListener("change", () => { now = Number(client.value); const first = of(now)[0].id; fill(first); changed(first); });
-  return [clients.length > 1 ? [el("label", { for: "ask-client" }, "Client or project"), client] : [], el("label", { for: "team" }, "Team"), team].flat();
+  const several = new Set(teams.map((t) => t.clientId)).size > 1;
+  const team = el("select", { id: "team", onchange: () => changed(Number(team.value)) }, teams.map((t) => el("option", { value: t.id, selected: t.id === id, "data-more": several ? t.client : null }, t.name)));
+  return [el("label", { for: "team" }, several ? "Team. Type a part of its name or its client's" : "Team"), finder(team)];
 }
 
 function askBox(o) {
@@ -677,7 +714,7 @@ function teamList(o) {
       return el("details", { class: "client", open, ontoggle: (e) => { if (e.target.open !== open || folds.has(c.id)) folds.set(c.id, e.target.open); } },
         el("summary", {}, el("h3", {}, c.name), el("span", { class: "soft" }, mine.length ? plural(mine.length, "team") : "No team yet")),
         el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("a", { href: "#/team/" + t.id }, t.name), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
-        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": "Rename the client " + c.name }, "Rename client"))));
+        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": (c.own ? "Rename the client " : "Rename or delete the client ") + c.name }, c.own ? "Rename client" : "Rename or delete client"))));
     }),
     el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
 }
@@ -698,7 +735,8 @@ function teamPage(t) {
     el("div", { class: "col" },
       el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "Client or project: " + t.client.name),
         t.mixed ? el("p", {}, el("strong", {}, "Good to know: "), list(t.mixed.web) + (t.mixed.web.length > 1 ? " read" : " reads") + " the web, and " + (t.mixed.client.length ? list(t.mixed.client) + " can look into the client's tools." : "a list of this team holds the client's data.") + " Your home never gives results, notes or rows with the client's data to who reads the web. But the lead sees both and writes the jobs in its own words, so it could still pass something on. Two teams keep it fully apart.") : null,
-        el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"), button(at + "/name", "Rename team"))),
+        el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"), button(at + "/name", "Rename team"),
+          el("button", { class: "quiet", onclick: ask("Delete the team " + t.name + "? Its schedules, notes, files and lists are deleted too, and that can't be undone. Its finished work stays in your home, and you can delete that work by itself.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Delete team"))),
       el("section", {}, el("h2", {}, "Who is in it"), el("ul", {}, t.agents.map((a) => el("li", {},
         el("div", { class: "row" }, el("h3", {}, a.name), el("span", { class: "soft" }, ({ lead: "Lead", reviewer: "Reviewer" })[a.role] || "Member")),
         el("p", {}, a.instructions + (a.instructions.length === 300 ? "…" : "")),
@@ -731,8 +769,7 @@ function teamPage(t) {
         t.notHere.length ? el("p", { class: "soft" }, "Never for a client: " + t.notHere.join(", ") + ". They may learn from what they get.") : null,
         t.ais.some((x) => x.on || x.by.length) ? el("details", {}, el("summary", {}, "Where the team's data goes"), t.ais.filter((x) => x.on || x.by.length).map((x) => el("p", {}, el("b", {}, x.ai + ". "), x.data)), el("p", { class: "soft" }, "By the vendors' own pages, checked on " + t.dataChecked + ".")) : null,
         el("div", { class: "buttons" }, button(at + "/settings", "Change name, limits and AIs"),
-          button(at + "/file", "Save as a file"),
-          el("button", { class: "quiet", onclick: ask("Remove the team " + t.name + "? Its finished work stays in your home.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Remove team")))));
+          button(at + "/file", "Save as a file")))));
 }
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -793,7 +830,7 @@ function startForm(t, id) {
 
 function afterForm(t, s) {
   form(s ? "Change what starts " + t.name : "Start " + t.name + " after another team", "#/team/" + t.id, "Save", [
-    { name: "after", label: "Start when this team is done", value: s ? String(s.after.id) : "", options: t.sisters.map((x) => ({ value: String(x.id), text: x.name })), hint: "Only teams of " + t.client.name + ". It counts when that team gives its answer, not when it is stopped or reaches a limit." },
+    { name: "after", find: true, label: "Start when this team is done", value: s ? String(s.after.id) : "", options: t.sisters.map((x) => ({ value: String(x.id), text: x.name })), hint: "Only teams of " + t.client.name + ". It counts when that team gives its answer, not when it is stopped or reaches a limit." },
     { name: "handOver", type: "checkbox", label: "Its answer goes along", value: s ? s.handOver : false, hint: "Then this team reads what that one was asked and its final answer, and nothing else of its work. If that work read from Google, its answer has to stay there, and this team doesn't start." },
     { name: "request", label: "What should " + t.name + " do each time?", long: true, max: 10000, value: s && s.request, hint: "For example: write a post from what the research found." },
     { name: "perDay", label: "Most starts in 24 hours", type: "number", min: 1, most: 100, value: s ? s.perDay : 10, hint: "Each start uses up your AI plan. More wait in line for the next day." },
@@ -1005,7 +1042,7 @@ function documentPage(d) {
     el("section", {}, el("h2", {}, "Sharing"),
       d.sharedTeams.length ? el("ul", {}, d.sharedTeams.map((t) => el("li", {}, el("div", { class: "row" }, el("span", {}, t.name + " can read it"),
         el("button", { onclick: ask("Take this back from " + t.name + "? No job gets it from now on. One that is being worked on right now may have read it.", () => api("edit/take-back", { team: d.team.id, id: d.id, to: t.id })), "aria-label": "Take back from " + t.name }, "Take back"))))) : el("p", {}, "Only " + d.team.name + " can read it."),
-      d.canShareWith.length ? [el("label", { for: "share-with" }, "Share with another team of the same client"), pick,
+      d.canShareWith.length ? [el("label", { for: "share-with" }, "Share with another team of the same client"), finder(pick),
         el("button", { onclick: act(() => api("edit/share", { team: d.team.id, id: d.id, to: Number(pick.value) })) }, "Share"),
         el("p", { class: "soft" }, "It can read this " + what + ", also after you change it. It can't change it or pass it on.")] : d.sharedTeams.length ? null : el("p", { class: "soft" }, "This client has no other team to share it with.")),
     what === "picture" ? el("section", {}, el("h2", {}, "The picture"), el("p", { class: "answer" }, d.text), el("img", { src: "/api/teams/" + d.team.id + "/documents/" + d.id + "/picture?v=" + d.version, alt: d.text }))
@@ -1199,7 +1236,7 @@ function form(title, back, saveText, fields, save, more) {
       : el(f.long ? "textarea" : "input", f.long ? { ...props, type: null, class: "tall" } : props);
     if (!f.options && f.type !== "checkbox" && f.type !== "file") node.value = f.value == null ? "" : f.value;
     inputs[f.name] = node;
-    const line = el("div", {}, f.type === "checkbox" ? el("label", { class: "check", for: id }, node, f.label) : [el("label", { for: id }, f.label), node], f.hint ? el("p", { class: "hint" }, f.hint) : null);
+    const line = el("div", {}, f.type === "checkbox" ? el("label", { class: "check", for: id }, node, f.label) : [el("label", { for: id }, f.label), f.find ? finder(node) : node], f.hint ? el("p", { class: "hint" }, f.hint) : null);
     if (f.when) seen(f, line);
     return place(f, line);
   });
@@ -1220,7 +1257,7 @@ function form(title, back, saveText, fields, save, more) {
 let addFor = null;
 const teamFor = (o) => addFor === "new" || o.clients.some((c) => c.id === addFor) ? addFor : o.clients[0].id;
 const clientFields = (o) => [
-  { name: "client", label: "Which client or project is it for?", hint: "A team works for one client or project, and that can't be changed later.", value: String(teamFor(o)), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
+  { name: "client", find: true, label: "Which client or project is it for?", hint: "A team works for one client or project, and that can't be changed later.", value: String(teamFor(o)), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
   { name: "newClient", label: "The new client's name", max: 60, optional: true, after: "client", when: (i) => i.client.value === "new" },
 ];
 const forClient = (v) => v.client === "new" ? { newClient: v.newClient } : { client: Number(v.client) };
@@ -1261,7 +1298,7 @@ function newTeamPage(o, ready) {
     catch (e) { say(e.message); file.value = ""; window.scrollTo(0, 0); }
   } });
   main.replaceChildren(el("div", { class: "col" },
-    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Which client or project is it for?"), who, freshLine,
+    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Which client or project is it for?"), finder(who), freshLine,
       el("p", { class: "hint" }, "One of your computers asks its AI once and proposes the lead, the members, their jobs and the limits. You change what you like and save it."), el("div", { class: "buttons" }, go)),
     el("section", {}, el("h2", {}, "Start empty"), el("p", {}, "A lead and one member. You write the rest."), el("div", { class: "buttons" }, button("#/new-team/empty", "Start empty")))),
   el("div", { class: "col" }, el("section", {}, el("h2", {}, "Start with a ready team"), el("ul", {}, Object.entries(ready).map(([id, p]) => el("li", {}, el("h3", {}, p.name), el("p", {}, p.about), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/ready/" + id, "aria-label": "Look at " + p.name }, "Look at it")))))),
@@ -1374,8 +1411,10 @@ function filePage(id, plan) {
 function clientForm(o, id) {
   const c = o.clients.find((x) => x.id === id);
   if (!c) throw new Error("That client isn't here any more.");
-  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client or project", max: 60, value: c.name, hint: c.own ? "Your home came with this one for your own work, so it can't be removed. A client can have a place of its own: press New client or project on the first page." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
-    c.own ? [] : [el("section", {}, el("button", { class: "quiet", onclick: ask("Remove " + c.name + "?", async () => { await api("edit/remove-client", { id }); location.hash = "#/"; }) }, "Remove this client"))]);
+  const n = o.teams.filter((t) => t.clientId === id).length;
+  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client or project", max: 60, value: c.name, hint: c.own ? "Your home came with this one for your own work, so it can't be deleted. A client can have a place of its own: press New client or project on the first page." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
+    c.own ? [] : [el("section", {}, el("h2", {}, "Delete this client or project"), el("p", {}, (n ? "This also deletes its " + plural(n, "team") + ", with " + (n > 1 ? "their" : "its") + " schedules, notes, files and lists. " : "") + "Finished work stays in your home, and you can delete that work by itself."),
+      el("div", { class: "buttons" }, el("button", { onclick: ask("Delete " + c.name + (n ? " and its " + plural(n, "team") : "") + "? That can't be undone.", async () => { await api("edit/remove-client", { id }); location.hash = "#/"; }) }, "Delete " + c.name)))]);
 }
 
 const teamNameForm = (t) => form("Rename team", "#/team/" + t.id, "Save", [
@@ -1566,7 +1605,7 @@ function skillForm(t, a, id) {
 }
 
 function copyForm(t, a, o) {
-  form("Copy " + a.name, "#/team/" + t.id, "Copy", [{ name: "to", label: "To which team?", value: String(t.id), options: o.teams.map((x) => ({ value: String(x.id), text: x.name + ", for " + x.client })),
+  form("Copy " + a.name, "#/team/" + t.id, "Copy", [{ name: "to", find: true, label: "To which team?", value: String(t.id), options: o.teams.map((x) => ({ value: String(x.id), text: x.name + ", for " + x.client })),
     hint: "Copies the instructions and skills, nothing else. Look through them first if the other team is for another client." }],
   async (v) => { await api("edit/copy-agent", { team: t.id, id: a.id, to: Number(v.to) }); return "#/team/" + v.to; });
 }

@@ -492,7 +492,7 @@ export class Teams {
   /** Keeps what a computer says it can reach, in place of what it said before. True if anything is different. */
   linksFrom(helper: number, sent: ToolReport | undefined): boolean {
     const all = Array.isArray(sent?.links) ? sent.links.slice(0, 100) : [];
-    const clients = new Set(this.sql("SELECT id FROM clients").map((c) => Number(c.id)));
+    const clients = new Set(this.sql("SELECT id FROM clients WHERE removed = 0").map((c) => Number(c.id)));
     const count = (v: unknown) => (typeof v === "number" && v > 0 ? Math.floor(v) : 0);
     const now = new Map<number, string>();
     for (const l of all) {
@@ -693,7 +693,7 @@ export class Teams {
   private saveClient(sent: Sent): { id: number } {
     const name = named(sent.name, "The client's name");
     const id = sent.id === undefined ? null : this.client(sent.id);
-    const taken = this.sql("SELECT id, name FROM clients").find((c) => same(c.name, name) && Number(c.id) !== id);
+    const taken = this.sql("SELECT id, name FROM clients WHERE removed = 0").find((c) => same(c.name, name) && Number(c.id) !== id);
     if (taken) throw new Problem(`There is already a client called ${taken.name}.`);
     if (id === null) return { id: Number(this.sql("INSERT INTO clients (name) VALUES (?) RETURNING id", name)[0].id) };
     this.sql("UPDATE clients SET name = ? WHERE id = ?", name, id);
@@ -702,13 +702,14 @@ export class Teams {
 
   private removeClient(sent: Sent): { id: number } {
     const id = this.client(sent.id);
-    if (Number(this.sql("SELECT own FROM clients WHERE id = ?", id)[0].own)) throw new Problem("Your own work can't be removed.");
-    // Removed teams count too: their finished work still belongs to this client.
-    if (this.sql("SELECT 1 FROM teams WHERE client_id = ? LIMIT 1", id).length) throw new Problem("This client has or had a team, so it stays with that team's work.");
+    if (Number(this.sql("SELECT own FROM clients WHERE id = ?", id)[0].own)) throw new Problem("Your own work can't be deleted.");
+    for (const t of this.sql("SELECT id FROM teams WHERE client_id = ? AND removed = 0", id)) this.removeTeam({ team: Number(t.id) });
     this.sql("DELETE FROM links WHERE client_id = ?", id);
     this.sql("DELETE FROM ties WHERE what = 'connection' AND id = ?", id);
     this.sql("DELETE FROM accounts WHERE client_id = ?", id);
-    this.sql("DELETE FROM clients WHERE id = ?", id);
+    // Finished work, also of teams deleted before, still belongs to this client. So the client stays behind it, out of sight.
+    if (this.sql("SELECT 1 FROM teams WHERE client_id = ? LIMIT 1", id).length) this.sql("UPDATE clients SET removed = 1 WHERE id = ?", id);
+    else this.sql("DELETE FROM clients WHERE id = ?", id);
     return { id };
   }
 
@@ -831,9 +832,11 @@ export class Teams {
   }
 
   private removeTeam(sent: Sent): { id: number } {
-    const id = Number(this.team(sent.team).id);
-    if (this.sql("SELECT 1 FROM runs WHERE team_id = ? AND status = 'working' LIMIT 1", id).length) throw new Problem("This team is still working. Stop its work first.");
+    const team = this.team(sent.team), id = Number(team.id);
+    if (this.sql("SELECT 1 FROM runs WHERE team_id = ? AND status = 'working' LIMIT 1", id).length) throw new Problem(`${team.name} is still working. Stop its work first.`);
     this.sql("UPDATE teams SET removed = 1 WHERE id = ?", id);
+    for (const l of this.lists.all(id)) this.lists.remove(id, l.id);
+    this.documents.removeAll(team);
     this.documents.teamRemoved(id);
     this.schedules.teamRemoved(id);
     this.starts.teamRemoved(id);
@@ -1251,7 +1254,7 @@ export class Teams {
   // ---------- Inside ----------
 
   private client(id: unknown): number {
-    if (typeof id !== "number" || !this.sql("SELECT 1 FROM clients WHERE id = ?", id).length) throw new Problem("That client doesn't exist any more. Reload the page.");
+    if (typeof id !== "number" || !this.sql("SELECT 1 FROM clients WHERE id = ? AND removed = 0", id).length) throw new Problem("That client doesn't exist any more. Reload the page.");
     return id;
   }
 

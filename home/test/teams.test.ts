@@ -66,18 +66,45 @@ describe("clients and teams", () => {
     refused("add-team", { name: "T", newClient: "my own WORK" }, /already a client/);
   });
 
-  test("a client can be renamed, and removed only if it never had a team", () => {
+  test("a client can be renamed, and deleted with its teams, their lists and notes; its finished work stays", () => {
     const team = bakery();
     const { id } = core.teamPage(team)!.client;
-    edit("save-client", { id, name: "Harbor Bakery and Café" });
-    assert.equal(core.teamPage(team)!.client.name, "Harbor Bakery and Café");
-    refused("remove-client", { id }, /has or had a team/);
-    edit("remove-team", { team });
-    refused("remove-client", { id }, /has or had a team/);
+    edit("save-client", { id, name: "Harbor Bakery and Caf\u00e9" });
+    assert.equal(core.teamPage(team)!.client.name, "Harbor Bakery and Caf\u00e9");
+    edit("save-document", { team, kind: "note", title: "Opening times", text: "Mondays closed" });
+    edit("save-list", { team, name: "Flour", columns: [{ name: "Name" }], by: 0, kind: "name", country: "US", client: false });
     refused("remove-client", { id: 1 }, /own work/);
-    const empty = edit("save-client", { name: "Pine Street Dental" });
-    edit("remove-client", { id: empty });
-    assert.ok(!core.overview().clients.some((c) => c.id === empty));
+
+    const run = core.ask(team, "Find flour", "a-made-up-request").id;
+    refused("remove-client", { id }, /still working\. Stop its work first/);
+    assert.ok(core.teamPage(team), "nothing is half deleted");
+    core.stop(run);
+    edit("remove-client", { id });
+    assert.ok(!core.overview().clients.some((c) => c.id === id));
+    assert.equal(core.teamPage(team), null);
+    assert.ok(!core.clientNames().clients.some((c) => c.id === id), "a computer hears nothing of it any more");
+    assert.equal(core.runPage(run)!.request, "Find flour");
+    assert.equal(String(home.sql("SELECT c.name FROM clients c JOIN teams t ON t.client_id = c.id WHERE t.id = ?", team)[0].name), "Harbor Bakery and Caf\u00e9");
+    assert.doesNotMatch(JSON.stringify([home.sql("SELECT * FROM documents"), home.sql("SELECT * FROM lists")]), /Mondays|Flour/);
+    refused("add-team", { name: "New", client: id }, /doesn't exist/);
+    refused("remove-client", { id }, /doesn't exist/);
+
+    // Its name is free again, and the new one is another client.
+    const again = edit("save-client", { name: "Harbor Bakery and Caf\u00e9" });
+    assert.notEqual(again, id);
+    edit("remove-client", { id: again });
+    assert.ok(!core.overview().clients.some((c) => c.id === again));
+  });
+
+  test("a home from before clients could be deleted keeps all of them", () => {
+    const team = bakery();
+    home.sql("ALTER TABLE clients DROP COLUMN removed");
+    home.sql("UPDATE settings SET value = '14' WHERE key = 'version'");
+    core = home.core = home.reopen();
+    const { id } = core.teamPage(team)!.client;
+    assert.ok(core.overview().clients.some((c) => c.id === id));
+    edit("remove-client", { id });
+    assert.ok(!core.overview().clients.some((c) => c.id === id));
   });
 
   test("a team's new name leaves its limits and its client's name alone, and the other way round", () => {

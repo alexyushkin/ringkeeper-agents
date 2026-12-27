@@ -227,6 +227,10 @@ export class Documents {
     return { id: Number(id) };
   }
 
+  removeAll(team: Row): void {
+    for (const d of this.sql("SELECT id FROM documents WHERE team_id = ? AND removed = 0", team.id)) this.remove(team, d.id);
+  }
+
   share(team: Row, id: unknown, to: Row): { id: number } {
     const d = this.own(Number(team.id)).find((x) => x.id === id);
     if (!d) throw new Problem("That isn't here any more. Reload the page.");

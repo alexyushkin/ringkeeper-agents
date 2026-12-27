@@ -17,6 +17,13 @@ test("a member and the lead are told how long a text may be, with room to spare"
   assert.match(question(lead), /split it by part or by question into several results/);
 });
 
+// A real team allowed 12,000 characters. Its member also heard 15,000, wrote about 13,600 three times, and the user had to decide.
+test("the user's own limit for a text takes the place of the usual one", () => {
+  for (const b of [{ ...member, longest: 12_000 }, { ...lead, longest: 12_000 }]) assert.match(question(b), /at most 12,000 characters, so aim for about 9,600/);
+  assert.doesNotMatch(question({ ...member, longest: 12_000 }), /15,000/);
+  assert.match(question({ ...member, longest: 18_000 }), /at most 15,000 characters/);
+});
+
 test("the lead is told that what was sent back is settled, so it isn't given out again", () => {
   const fed = question({ ...lead, results: [{ title: "Check", member: "Mia", items: [{ n: 1, title: "Page 1", text: "Fine.", links: [] }], questions: [], dropped: [] }], feedback: [{ member: "Mia", title: "Page 1", by: "reviewer", did: "sent back", said: "Name the page." }] });
   assert.match(fed, /what was sent back was made again since, and the results below are the last versions\. Never give anything out again because of it\./);

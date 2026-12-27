@@ -2,6 +2,14 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.23
+
+- **Find a team by typing.** The box under **Ask a team** is now one box: type a part of the team's or the client's name and pick it. It works the same when you make or copy a team.
+- **Delete a client or project, with its teams.** On the first page, open the client and press **Rename or delete client**. **Delete team** is now at the top of a team's page. Schedules, notes, files and lists are deleted too. Finished work stays until you delete it.
+- **Agents hear only your own limit for a text.** They were also told a bigger one, so a result could come back three times because of its length.
+
+Update both your home and the app on your computers.
+
 ## 0.1.22
 
 - **Your Claude hears what a work really waits for.** When an AI was at its limit, your home said so, but Claude was told that the computer is offline.

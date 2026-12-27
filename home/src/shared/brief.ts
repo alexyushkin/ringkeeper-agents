@@ -23,6 +23,8 @@ export interface Brief {
   lists: JobList[];
   /** This result is a row of this list. */
   list: FillList | null;
+  /** The longest text the user allows for one result. */
+  longest?: number;
   /** Why the last answer for this step couldn't be used. */
   wrong: string;
   /** It holds something from Google. */
@@ -87,7 +89,7 @@ export function briefFor(job: Job): Brief {
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], feedback: job.feedback ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
-    ...(job.design ? { design: job.design } : {}), lists: job.lists ?? [], list: job.list ?? null, wrong: job.wrong ?? "", ...(job.picture ? { picture: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
+    ...(job.design ? { design: job.design } : {}), lists: job.lists ?? [], list: job.list ?? null, wrong: job.wrong ?? "", ...(job.longest ? { longest: job.longest } : {}), ...(job.picture ? { picture: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...(job.kind === "lead" && i.rows?.[0] ? { row: i.rows[0].map(({ column, value, basis }) => ({ column, value, basis })) } : {}), ...(i.inList ? { inList: i.inList } : {}), ...wanted(i.changes), ...(job.kind === "lead" && i.picture ? { picture: true as const } : file(i)) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, reads: (job.reads ?? []).map(({ n, ...r }) => (n ? { ...r, file: pictureFile(n) } : r)), shelf: job.shelf ?? [],
     fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes), ...file(fix), ...(fix.rows ? { rows: fix.rows } : {}) } : null, check: (job.check ?? []).map(({ picture, ...c }) => ({ ...c, ...file({ picture }) })), others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },
