@@ -5,6 +5,7 @@ The section of a version is shown in your home when that version is ready, so it
 ## Next version
 
 - **Less in the list of teams.** **Rename team** is only on the team's own page now. Press the team's name to get there.
+- **Find a team faster.** With more than one client or project, **Ask a team** lets you pick the client first and then shows only its teams.
 
 Update your home.
 

@@ -587,10 +587,22 @@ const button = (href, text) => el("a", { class: "button", href }, text);
 
 const URGENT = "If an AI has a problem, its backup goes on at once. Otherwise that AI is tried again for 10 minutes first.";
 let urgent = false;
+/** Which team to ask. With more than one client, the client is picked first, and only its teams are offered. */
+function teamPick(teams, id, changed) {
+  const clients = [...new Map(teams.map((t) => [t.clientId, t.client]))], of = (c) => teams.filter((t) => t.clientId === c);
+  let now = teams.find((t) => t.id === id).clientId;
+  const team = el("select", { id: "team" });
+  const fill = (chosen) => team.replaceChildren(...of(now).map((t) => el("option", { value: t.id, selected: t.id === chosen }, t.name)));
+  fill(id);
+  team.addEventListener("change", () => changed(Number(team.value)));
+  const client = el("select", { id: "ask-client" }, clients.map(([c, name]) => el("option", { value: c, selected: c === now }, name)));
+  client.addEventListener("change", () => { now = Number(client.value); const first = of(now)[0].id; fill(first); changed(first); });
+  return [clients.length > 1 ? [el("label", { for: "ask-client" }, "Client or project"), client] : [], el("label", { for: "team" }, "Team"), team].flat();
+}
+
 function askBox(o) {
   if (!o.teams.length) return el("section", {}, el("h2", {}, "Ask a team"), el("p", {}, "You have no team yet."), button("#/new-team", "New team"));
   if (!o.teams.some((t) => t.id === teamId)) teamId = o.teams[0].id;
-  const pick = el("select", { id: "team" }, o.teams.map((t) => el("option", { value: t.id, selected: t.id === teamId }, t.client + ": " + t.name)));
   const about = el("p", { class: "soft" });
   const tell = () => {
     const t = o.teams.find((x) => x.id === teamId);
@@ -598,7 +610,7 @@ function askBox(o) {
       " · up to " + plural(t.limits.atOnce, "job") + " at the same time · stops after " + plural(t.limits.jobs, "job") + ", " + plural(t.limits.minutes, "minute") + " of work or " + plural(t.limits.waitingDays, "day") + " of waiting · " + sendBackWords(t.limits.sendBacks).toLowerCase();
   };
   tell();
-  pick.addEventListener("change", () => { teamId = Number(pick.value); once = newOnce(); tell(); });
+  const pick = teamPick(o.teams, teamId, (id) => { teamId = id; once = newOnce(); tell(); });
   const box = el("textarea", { id: "ask", maxlength: 10000, placeholder: "For example: find 10 suppliers of paper bags" });
   box.value = draft;
   box.addEventListener("input", () => { draft = box.value; });
@@ -610,7 +622,7 @@ function askBox(o) {
     catch (e) { say(e.message); }
     go.disabled = false;
   } }, "Ask the team");
-  return el("section", {}, el("h2", {}, "Ask a team"), el("label", { for: "team" }, "Team"), pick, about,
+  return el("section", {}, el("h2", {}, "Ask a team"), ...pick, about,
     el("label", { for: "ask" }, "What should the team do?"), box,
     el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT), go);
 }
