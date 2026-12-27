@@ -106,7 +106,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **A line about Ringkeeper Connect** | Only with a second client and no Connect linked. **Don't show this again** closes it for good |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
 | **What your teams learned** | New rules from your own words, with what they change and **Undo**, and suggestions to accept or not. Nothing here holds work up |
-| **Ask a team** | The box for a new request. Click the team and type a part of its name or its client's to find another one. It can be marked as urgent. **Speak** turns up to two minutes of speech into text in the box, through your own Cloudflare account, which keeps no recording. The home uses at most 30 minutes a day of what Cloudflare gives for free |
+| **Ask a team** | The box for a new request. Click the team and type a part of its name or its client's to find another one. It can be marked as urgent. The microphone in the box turns up to two minutes of speech into text in the box, through your own Cloudflare account, which keeps no recording. The home uses at most 30 minutes a day of what Cloudflare gives for free |
 | **Work** | All work, 10 at a time, the newest first, with how far it is. **Newer** and **Older** turn the pages |
 | **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename or delete client**, **New client or project**. A team is renamed and deleted on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |

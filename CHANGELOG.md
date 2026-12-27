@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.26
+
+- **The microphone is in the box now.** Bars move with your voice while you talk, so you see that it hears you, and they keep moving while your words are turned into text. The square ends it, and the cross throws the recording away.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.25
 
 - **Say it instead of typing it.** Under **What should the team do?** press **Speak**, talk for up to two minutes and press **Stop**. The text lands in the box, and nothing is sent until you press **Ask the team**. There is nothing to install: your own Cloudflare account does it, within what it gives for free, and keeps no recording.
