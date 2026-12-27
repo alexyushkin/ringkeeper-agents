@@ -346,37 +346,20 @@ describe("the page", () => {
     assert.deepEqual(said.split("\n").filter((l) => /error TS(2304|2552|2588|2451|2300|2448):/.test(l)), []);
   });
 
-  test("Ask a team: the client first, then only its teams", () => {
-    type Node = { tag: string; props: Record<string, unknown>; kids: unknown[]; value: string; on: Record<string, () => void> };
-    const el = (tag: string, props: Record<string, unknown>, ...kids: unknown[]) => {
-      const n: Node & Record<string, unknown> = { tag, props, kids: kids.flat(), value: "", on: {} };
-      n.addEventListener = (what: string, f: () => void) => { n.on[what] = f; };
-      n.replaceChildren = (...all: unknown[]) => { n.kids = all; };
-      return n;
-    };
-    const from = page.APP_JS.indexOf("function teamPick("), to = page.APP_JS.indexOf("function askBox(");
-    const draw = new Function("el", page.APP_JS.slice(from, to) + "return teamPick;")(el) as (teams: object[], id: number, changed: (id: number) => void) => Node[];
-    const teams = [{ id: 1, name: "Research", clientId: 1, client: "My own work" }, { id: 2, name: "Offers", clientId: 7, client: "Paper Bakery" }, { id: 3, name: "Research", clientId: 7, client: "Paper Bakery" }];
-    const offered = (n: Node) => (n.kids as Node[]).map((k) => `${k.kids[0]}${k.props.selected ? "*" : ""}`);
-    const asked: number[] = [];
-
-    const [, client, , team] = draw(teams, 3, (id) => asked.push(id));
-    assert.deepEqual([offered(client), offered(team)], [["My own work", "Paper Bakery*"], ["Offers", "Research*"]], "it opens on the team picked before");
-    client.value = "1";
-    client.on.change();
-    assert.deepEqual([offered(team), asked], [["Research*"], [1]], "another client brings its first team");
-    client.value = "7";
-    client.on.change();
-    team.value = "3";
-    team.on.change();
-    assert.deepEqual([offered(team), asked], [["Offers*", "Research"], [1, 2, 3]]);
-
-    // One client: nothing more to pick.
-    assert.deepEqual(draw(teams.slice(1), 2, () => {}).map((n) => n.props.id ?? n.kids[0]), ["Team", "team"]);
+  test("Ask a team: one box finds a team by its own name and by its client's", () => {
+    const from = page.APP_JS.indexOf("const plainLetters = "), to = page.APP_JS.indexOf("/** A drop-down to type in");
+    const matching = new Function(page.APP_JS.slice(from, to) + "return matching;")() as (all: { value: string; text: string; more: string }[], typed: string) => { value: string }[];
+    const all = [{ value: "1", text: "Research", more: "My own work" }, { value: "2", text: "Offers", more: "Paper Bakery" }, { value: "3", text: "Research", more: "Caf\u00e9 Paper" }, { value: "new", text: "A new client\u2026", more: "" }];
+    const finds = (typed: string) => matching(all, typed).map((o) => o.value).join();
+    assert.equal(finds(""), "1,2,3,new");
+    assert.equal(finds("res"), "1,3,new");
+    assert.equal(finds(" RES cafe"), "3,new", "every word counts, in any order, without accents");
+    assert.equal(finds("bakery"), "2,new");
+    assert.equal(finds("zzz"), "new");
   });
 
   test("every link to a new name says whether it is the team's or the client's", () => {
-    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "']) assert.ok(page.APP_JS.includes(t), t);
+    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename or delete client"', '"Delete team"']) assert.ok(page.APP_JS.includes(t), t);
     // A team is renamed on its own page only, not in the list of teams as well.
     assert.ok(!page.APP_JS.includes('"Rename the team "'));
     assert.ok(!page.APP_JS.includes('"Rename"'));

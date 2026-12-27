@@ -153,13 +153,13 @@ export class FromClaude {
   }
 
   private chosen(v: unknown): number[] {
-    const all = this.sql("SELECT id FROM clients").map((c) => Number(c.id)), clients = numbers(v);
+    const all = this.sql("SELECT id FROM clients WHERE removed = 0").map((c) => Number(c.id)), clients = numbers(v);
     if (!clients.every((c) => all.includes(c))) throw new Problem("One of these clients isn't here any more. Reload the page.");
     return clients.toSorted((a, b) => a - b);
   }
 
   private clientsOf(a: Row): number[] {
-    const all = this.sql("SELECT id FROM clients").map((c) => Number(c.id));
+    const all = this.sql("SELECT id FROM clients WHERE removed = 0").map((c) => Number(c.id));
     return (JSON.parse(String(a.clients)) as number[]).filter((c) => all.includes(c));
   }
 

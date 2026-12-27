@@ -111,7 +111,7 @@ const TABLES = [
     paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}', knows TEXT NOT NULL DEFAULT '[]',
     models TEXT NOT NULL DEFAULT '{}')`,
   // A client or project. The user's own work is one too, so every team has exactly one.
-  `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
     removed INTEGER NOT NULL DEFAULT 0, ais TEXT)`,
   // An agent keeps its id for good and belongs to one team. Each change of its instructions is a new version.
@@ -216,7 +216,7 @@ const NEW_COLUMNS = [
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
   ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["proposals", "list_of", "INTEGER"],
-  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"],
+  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -483,7 +483,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11", "12", "13"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12", "13", "14"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -1465,7 +1465,7 @@ export class Core {
 
   /** The home's clients, so the user can say on that computer which client in Connect each one is. */
   clientNames(): { status: "ok"; clients: { id: number; name: string }[] } {
-    return { status: "ok", clients: this.sql("SELECT id, name FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name) })) };
+    return { status: "ok", clients: this.sql("SELECT id, name FROM clients WHERE removed = 0 ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name) })) };
   }
 
   /** What a computer can reach now. Work that waited for it may start. */
@@ -2729,7 +2729,7 @@ export class Core {
     const found = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.status <> 'deleted' ORDER BY r.id DESC LIMIT ? OFFSET ?", WORK_SHOWN + 1, (at - 1) * WORK_SHOWN);
     return {
       now, restoring: null, needs, ais: this.teams.ais(),
-      clients: this.sql("SELECT * FROM clients ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
+      clients: this.sql("SELECT * FROM clients WHERE removed = 0 ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
       teams: this.sql("SELECT t.*, c.name AS client FROM teams t JOIN clients c ON c.id = t.client_id WHERE t.removed = 0 ORDER BY t.id").map((t) => ({
         id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
@@ -3322,7 +3322,7 @@ export class Core {
     const web = this.webJob(t.kind === "review" ? this.task(t.checks)! : t);
     const event = e ? { event: web && this.clientEvent(run.id) ? withoutAnswer(e.details) : e.details } : {};
     if (t.kind === "review") return { ...this.reviewJob(t, run), ...wrongAnswer(t), ...event, ...google };
-    const lead = t.kind === "lead";
+    const lead = t.kind === "lead", longest = this.teams.writing(team, t.gets).length;
     const { done, left } = this.itemsOf(t);
     // A job from before the home looked at this could still have it on its list.
     const reads = this.teams.reads(t.gets).filter((l) => !web || !this.teams.clientNote(team, l));
@@ -3334,7 +3334,7 @@ export class Core {
     return {
       ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(team, reads) }), ...google, ...(lists.length ? { lists } : {}), ...(fills ? { list: fills } : {}),
-      ...wrongAnswer(t),
+      ...wrongAnswer(t), ...(longest ? { longest } : {}),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ...(this.teams.isOwn(Number(run.team_id)) ? { own: true as const } : {}), ai: String(t.ai), ...this.chosen(t),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },

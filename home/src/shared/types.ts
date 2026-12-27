@@ -366,6 +366,8 @@ export interface Job {
   lists?: JobList[];
   /** Each of its results is a row of this list. */
   list?: FillList;
+  /** The longest text the user allows for one result of this team. */
+  longest?: number;
   /** Why the last answer for this step couldn't be used. The next try hears it, or it would only do the same again. */
   wrong?: string;
   /** For the reviewer: what to check, and the titles of the job's other results. */

@@ -218,7 +218,8 @@ What it will need is kept from now on, for each result: the model, the effort, t
 - **A team stays with its client.** It can be renamed, but never moved: its work, notes and connections belong to one client.
 - **The first page shows each client or project with its teams under it.** The client and each team have their own link for a new name, because one link called Rename was taken for the team's.
 - **A change counts for jobs given out from then on.** A job already given out keeps its instructions, AI, skills and rules.
-- **A removed team or member only disappears from the pages.** Finished work stays. A client that ever had a team can't be removed.
+- **A removed member only disappears from the pages.** Finished work stays.
+- **A deleted team or client takes its schedules, notes, files and lists along.** Finished work stays and can be deleted by itself. A client with such work stays behind it, out of sight, and its name is free again.
 - **A copied agent starts with any AI.** Its AI setting isn't copied, only its instructions and skills. A copied lead becomes a member.
 - **Copying to another client's team is allowed**, and the page says to look through the instructions first, because they may name the old client.
 - **A key typed into instructions, a skill or a rule is refused**, not hidden, so nobody relies on a text with a hole in it.

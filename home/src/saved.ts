@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 14;
+export const DATA = 15;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -55,7 +55,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "ties", key: ["what", "id", "connection"], rest: ["helpers"] },
   { table: "agents", key: ["id", "version"], rest: ["team_id", "name", "role", "current", "instructions", "main_ai", "backup_ai", "main_model", "backup_model", "main_effort", "level", "backups", "pictures"] },
   { table: "teams", key: ["id"], rest: ["client_id", "name", "limits", "removed", "ais"] },
-  { table: "clients", key: ["id"], rest: ["name", "own"] },
+  { table: "clients", key: ["id"], rest: ["name", "own", "removed"] },
   // Only the names, to say who did what. Each computer is added again with a new code.
   { table: "helpers", key: ["id"], rest: ["name"] },
 ];
