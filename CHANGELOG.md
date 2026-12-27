@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## Next version
+
+- **A long text no longer stops the work.** A result over your limit is made shorter once. If it is still long, it is kept and marked, and nobody waits for you. A text over 20,000 characters loses its end instead of failing, and so does a reviewer's note over 4,000.
+
+Update both your home and the app on your computers.
+
 ## 0.1.23
 
 - **Find a team by typing.** The box under **Ask a team** is now one box: type a part of the team's or the client's name and pick it. It works the same when you make or copy a team.

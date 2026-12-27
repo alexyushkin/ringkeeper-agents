@@ -1625,6 +1625,7 @@ function result(r, j, d) {
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
   return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
     el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d), madeBox(r.id, d),
+    d.long ? el("p", { class: "soft" }, "Kept, though it is long. " + d.long) : null,
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
         el("button", { class: "quiet", onclick: () => { if (confirm("Drop this result? The team goes on without it.")) decided(r, j, d, "drop")(); } }, "Drop it")) : null) : null,
@@ -1640,7 +1641,7 @@ const madeBox = (run, d) => {
   return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text.replaceAll("**", ""), loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
 };
 
-const said = { ok: "is fine with it", back: "sent it back", dropped: "dropped it", edited: "edited it" };
+const said = { ok: "is fine with it", back: "sent it back", shorten: "asked for a shorter text", long: "kept it, though it is long", dropped: "dropped it", edited: "edited it" };
 function versionsPage(run, all) {
   main.className = "form";
   main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),

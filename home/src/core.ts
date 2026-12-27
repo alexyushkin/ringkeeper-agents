@@ -42,7 +42,7 @@ import { CLAUDE_TABLES, FromClaude, gaveIt } from "./claude.ts";
 import { SUGGESTION_TABLES, Suggestions } from "./suggestions.ts";
 import type { ShownSuggestion } from "./suggestions.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
-import { broken, givesAway, straighten, without } from "./shared/writing.ts";
+import { broken, givesAway, straighten, tooLong, without } from "./shared/writing.ts";
 import { standing } from "./learn.ts";
 import { RULES_FROM_WORK, RULES_INDEX, TEAM_TABLES, Teams, limitsOf, typed } from "./teams.ts";
 import { connectionOf } from "./accounts.ts";
@@ -338,6 +338,8 @@ export interface ShownItem extends DoneItem {
   version: number;
   state: ItemState;
   why: string;
+  /** Its text is over the limit and was kept all the same: how long it is. */
+  long: string;
   /** Whether the user can change it now, without having been asked. */
   canEdit: boolean;
   /** Why it wasn't the agent's main AI at its own level. Empty if it was. */
@@ -1609,7 +1611,7 @@ export class Core {
       this.addTook(t, helperId, sent, "ok", n, version);
       // Checked right here, one result at a time, so no single request has a lot to do.
       const texts = [item.title, item.text, ...item.points.map((p) => p.text)];
-      const why = broken(texts, item.text, rules);
+      const why = broken(texts, rules), long = tooLong(item.text, !!item.cut, rules);
       if (list && this.teams.lists.get(Number(run.team_id), list.id) && !item.nothing && !item.rows?.[0]?.some((v) => v.column.toLowerCase() === list.columns[0][1].toLowerCase() && !noValue(v.value))) {
         why.push(`Its row is missing, or "${list.columns[0][1]}" is empty in it. Fill in the first row, or say that nothing more was found.`);
       }
@@ -1620,11 +1622,23 @@ export class Core {
       // Whoever makes it stops there too, so the job ends with what there is. How many it was to make stays known, for when
       // somebody sends this back.
       if (item.nothing && !why.length) this.sql("UPDATE tasks SET items = ?, gets = json_set(gets, '$.items', COALESCE(json_extract(gets, '$.items'), items)) WHERE id = ?", Math.max(n, ...this.newest(t).keys()), t.id);
-      if (why.length) this.sendBack(t, run, n, version, "code", null, why.join("\n"));
+      // Too long alone is no reason to ask the user or to stop. It is made shorter once, and then kept as it is.
+      const shorten = long && !why.length && !this.sql("SELECT 1 FROM checks WHERE task_id = ? AND n = ? AND verdict = 'shorten' LIMIT 1", t.id, n).length;
+      if (why.length) this.sendBack(t, run, n, version, "code", null, [...why, ...(long ? [long] : [])].join("\n"));
+      else if (shorten) {
+        this.say(t, n, version, "code", null, "shorten", `${long} Say the same in fewer words: keep what matters most.`);
+        this.sql("UPDATE progress SET state = 'back' WHERE task_id = ? AND n = ? AND version = ?", t.id, n, version);
+        this.goOnLooking(t, n);
+        this.event(Number(run.id), `Result ${n} of "${t.title}" is made shorter once. ${long}`, { task: Number(t.id) });
+      }
       // Nobody checks it, so its row is saved now: a stop must not hold it back.
       else if (list && item.rows?.length && !this.teams.reviewer(Number(run.team_id)) && !this.noRows(t)) {
         this.keepRows(t, [this.newest(t).get(n)!], false);
         this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND n = ? AND version = ?", t.id, n, version);
+      }
+      if (long && !why.length && !shorten) {
+        this.say(t, n, version, "code", null, "long", long);
+        this.event(Number(run.id), `Result ${n} of "${t.title}" is still long, so it is kept as it is. ${long}`, { task: Number(t.id) });
       }
       this.keepWorking(t, true);
       this.stopAtLimit(t.run_id);
@@ -2335,8 +2349,8 @@ export class Core {
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) move.text = straighten(move.text);
       const version = this.addResult(t, helperId, ai, JSON.stringify({ do: move.do, text: move.text }));
-      // The length is a limit for one result, not for an answer about all of them.
-      const why = broken([move.text], move.text, { ...rules, length: undefined }).join("\n");
+      // The user's length is a limit for one result, not for an answer about all of them.
+      const why = [...broken([move.text], rules), ...(move.cut ? [tooLong(move.text, true, {})] : [])].join("\n");
       if (why && this.timesBack(t, 0) < limitsOf(run).sendBacks) {
         this.say(t, 0, version, "code", null, "back", why);
         this.jobTo(t, "waiting", { givenBack: true, note: "The answer is written again." });
@@ -2887,11 +2901,12 @@ export class Core {
 
   private shown(t: Row): ShownItem[] {
     if (t.kind !== "member") return [];
-    const said = new Map(this.sql("SELECT n, version, notes FROM checks WHERE task_id = ? ORDER BY n, version, k", t.id).map((c) => [`${c.n}/${c.version}`, String(c.notes)]));
+    const all = this.sql("SELECT n, version, notes, verdict FROM checks WHERE task_id = ? ORDER BY n, version, k", t.id);
+    const said = new Map(all.filter((c) => c.verdict !== "long").map((c) => [`${c.n}/${c.version}`, String(c.notes)])), long = new Map(all.filter((c) => c.verdict === "long").map((c) => [`${c.n}/${c.version}`, String(c.notes)]));
     const wanted = this.changes.ofJob(t);
     return [...this.newest(t).values()].map((p) => {
       const { changes: _, ...item } = this.doneItem(t, p);
-      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), ...this.madeHow(t, p), why: said.get(`${p.n}/${p.version}`) ?? "" };
+      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), ...this.madeHow(t, p), why: said.get(`${p.n}/${p.version}`) ?? "", long: long.get(`${p.n}/${p.version}`) ?? "" };
     });
   }
 
@@ -3261,7 +3276,7 @@ export class Core {
 
   /** What was sent back, with the reasons, for whoever makes it again. */
   private toFix(t: Row): Fix[] {
-    const why = (n: Value, version: Value) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND version = ? AND verdict = 'back' ORDER BY k", t.id, n, version).map((c) => String(c.notes));
+    const why = (n: Value, version: Value) => this.sql("SELECT notes FROM checks WHERE task_id = ? AND n = ? AND version = ? AND verdict IN ('back', 'shorten') ORDER BY k", t.id, n, version).map((c) => String(c.notes));
     if (t.kind === "lead") {
       const last = this.sql("SELECT version, data FROM results WHERE task_id = ? ORDER BY version DESC", t.id).find(isAnswer);
       return last ? [{ n: 0, title: "", text: (JSON.parse(String(last.data)) as { text?: string }).text ?? "", sources: [], why: why(0, last.version) }] : [];

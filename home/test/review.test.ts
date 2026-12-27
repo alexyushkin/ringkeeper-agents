@@ -355,6 +355,59 @@ describe("writing rules the home checks", () => {
     assert.deepEqual([core.runPage(run)!.status, core.runPage(run)!.note], ["done", ""], "the length is for one result, not for the answer");
   });
 
+  test("a text that is too long is made shorter once, then kept, checked and marked. Nobody waits for the user", () => {
+    edit("save-team", { name: "First team", jobs: 20, minutes: 60, waitingDays: 7, sendBacks: 0 });
+    rules({ length: 100 });
+    plan(job("Find", 2), job("Sum up", 1, 1));
+    let j = take();
+    save(j, 1, "x".repeat(140));
+    save(j, 2, "fine");
+    finish(j);
+    j = take();
+    assert.deepEqual([j.left, j.fix![0].why.length, j.longest], [[1], 1, 100]);
+    assert.match(j.fix![0].why[0], /140 characters long, and at most 100 are allowed\. Say the same in fewer words/);
+    save(j, 1, "y".repeat(120));
+    finish(j);
+    assert.deepEqual([states("Find"), shown("Find").status], [["1.2 new", "2.1 new"], "checking"]);
+    judge(take());
+    assert.deepEqual([states("Find"), shown("Find").status, shown("Find").done.map((d) => d.long.slice(0, 15))], [["1.2 ok", "2.1 ok"], "done", ["Its text is 120", ""]]);
+    assert.equal(take().title, "Sum up", "the job that waited starts");
+    assert.deepEqual(core.versions(run, shown("Find").id, 1)!.map((v) => v.said.map((s) => s.verdict)), [["long", "ok"], ["shorten"]]);
+  });
+
+  test("a text longer than a home keeps loses its end, and is asked for once more. So does the lead's answer", () => {
+    plan(job("Find", 1));
+    let j = take();
+    save(j, 1, "a".repeat(25_000), { title: "Long" });
+    finish(j);
+    j = take();
+    assert.match(j.fix![0].why[0], /over 20000 characters long, so its end was cut off/);
+    save(j, 1, "b".repeat(20_001), { title: "Long" });
+    finish(j);
+    judge(take());
+    const [d] = shown("Find").done;
+    assert.deepEqual([d.state, d.text.length, d.text.endsWith("(The rest was too long and was cut off here.)")], ["ok", 20_000, true]);
+    const answer = (text: string) => core.finish(a, { ...stamp(take()), move: { do: "answer", text } });
+    assert.equal(answer("z".repeat(30_000)).status, "saved");
+    assert.equal(core.runPage(run)!.status, "working");
+    answer("Short.");
+    assert.deepEqual([core.runPage(run)!.status, core.runPage(run)!.answer], ["done", "Short."]);
+  });
+
+  test("a reviewer's long note is used, and only what is far over is cut off", () => {
+    plan(job("Find", 1));
+    make(take());
+    const note = (notes: string) => core.finish(a, { ...stamp(take()), verdicts: [{ n: 1, ok: false, notes }] }).status;
+    assert.equal(note("n".repeat(2_500)), "saved");
+    const again = take();
+    assert.equal(again.fix![0].why[0].length, 2_500);
+    make(again);
+    assert.equal(note("m".repeat(9_000)), "saved");
+    const [why] = take().fix![0].why;
+    assert.equal(why.length, 4_000);
+    assert.match(why, /cut off here\.\)$/);
+  });
+
   test("a result that says who made it goes back when there is a reviewer. A topic is fine", () => {
     plan(job("Find", 4));
     const j = take();
