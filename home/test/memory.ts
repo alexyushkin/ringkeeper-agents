@@ -31,6 +31,12 @@ export function backToVersion4(sql: Sql): void {
   sql("UPDATE settings SET value = '4' WHERE key = 'version'");
 }
 
+/** Work stopped early, and no AI writes its last answer in time. So the home does. */
+export function nobodyWrites(home: TestHome): void {
+  home.clock.now += 30 * 60_000;
+  home.core.tick();
+}
+
 /** The first team starts without its reviewer here: most tests aren't about checking. */
 export function testHome(hold?: number, reviewer = false): TestHome {
   const db = new DatabaseSync(":memory:");

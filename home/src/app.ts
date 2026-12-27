@@ -151,7 +151,7 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "GET /api/overview") return json(await call("overview", undefined, Number(new URL(request.url).searchParams.get("work") ?? 1)));
   if (at === "POST /api/runs") {
     const b = await body(request);
-    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true));
+    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true, typeof b.alone === "boolean" ? b.alone : undefined));
   }
   if (at === "POST /api/home/save") return json(await call("saveHome", (await body(request)).at));
   if (at === "POST /api/home/restore") return json(await call("restore", await body(request, MAX_PART)));

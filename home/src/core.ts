@@ -122,7 +122,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
     ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0,
-    urgent INTEGER NOT NULL DEFAULT 0)`,
+    urgent INTEGER NOT NULL DEFAULT 0, ending TEXT)`,
   `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, agent_id INTEGER NOT NULL,
     agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
     items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0,
@@ -216,7 +216,7 @@ const NEW_COLUMNS = [
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
   ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["proposals", "list_of", "INTEGER"],
-  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"],
+  ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"], ["runs", "ending", "TEXT"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -338,6 +338,8 @@ export interface ShownItem extends DoneItem {
   version: number;
   state: ItemState;
   why: string;
+  /** It counts, though the reviewer wasn't fine with it: what was still wrong. */
+  open: string;
   /** Its text is over the limit and was kept all the same: how long it is. */
   long: string;
   /** Whether the user can change it now, without having been asked. */
@@ -416,6 +418,12 @@ export interface RunPage {
 }
 
 const ANSWERING = "Put the answer together";
+/** The lead's job when work stops early, and for how long it may wait for an AI. After that the home writes the answer itself. */
+const ENDING = "Write down what there is";
+const LAST_ANSWER = 30 * MINUTE;
+const OWN_WORDS = "Your home";
+/** What the lead hears when it asks, but the user chose that the team finishes alone. */
+const NOT_THERE = "The user isn't there. Go on with the most careful reading, and say in the answer what you took for granted.";
 
 /** What the page says when the data is from a newer version than the home that runs. */
 export const NEWER_DATA = "Your home runs an older version than the one it ran before, so it does nothing, to keep your data safe. Update it: in Cloudflare open your home, then Deployments, and build it again.";
@@ -424,6 +432,7 @@ export const NEWER_DATA = "Your home runs an older version than the one it ran b
 const nowWords = (jobs: Row[]): string => {
   const at = (kind: string) => jobs.find((j) => j.kind === kind && j.status === "working");
   const lead = at("lead");
+  if (lead?.title === ENDING) return "The work stopped early, and the lead writes down what there is.";
   if (lead) return lead.title === ANSWERING ? "The results are in, and the lead is putting the answer together. The work isn't finished yet." : "The lead is planning.";
   return at("review") && !at("member") ? "The results are being checked. Some may be made again." : "";
 };
@@ -462,7 +471,7 @@ export class Core {
     this.suggestions = new Suggestions(sql, now, this.teams);
     this.claude = new FromClaude(sql, now, {
       // Its words are never looked through for a rule: only what the user says here can be one.
-      start: (team, request, once) => this.startRun(team, request, once, `Given through ${gaveIt(once)}.`),
+      start: (team, request, once, alone) => this.startRun(team, request, once, `Given through ${gaveIt(once)}.`, undefined, alone),
       page: (run, online) => this.runPage(run, online), google: (run) => this.google.ever(run) !== undefined, suggestions: this.suggestions,
     });
     this.tx(() => this.setUp());
@@ -485,7 +494,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11", "12", "13", "14"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -1049,7 +1058,7 @@ export class Core {
   // ---------- The user: ask, stop ----------
 
   /** Starts a run. The same `once` again gives the first run back, so a double tap doesn't start two. */
-  ask(teamId: number, request: string, once: string, urgent = false): { id: number } {
+  ask(teamId: number, request: string, once: string, urgent = false, alone?: boolean): { id: number } {
     const goal = hideSecrets(String(request ?? "")).trim();
     if (!goal) throw new Problem("Write what you want the team to do.");
     if (goal.length > MAX_REQUEST) throw new Problem(`That's too long (${goal.length} characters, at most ${MAX_REQUEST}).`);
@@ -1059,7 +1068,7 @@ export class Core {
       if (before) return { id: Number(before.id) };
       const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
-      const id = this.startRun(team, goal, once, urgent ? "You asked the team, as urgent work." : "You asked the team.");
+      const id = this.startRun(team, goal, once, urgent ? "You asked the team, as urgent work." : "You asked the team.", undefined, alone);
       if (urgent) this.sql("UPDATE runs SET urgent = 1 WHERE id = ?", id);
       this.learn(id, goal, "request");
       return { id };
@@ -1121,11 +1130,11 @@ export class Core {
     return this.sql("SELECT * FROM proposals WHERE run_id = ?", runId)[0];
   }
 
-  private startRun(team: Row, request: string, once: string, how: string, job = "Plan the work"): number {
+  private startRun(team: Row, request: string, once: string, how: string, job = "Plan the work", alone = limitsOf(team).alone): number {
     const now = this.now();
     const id = Number(
       this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
-        team.id, once, request, JSON.stringify(limitsOf(team)), now, now)[0].id,
+        team.id, once, request, JSON.stringify({ ...limitsOf(team), alone: alone || undefined }), now, now)[0].id,
     );
     this.event(id, how);
     this.addLeadJob(id, Number(team.id), job);
@@ -1173,14 +1182,14 @@ export class Core {
       if (!more) throw new Problem("This work can't go on. It may be going on already, or its team was removed. Reload the page.");
       if (!RUN_CHANGES[run.status as RunStatus].includes("working")) throw new Error(`A run can't go from ${run.status} to working.`);
       const limits: Limits = {
-        ...more, jobs: this.jobsUsed(runId) + more.jobs, minutes: Math.ceil(Number(run.worked) / MINUTE) + more.minutes, waitingDays: Math.ceil(Number(run.waited) / DAY) + more.waitingDays,
+        ...more, jobs: this.jobsUsed(runId) + more.jobs, minutes: Math.ceil(Number(run.worked) / MINUTE) + more.minutes, waitingDays: Math.ceil(Number(run.waited) / DAY) + more.waitingDays, alone: limitsOf(run).alone,
       };
       // The time in between was neither work nor waiting.
-      this.sql("UPDATE runs SET status = 'working', note = '', ended_at = NULL, counted_to = ?, limits = ? WHERE id = ?", this.now(), JSON.stringify(limits), runId);
+      this.sql("UPDATE runs SET status = 'working', note = '', answer = NULL, ending = NULL, ended_at = NULL, counted_to = ?, limits = ? WHERE id = ?", this.now(), JSON.stringify(limits), runId);
       this.event(runId, `You let this go on. From here it may use ${more.jobs} more jobs, ${more.minutes} more minutes of work and ${more.waitingDays} more ${more.waitingDays === 1 ? "day" : "days"} of waiting.`);
       const made: Row[] = [];
       // Checks aren't taken up again: a job whose results still need one gets a new one.
-      for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('stopped', 'stuck') AND kind <> 'review' ORDER BY id", runId)) {
+      for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('stopped', 'stuck') AND kind <> 'review' AND NOT (kind = 'lead' AND title = ?) ORDER BY id", runId, ENDING)) {
         for (const a of this.changes.ofJob(t)) if (a.status === "dropped" && a.note === WORK_OVER) this.changes.to(a, "planned");
         const asked = t.kind === "lead" && this.sql("SELECT 1 FROM questions WHERE task_id = ? AND answer IS NULL", t.id).length > 0;
         const whole = t.kind === "member" && !this.itemsOf(t).left.length;
@@ -1843,7 +1852,8 @@ export class Core {
       const state = now.get(Number(a.n))?.state;
       if (state === "dropped") this.changes.to(a, "dropped", { note: "It wasn't made, because the user dropped the result." });
       if (state !== "ok") continue;
-      this.changes.to(a, "asked");
+      const doubt = this.openNote(t, now.get(Number(a.n))!);
+      this.changes.to(a, "asked", doubt ? { note: `The result that asks for this was used without the reviewer's OK. ${oneLine(doubt, 400)}` } : {});
       this.event(Number(t.run_id), `${this.memberName(t)} asks you for a change. ${changeName(a)}.`, { task: Number(t.id) });
       this.signals.news = true;
     }
@@ -2146,10 +2156,28 @@ export class Core {
   /** Sends one version back, or asks the user when that happened too often. */
   private sendBack(t: Row, run: Row, n: number, version: number, by: "code" | "reviewer", agent: number | null, why: string, ai: string | null = null): void {
     this.say(t, n, version, by, agent, "back", why, ai);
-    const state: ItemState = this.timesBack(t, n) > limitsOf(run).sendBacks ? "user" : "back";
+    const limits = limitsOf(run), over = this.timesBack(t, n) > limits.sendBacks;
+    if (over && limits.alone) return this.useAnyway(t, run, n, version);
+    const state: ItemState = over ? "user" : "back";
     this.sql("UPDATE progress SET state = ? WHERE task_id = ? AND n = ? AND version = ?", state, t.id, n, version);
     if (state === "back") this.goOnLooking(t, n);
     if (by === "code") this.event(Number(run.id), `The home checked result ${n} of "${t.title}": ${oneLine(why, 200)}`, { task: Number(t.id) });
+  }
+
+  /** The user chose that the team finishes alone. The result counts, and what was wrong with it stays with it. */
+  private useAnyway(t: Row, run: Row, n: number, version: number): void {
+    this.say(t, n, version, "code", null, "used", "");
+    this.sql("UPDATE progress SET state = 'ok' WHERE task_id = ? AND n = ? AND version = ?", t.id, n, version);
+    this.keepRows(t, [this.newest(t).get(n)!], false);
+    this.event(Number(run.id), `Result ${n} of "${t.title}" is used without the reviewer's OK, because this team finishes without you.`, { task: Number(t.id) });
+  }
+
+  /** What was still wrong with a result that counts, or that nobody checked it. Empty for one that passed. */
+  private openNote(t: Row, p: Row): string {
+    const said = this.sql("SELECT by_whom, verdict, notes FROM checks WHERE task_id = ? AND n = ? AND version = ? ORDER BY k", t.id, p.n, p.version);
+    if (p.state !== "user" && !said.some((c) => c.verdict === "used")) return "";
+    const last = said.findLast((c) => c.verdict === "back");
+    return `${last?.by_whom === "code" ? "Your writing rules: " : ""}${last?.notes ?? ""}`;
   }
 
   /** Somebody doesn't think that there is nothing more: the job is as long again as it was. */
@@ -2254,7 +2282,7 @@ export class Core {
   /** The user's own version of the final answer. The one before is kept. */
   changeAnswer(runId: number, sent: Record<string, unknown>): { version: number } {
     return this.tx(() => {
-      const run = this.sql("SELECT * FROM runs WHERE id = ? AND status = 'done'", runId)[0];
+      const run = this.sql("SELECT * FROM runs WHERE id = ? AND status IN ('done', 'limit', 'stuck')", runId)[0];
       if (run && this.google.ever(runId)?.gone_at) throw new Problem("The answer was deleted, because this work read from Google. Ask the team again.");
       const last = run && this.answers(run)[0];
       if (!last || last.version !== sent.version) throw new Problem("The answer changed in the meantime, maybe on another device. Reload the page.");
@@ -2276,7 +2304,7 @@ export class Core {
     const t = run.answer === null ? undefined : this.answerJob(run.id);
     if (!t) return [];
     return this.sql("SELECT r.*, h.name AS helper FROM results r LEFT JOIN helpers h ON h.id = r.helper_id WHERE r.task_id = ? ORDER BY r.version DESC", t.id).filter(isAnswer).map((r) => ({
-      version: Number(r.version), text: (JSON.parse(String(r.data)) as { text: string }).text, by: r.helper_id === null ? "You" : `${this.memberName(t)} · ${r.helper} · ${r.ai}`, at: Number(r.made_at),
+      version: Number(r.version), text: (JSON.parse(String(r.data)) as { text: string }).text, by: r.ai === OWN_WORDS ? OWN_WORDS : r.helper_id === null ? "You" : `${this.memberName(t)} · ${r.helper} · ${r.ai}`, at: Number(r.made_at),
     }));
   }
 
@@ -2339,6 +2367,14 @@ export class Core {
       const asks = this.asksUsed(run.id);
       if (asks >= MAX_ASKS) return { status: "rejected", message: `The lead may ask you at most ${MAX_ASKS} times.` };
       this.addResult(t, helperId, ai, JSON.stringify(move));
+      if (limitsOf(run).alone) {
+        this.sql("INSERT INTO questions (run_id, n, task_id, question, asked_at, answer, answered_at) VALUES (?, ?, ?, ?, ?, ?, ?)", run.id, asks + 1, t.id, this.google.lock(run.id, move.text), this.now(), this.google.lock(run.id, NOT_THERE), this.now());
+        this.jobTo(t, "waiting", { givenBack: true });
+        this.event(Number(run.id), `The lead had a question. It goes on with the most careful reading, because this team finishes without you: ${oneLine(move.text, 300)}`, { task: Number(t.id), helper: helperId, ai });
+        this.signals = { look: true, news: true };
+        this.stopAtLimit(run.id);
+        return { status: "saved", message: "The lead goes on by itself." };
+      }
       this.sql("INSERT INTO questions (run_id, n, task_id, question, asked_at) VALUES (?, ?, ?, ?, ?)", run.id, asks + 1, t.id, this.google.lock(run.id, move.text), this.now());
       this.jobTo(t, "asking", {});
       this.event(Number(run.id), `The lead asks you: ${oneLine(move.text, 300)}`, { task: Number(t.id), helper: helperId, ai });
@@ -2348,10 +2384,11 @@ export class Core {
     if (move.do === "answer") {
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) move.text = straighten(move.text);
-      const version = this.addResult(t, helperId, ai, JSON.stringify({ do: move.do, text: move.text }));
       // The user's length is a limit for one result, not for an answer about all of them.
       const why = [...broken([move.text], rules), ...(move.cut ? [tooLong(move.text, true, {})] : [])].join("\n");
-      if (why && this.timesBack(t, 0) < limitsOf(run).sendBacks) {
+      const again = why && this.timesBack(t, 0) < limitsOf(run).sendBacks, full = again ? move.text : this.withNotes(run.id, move.text);
+      const version = this.addResult(t, helperId, ai, JSON.stringify({ do: move.do, text: full }));
+      if (again) {
         this.say(t, 0, version, "code", null, "back", why);
         this.jobTo(t, "waiting", { givenBack: true, note: "The answer is written again." });
         this.event(Number(run.id), `The home checked the lead's answer: ${oneLine(why, 200)}`, { task: Number(t.id), helper: helperId, ai });
@@ -2360,7 +2397,7 @@ export class Core {
         return { status: "saved", message: "The answer has to be written again." };
       }
       this.jobTo(t, "done", {});
-      this.sql("UPDATE runs SET answer = ? WHERE id = ?", this.google.lock(run.id, move.text), run.id);
+      this.sql("UPDATE runs SET answer = ? WHERE id = ?", this.google.lock(run.id, full), run.id);
       this.event(Number(run.id), "The lead gave the final answer.", { task: Number(t.id), helper: helperId, ai });
       // Google's rules set an end for what is learned from its content, and a rule has none.
       const lessons = move.lessons && this.feedback(run.id).length ? this.teams.suggest(Number(run.team_id), Number(run.id), move.lessons) : 0;
@@ -2466,7 +2503,8 @@ export class Core {
         const failures = Number(t.failures) + 1;
         this.event(Number(t.run_id), `${ai} on ${h.name} couldn't do "${t.title}": ${said}`, { task: Number(t.id), helper: helperId, ai });
         if (failures >= MAX_FAILURES) {
-          this.jobTo(held, "stuck", { note: said, failures });
+          // The last answer isn't worth stopping for: the home writes it itself.
+          this.jobTo(held, held.title === ENDING ? "waiting" : "stuck", { note: said, failures });
           const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
           this.endRun(run, "stuck", `"${t.title}" failed ${MAX_FAILURES} times in a row, so the team stopped. The last problem: ${said} Everything finished is kept.`);
         } else {
@@ -2514,13 +2552,13 @@ export class Core {
     const r = this.sql(
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
-         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS})
+         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS}) AND ending IS NULL
          UNION ALL SELECT MIN(others_until) FROM tasks WHERE status = 'waiting' AND others_until > ?
          UNION ALL SELECT MIN(resting_until) FROM helpers WHERE status = 'paired' AND resting_until > ?)`,
       this.now(), this.now(),
     )[0];
     // Cloudflare's SQLite puts at most 5 SELECTs together.
-    const all = [num(r.at), this.triesAgain(this.now())[0] ?? null, this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.teams.starts.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
+    const all = [num(r.at), num(this.sql(`SELECT MIN(json_extract(ending, '$.until')) AS at FROM runs WHERE ${ENDS_ALONE} > 0`)[0].at), this.triesAgain(this.now())[0] ?? null, this.changes.nextWake(), this.google.nextWake(), this.teams.schedules.nextWake(), this.teams.starts.nextWake(), this.alerts.nextWake()].filter((at) => at !== null);
     return all.length ? Math.min(...all) : null;
   }
 
@@ -2541,10 +2579,11 @@ export class Core {
       this.event(Number(a.run_id), `Your approval wasn't used within 24 hours, so it no longer counts. ${changeName(a)}.`, { task: Number(a.task_id) });
       this.goOn(a);
     }
-    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ${WAITS_UNTIL} <= ?`, now)) {
+    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ending IS NULL AND ${WAITS_UNTIL} <= ?`, now)) {
       const { waitingDays } = limitsOf(run);
       this.endRun(run, "limit", `This waited ${waitingDays} ${waitingDays === 1 ? "day" : "days"} in total, which is its limit, and stopped. Everything finished is kept.`);
     }
+    for (const run of this.sql(`SELECT * FROM runs WHERE ${ENDS_ALONE} <= ?`, now)) this.endRun(run, "limit", "");
     // Kept for another computer long enough: now any may take it.
     for (const t of this.sql("SELECT id FROM tasks WHERE status = 'waiting' AND others_until <= ?", now)) {
       this.sql("UPDATE tasks SET others_until = NULL WHERE id = ?", t.id);
@@ -2592,7 +2631,8 @@ export class Core {
   private stopAtLimit(runId: Value): boolean {
     const run = this.sql("SELECT * FROM runs WHERE id = ?", runId)[0];
     const { minutes } = limitsOf(run);
-    if (run.status !== "working" || Number(run.worked) < minutes * MINUTE) return false;
+    // The last answer may still be written.
+    if (run.status !== "working" || run.ending !== null || Number(run.worked) < minutes * MINUTE) return false;
     this.endRun(run, "limit", `This reached its limit of ${minutes} minutes of work and stopped. Everything finished is kept.`);
     return true;
   }
@@ -2902,11 +2942,11 @@ export class Core {
   private shown(t: Row): ShownItem[] {
     if (t.kind !== "member") return [];
     const all = this.sql("SELECT n, version, notes, verdict FROM checks WHERE task_id = ? ORDER BY n, version, k", t.id);
-    const said = new Map(all.filter((c) => c.verdict !== "long").map((c) => [`${c.n}/${c.version}`, String(c.notes)])), long = new Map(all.filter((c) => c.verdict === "long").map((c) => [`${c.n}/${c.version}`, String(c.notes)]));
+    const said = new Map(all.filter((c) => c.verdict !== "long" && c.verdict !== "used").map((c) => [`${c.n}/${c.version}`, String(c.notes)])), long = new Map(all.filter((c) => c.verdict === "long").map((c) => [`${c.n}/${c.version}`, String(c.notes)]));
     const wanted = this.changes.ofJob(t);
     return [...this.newest(t).values()].map((p) => {
       const { changes: _, ...item } = this.doneItem(t, p);
-      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), ...this.madeHow(t, p), why: said.get(`${p.n}/${p.version}`) ?? "", long: long.get(`${p.n}/${p.version}`) ?? "" };
+      return { ...item, asks: wanted.filter((a) => a.n === p.n && !(a.status === "dropped" && a.approved_at === null)).map((a) => this.shownChange(a, t)), version: Number(p.version), state: p.state as ItemState, canEdit: this.canEdit(t, p), ...this.madeHow(t, p), why: said.get(`${p.n}/${p.version}`) ?? "", open: p.state === "ok" ? this.openNote(t, p) : "", long: long.get(`${p.n}/${p.version}`) ?? "" };
     });
   }
 
@@ -3190,22 +3230,88 @@ export class Core {
   /** The only place a run's status changes. Jobs still open are stopped with it; what they saved is kept. */
   private endRun(run: Row, to: RunStatus, note: string): void {
     if (!RUN_CHANGES[run.status as RunStatus].includes(to)) throw new Error(`A run can't go from ${run.status} to ${to}.`);
+    const early = to === "limit" || to === "stuck", before = this.endingOf(run.id);
+    if (!before && early && this.lastAnswer(run, to, note)) return;
+    if (before && to !== "stopped") {
+      if (early) this.ownAnswer(run, before.note);
+      ({ to, note } = before);
+    }
     if (to !== "done") note += this.soFar(run);
     if (to === "limit") note += " Press Go on to carry on from here.";
     if (to === "stuck") note += " Once that is fixed, press Go on.";
-    for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run.id)) {
-      this.jobTo(t, "stopped", {});
-      // One that was started goes on to its end: whether it happened still matters.
-    }
-    for (const a of this.sql("SELECT * FROM actions WHERE task_id IN (SELECT id FROM tasks WHERE run_id = ?) AND status IN ('planned', 'asked', 'approved')", run.id)) {
-      this.changes.to(a, "dropped", { note: WORK_OVER });
-    }
-    this.sql("UPDATE runs SET status = ?, note = ?, ended_at = ? WHERE id = ?", to, this.google.lock(run.id, note), this.now(), run.id);
+    this.closeJobs(run.id);
+    this.sql("UPDATE runs SET status = ?, note = ?, ending = NULL, ended_at = ? WHERE id = ?", to, this.google.lock(run.id, note), this.now(), run.id);
     if (note) this.event(Number(run.id), note);
     // Stopped by the user is no news to the user.
     if (to === "stuck" || to === "limit") this.alerts.once(`end:${run.id}`, { title: this.teamOf(run.id), body: to === "stuck" ? "Stopped because of a problem. It needs you." : "Reached its limit and stopped.", to: `/#/work/${run.id}` });
     this.signals = { look: true, news: true };
     if (to === "done") this.startNext(run);
+  }
+
+  private closeJobs(run: Value): void {
+    for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run)) {
+      this.jobTo(t, "stopped", {});
+      // One that was started goes on to its end: whether it happened still matters.
+    }
+    for (const a of this.sql("SELECT * FROM actions WHERE task_id IN (SELECT id FROM tasks WHERE run_id = ?) AND status IN ('planned', 'asked', 'approved')", run)) {
+      this.changes.to(a, "dropped", { note: WORK_OVER });
+    }
+  }
+
+  // ---------- The answer of work that stops early ----------
+
+  private endingOf(run: Value): { to: RunStatus; note: string; until: number } | null {
+    return JSON.parse(String(this.sql("SELECT ending FROM runs WHERE id = ?", run)[0].ending)) as { to: RunStatus; note: string; until: number } | null;
+  }
+
+  /** Work that stops early still ends with an answer. The lead writes it from what is finished: one more question to its
+   * AI, also over the limit. If nothing is finished or the lead is what failed, the home writes it at once, without an AI.
+   * true: the work ends later, with that answer. */
+  private lastAnswer(run: Row, to: RunStatus, note: string): boolean {
+    if (this.proposal(run.id) || this.google.ever(run.id)?.gone_at) return false;
+    this.closeJobs(run.id);
+    this.addLeadJob(Number(run.id), Number(run.team_id), ENDING);
+    const some = this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member'", run.id).some((t) => this.itemsOf(t).done.length);
+    if (!some || this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND kind = 'lead' AND status = 'stuck' LIMIT 1", run.id).length) {
+      this.ownAnswer(run, note);
+      return false;
+    }
+    this.sql("UPDATE runs SET ending = ?, note = ? WHERE id = ?", JSON.stringify({ to, note, until: this.now() + LAST_ANSWER }), this.google.lock(run.id, `${note} The lead now writes down what there is.`), run.id);
+    this.event(Number(run.id), `${note} The lead now writes down what there is.`);
+    return true;
+  }
+
+  /** What is missing of each job that didn't get to its end. */
+  private missing(run: Value): string[] {
+    return this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member' AND status IN ('stopped', 'stuck') ORDER BY id", run).map((t) => {
+      const n = this.itemsOf(t).left.length;
+      return `"${t.title}": ${n ? `${n} of ${t.items} ${Number(t.items) === 1 ? "result" : "results"} missing` : "all results are made, but the job wasn't finished"}.${t.status === "stuck" ? ` It failed ${MAX_FAILURES} times in a row. The last problem: ${t.note}` : ""}`;
+    });
+  }
+
+  private ownAnswer(run: Row, note: string): void {
+    const t = this.answerJob(run.id)!;
+    const made = this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member' ORDER BY id", run.id).flatMap((j) => this.itemsOf(j).done.map((d) => `- **${d.title}** ("${j.title}", result ${d.n})`));
+    const text = this.withNotes(run.id, [made.length ? "Your home put this list together itself, because no AI could write the answer. The texts are under each result." : "Nothing was finished.",
+      ...(made.length ? ["", "## Finished", "", ...made] : [])].join("\n"), note);
+    this.addResult(t, null, OWN_WORDS, JSON.stringify({ do: "answer", text }));
+    this.sql("UPDATE runs SET answer = ? WHERE id = ?", this.google.lock(run.id, text), run.id);
+    this.jobTo(t, "done", {});
+  }
+
+  /** The final answer with what the user has to know about it. The home adds this itself, so no AI can leave it out. */
+  private withNotes(run: Value, text: string, why = this.endingOf(run)?.note): string {
+    const part = (title: string, lines: string[]) => (lines.length ? `\n\n## ${title}\n\n${lines.slice(0, 30).map((l) => `- ${l}`).join("\n")}${lines.length > 30 ? `\n- And ${lines.length - 30} more. They are marked on the page of this work.` : ""}` : "");
+    const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member' ORDER BY id", run);
+    const all = jobs.flatMap((t) => [...this.newest(t).values()].map((p) => ({ t, p, title: (JSON.parse(String(p.item)) as Item).title, open: this.openNote(t, p) })));
+    const alone = limitsOf(this.sql("SELECT limits FROM runs WHERE id = ?", run)[0]).alone;
+    const unchecked = why !== undefined && this.teams.reviewer(Number(this.sql("SELECT team_id FROM runs WHERE id = ?", run)[0].team_id)) ? all.filter((x) => x.p.state === "new") : [];
+    return `${why === undefined ? "" : `**This work stopped early.** ${why}\n\n`}${text}${
+      part("Used without the reviewer's OK", all.filter((x) => x.open).map((x) => `**${x.title}** ("${x.t.title}", result ${x.p.n}): ${oneLine(x.open, 600)}`))}${
+      part("Not checked", unchecked.map((x) => `**${x.title}** ("${x.t.title}", result ${x.p.n})`))}${
+      part("Missing", why === undefined ? [] : this.missing(run))}${
+      part("Questions for you", alone ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? ORDER BY n", run).filter((q) => q.answer === NOT_THERE).map((q) => oneLine(String(q.question), 600)) : [])}${
+      part("Learned from you during this work", alone ? this.teams.learned(Number(run)).filter((r) => r.state !== "asked").map((r) => r.text) : [])}`;
   }
 
   /** Other teams of the client can start when this one is done, if the user set that up. */
@@ -3337,7 +3443,7 @@ export class Core {
     const web = this.webJob(t.kind === "review" ? this.task(t.checks)! : t);
     const event = e ? { event: web && this.clientEvent(run.id) ? withoutAnswer(e.details) : e.details } : {};
     if (t.kind === "review") return { ...this.reviewJob(t, run), ...wrongAnswer(t), ...event, ...google };
-    const lead = t.kind === "lead", longest = this.teams.writing(team, t.gets).length;
+    const lead = t.kind === "lead", longest = this.teams.writing(team, t.gets).length, ending = lead ? this.endingOf(run.id) : null, reviewed = this.teams.reviewer(team);
     const { done, left } = this.itemsOf(t);
     // A job from before the home looked at this could still have it on its list.
     const reads = this.teams.reads(t.gets).filter((l) => !web || !this.teams.clientNote(team, l));
@@ -3347,7 +3453,7 @@ export class Core {
     const lists = this.teams.lists.told(this.teams.lists.all(team).filter((l) => (lead ? !this.proposal(run.id) : this.teams.looks(t.gets).includes(l.id)) && !(web && l.client)));
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
-      ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
+      ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: ending || limitsOf(run).alone ? 0 : MAX_ASKS - this.asksUsed(run.id), ...(limitsOf(run).alone ? { alone: true as const } : {}), ...(ending ? { ending: { why: ending.note, missing: this.missing(run.id) } } : {}), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(team, reads) }), ...google, ...(lists.length ? { lists } : {}), ...(fills ? { list: fills } : {}),
       ...wrongAnswer(t), ...(longest ? { longest } : {}),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ...(this.teams.isOwn(Number(run.team_id)) ? { own: true as const } : {}), ai: String(t.ai), ...this.chosen(t),
@@ -3358,13 +3464,16 @@ export class Core {
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.looksIn(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks"), ...(m.pictures ? { pictures: true as const } : {}) })) : [],
       ...(lead && this.proposal(run.id) ? { design: this.proposal(run.id)!.list_of === null ? true : "list" as const } : {}),
-      jobsLeft: lead && !this.proposal(run.id) ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
+      jobsLeft: lead && !ending && !this.proposal(run.id) ? limitsOf(run).jobs - this.jobsUsed(Number(run.id)) : 0,
       results: this.sql(
-        `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
-         AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, lead ? 1 : 0, t.waits_for,
+        `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND (t.status = 'done' OR (? AND t.status IN ('stopped', 'stuck')))
+         AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, ending ? 1 : 0, lead ? 1 : 0, t.waits_for,
       ).filter((m) => !web || !this.hadClient(team, m)).map((m) => {
         const { done, dropped } = this.itemsOf(m), became = (JSON.parse(String(m.gets)) as { inList?: Record<string, InList> }).inList;
-        return { title: String(m.title), member: String(m.member), items: lead && became ? done.map((d) => (became[d.n] ? { ...d, inList: became[d.n] } : d)) : done, dropped };
+        if (!lead) return { title: String(m.title), member: String(m.member), items: done, dropped };
+        // What the reviewer said stays with the lead: a member could pass it on to the next check.
+        const now = this.newest(m), open = (n: number) => { const p = now.get(n)!; return this.openNote(m, p) || (p.state === "new" && reviewed ? "Nobody checked this one." : ""); };
+        return { title: String(m.title), member: String(m.member), items: done.map((d) => ({ ...d, ...(became?.[d.n] ? { inList: became[d.n] } : {}), ...(open(d.n) ? { open: open(d.n) } : {}) })), dropped };
       }),
       fix: this.toFix(t),
     };
@@ -3442,6 +3551,8 @@ const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do 
 export const WORK_SHOWN = 10;
 const WORK_OVER = "It wasn't made, because the work was over.";
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
+/** Work that waits for the last answer, and nobody is writing it. Followed by a comparison with its time. */
+const ENDS_ALONE = "status = 'working' AND ending IS NOT NULL AND id NOT IN (SELECT run_id FROM tasks WHERE status = 'working') AND json_extract(ending, '$.until')";
 const WAITS_UNTIL = `counted_to + json_extract(limits, '$.waitingDays') * ${DAY} - waited`;
 
 /** What an alert says about something that waits for the user. */

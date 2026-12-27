@@ -4,7 +4,7 @@ import { beforeEach, describe, test } from "node:test";
 import { HOLD } from "../src/core.ts";
 import type { Core, ItemState } from "../src/core.ts";
 import type { GivenJob, Item, Job, Verdict } from "../src/shared/types.ts";
-import { testHome } from "./memory.ts";
+import { nobodyWrites, testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 let home: TestHome;
@@ -543,6 +543,7 @@ describe("the user decides", () => {
     assert.ok(wake > home.clock.now && wake <= home.clock.now + 7 * 86_400_000);
     home.clock.now = wake;
     core.tick();
+    nobodyWrites(home);
     const page = core.runPage(run)!;
     assert.deepEqual([page.status, shown("Find").status, shown("Find").done.length], ["limit", "stopped", 1]);
     assert.match(page.note, /waited 7 days/);

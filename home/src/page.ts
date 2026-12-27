@@ -619,11 +619,14 @@ const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const modelName = (models, ai, id) => id ? " (" + (((models[ai] || []).find((m) => m.id === id) || {}).name || id) + ")" : "";
 const aiWords = (a, models) => a.mainAi === "any" ? "any AI" : a.mainAi + modelName(models, a.mainAi, a.mainModel) + a.backups.map((b) => ", then " + b.ai + modelName(models, b.ai, b.model)).join("");
 const LEVELS = { light: "Light", standard: "Standard", strong: "Strong" };
-const sendBackWords = (n) => n ? "A result is sent back at most " + plural(n, "time") + ", then you decide" : "You decide about each result that isn't right";
+const sendBackWords = ({ sendBacks: n, alone }) => n ? "A result is sent back at most " + plural(n, "time") + ", then " + (alone ? "it is used and the answer says so" : "you decide") : alone ? "A result that isn't right is used, and the answer says so" : "You decide about each result that isn't right";
 const button = (href, text) => el("a", { class: "button", href }, text);
 
 const URGENT = "If an AI has a problem, its backup goes on at once. Otherwise that AI is tried again for 10 minutes first.";
+const ALONE = "If a result is still sent back after the last try, the team uses it and goes on, and the answer says so. The lead asks you nothing. A change to a client's tools still waits for you.";
 let urgent = false;
+/** The user's choice for this one request. null: as the team does it. */
+let alone = null;
 /** Which team to ask. With more than one client, the client is picked first, and only its teams are offered. */
 const plainLetters = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** What has every typed word in its name or in the client's. A choice such as "A new client" is always there. */
@@ -681,10 +684,12 @@ function askBox(o) {
   const tell = () => {
     const t = o.teams.find((x) => x.id === teamId);
     about.textContent = t.members.map((m) => m.name + (m.role === "reviewer" || (m.role === "lead" && m.name !== "Lead") ? " (" + m.role + ")" : "")).join(", ") +
-      " · up to " + plural(t.limits.atOnce, "job") + " at the same time · stops after " + plural(t.limits.jobs, "job") + ", " + plural(t.limits.minutes, "minute") + " of work or " + plural(t.limits.waitingDays, "day") + " of waiting · " + sendBackWords(t.limits.sendBacks).toLowerCase();
+      " · up to " + plural(t.limits.atOnce, "job") + " at the same time · stops after " + plural(t.limits.jobs, "job") + ", " + plural(t.limits.minutes, "minute") + " of work or " + plural(t.limits.waitingDays, "day") + " of waiting · " + sendBackWords({ ...t.limits, alone: alone === null ? t.limits.alone : alone }).toLowerCase();
+    self.checked = alone === null ? !!t.limits.alone : alone;
   };
+  const self = el("input", { id: "alone", type: "checkbox", onchange: () => { alone = self.checked; tell(); } });
   tell();
-  const pick = teamPick(o.teams, teamId, (id) => { teamId = id; once = newOnce(); tell(); });
+  const pick = teamPick(o.teams, teamId, (id) => { teamId = id; alone = null; once = newOnce(); tell(); });
   const box = el("textarea", { id: "ask", maxlength: 10000, placeholder: "For example: find 10 suppliers of paper bags" });
   box.value = draft;
   box.addEventListener("input", () => { draft = box.value; });
@@ -692,13 +697,14 @@ function askBox(o) {
   const go = el("button", { class: "main", onclick: async () => {
     if (go.disabled) return;
     go.disabled = true;
-    try { say(""); const r = await api("runs", { team: teamId, request: draft, once, urgent }); draft = ""; urgent = false; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
+    try { say(""); const r = await api("runs", { team: teamId, request: draft, once, urgent, alone: self.checked }); draft = ""; urgent = false; alone = null; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
     catch (e) { say(e.message); }
     go.disabled = false;
   } }, "Ask the team");
   return el("section", {}, el("h2", {}, "Ask a team"), ...pick, about,
     el("label", { for: "ask" }, "What should the team do?"), box,
-    el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT), go);
+    el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT),
+    el("label", { class: "check", for: "alone" }, self, "Finish without me"), el("p", { class: "hint" }, ALONE), go);
 }
 
 /** What the user folded or unfolded, by client. Without that, only a short list is open: one client with up to three teams. */
@@ -763,7 +769,7 @@ function teamPage(t) {
       el("section", {}, el("h2", {}, "Writing rules"), el("p", { class: "soft" }, "Your home checks these itself, without an AI. Quoted text, links and code are left alone."),
         t.rules.some((r) => r.code) ? el("ul", {}, t.rules.filter((r) => r.code).map((r) => el("li", {}, r.text, ruleFrom(r)))) : el("p", {}, "None yet."),
         el("div", { class: "buttons" }, button(at + "/writing", "Change writing rules"))),
-      el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits.sendBacks)),
+      el("section", {}, el("h2", {}, "Limits for each request"), el("p", {}, plural(t.limits.jobs, "job") + ", up to " + t.limits.atOnce + " at the same time"), el("p", {}, plural(t.limits.minutes, "minute") + " of work"), el("p", {}, plural(t.limits.waitingDays, "day") + " of waiting"), el("p", {}, sendBackWords(t.limits)),
         el("h2", {}, "AIs this team may use"), el("p", {}, t.ais.filter((x) => x.on || x.by.length).map((x) => x.ai).join(", ") || "None yet."),
         t.ais.some((x) => x.connected && !x.on && !x.by.length) ? el("p", { class: "soft" }, "Not allowed yet: " + t.ais.filter((x) => x.connected && !x.on && !x.by.length).map((x) => x.ai).join(", ") + ".") : null,
         t.notHere.length ? el("p", { class: "soft" }, "Never for a client: " + t.notHere.join(", ") + ". They may learn from what they get.") : null,
@@ -1426,14 +1432,15 @@ const settingsForm = (t) => form("Name and limits", "#/team/" + t.id, "Save", [
   { name: "jobs", label: "Most jobs for one request", type: "number", min: 1, value: t.limits.jobs },
   { name: "atOnce", label: "Most jobs at the same time", type: "number", min: 1, value: t.limits.atOnce, hint: "On all computers together. More at once is faster, but uses up an AI plan faster too." },
   { name: "minutes", label: "Most minutes of work for one request", type: "number", min: 1, value: t.limits.minutes, hint: "Only time in which a computer works counts." },
-  { name: "sendBacks", label: "How often a result may be sent back", type: "number", min: 0, most: 5, value: t.limits.sendBacks, hint: "By the reviewer or your writing rules. After that, you decide." },
+  { name: "sendBacks", label: "How often a result may be sent back", type: "number", min: 0, most: 5, value: t.limits.sendBacks, hint: "By the reviewer or your writing rules." },
+  { name: "alone", label: "When a result is still sent back after the last try", value: t.limits.alone ? "yes" : "no", options: [{ value: "no", text: "Wait for me" }, { value: "yes", text: "Finish without me: use it and go on" }], hint: "Finish without me is for work at night. The answer names every such result and what was wrong with it, and the lead asks you nothing. A change to a client's tools, spending money and writing to people still wait for your button." },
   { name: "waitingDays", label: "Most days of waiting", type: "number", min: 1, value: t.limits.waitingDays, hint: "For example for a computer that is off. New limits count for new requests." },
   ...(t.ais.length ? [{ heading: "AIs this team may use" }, { note: "What the team works with is sent to these AIs. A new one stays off for a client's team until you tick it. An AI you choose for a member counts as allowed. What each one does with it was checked on " + t.dataChecked + "." }] : []),
   ...t.ais.map((x, n) => ({ name: "ai" + n, type: "checkbox", value: x.on || x.by.length > 0, label: x.ai, hint: [x.data, x.paid ? "Costs money for each question, up to the spending limit you chose." : "", x.by.length ? x.by.join(" and ") + (x.by.length > 1 ? " work with it." : " works with it.") : "", x.connected ? "" : "On no computer right now."].filter(Boolean).join(" ") })),
 ], (v) => {
   const { name, jobs, atOnce, minutes, sendBacks, waitingDays } = v, ticked = t.ais.filter((x, n) => v["ai" + n]).map((x) => x.ai);
   const same = t.ais.every((x, n) => v["ai" + n] === (x.on || x.by.length > 0));
-  return api("edit/save-team", { team: t.id, name, jobs, atOnce, minutes, sendBacks, waitingDays, ...(same ? {} : { ais: ticked }) });
+  return api("edit/save-team", { team: t.id, name, jobs, atOnce, minutes, sendBacks, waitingDays, alone: v.alone === "yes", ...(same ? {} : { ais: ticked }) });
 });
 
 /** Who keeps to a rule. A reviewer works from the team's rules alone. */
@@ -1623,8 +1630,9 @@ function result(r, j, d) {
     el("ul", {}, d.points.map((p) => el("li", {}, bold(p.text), " ", tag(p.basis === "checked" ? "done" : "waiting", p.basis === "checked" ? "Checked" : "Assumed")))),
     (d.rows || []).map((row) => el("dl", { class: "details" }, row.filter((v) => v.value).flatMap((v) => [el("dt", {}, v.column), el("dd", {}, v.value + " ", tag(...MARKS[v.basis === "checked" ? "source" : "assumed"]))]))),
     d.sources.length ? d.sources.map((s) => el("p", { class: "soft" }, link(s, j.tools), ", read " + time(Date.parse(s.readAt)))) : el("p", { class: "soft" }, "No sources."));
-  return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : null),
+  return el("li", {}, el("div", { class: "row" }, el("h3", {}, d.n + ". ", bold(d.title)), stateWords[d.state] ? tag(d.state, stateWords[d.state]) : d.open ? tag("back", "Without the reviewer's OK") : null),
     el("p", { class: "soft" }, [d.member, d.helper, d.ai, time(d.savedAt)].filter(Boolean).join(" · ")), madeHow(d), madeBox(r.id, d),
+    d.open ? formatted("Still open: " + d.open) : null,
     d.long ? el("p", { class: "soft" }, "Kept, though it is long. " + d.long) : null,
     d.why && (d.state === "back" || d.state === "user") ? el("div", { class: mine ? "decide" : "" }, formatted("To change: " + d.why),
       mine ? el("div", { class: "buttons" }, el("button", { onclick: decided(r, j, d, "accept") }, "Accept as it is"), button(at + "/edit", "Edit it"), button(at + "/back", "Send back"),
@@ -1641,7 +1649,7 @@ const madeBox = (run, d) => {
   return el("div", { class: "made" }, el("a", { href: src, target: "_blank", rel: "noopener" }, el("img", { src, alt: d.text.replaceAll("**", ""), loading: "lazy" })), el("div", { class: "buttons" }, el("a", { class: "button", href: src, download: name }, "Save the picture")));
 };
 
-const said = { ok: "is fine with it", back: "sent it back", shorten: "asked for a shorter text", long: "kept it, though it is long", dropped: "dropped it", edited: "edited it" };
+const said = { ok: "is fine with it", back: "sent it back", shorten: "asked for a shorter text", used: "used it all the same, because the team finishes without you", long: "kept it, though it is long", dropped: "dropped it", edited: "edited it" };
 function versionsPage(run, all) {
   main.className = "form";
   main.replaceChildren(el("section", {}, el("h1", {}, bold(all[0].title)), el("p", { class: "soft" }, "Every version of this result, the newest first."), button("#/work/" + run, "Back to the work")),
@@ -1682,7 +1690,7 @@ function questionBox(r) {
 function answerBox(r) {
   if (!r.answers.length) return null;
   const [now, ...old] = r.answers;
-  return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : "The lead's answer"),
+  return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : now.by === "Your home" ? "What there is, put together by your home" : "The lead's answer"),
     r.answerIsOlder ? el("p", {}, "You changed a result after this answer was written, so it may still hold the old text.") : null,
     start("answer:" + r.id, now.text, formatted(now.text), true), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
     old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), formatted(v.text)))) : null);
@@ -1738,7 +1746,7 @@ function workPage(r) {
         many && j.status === "done" ? fold("results:" + j.id, plural(j.done.length, "result"), el("ul", {}, j.done.map((d) => result(r, j, d)))) : el("ul", {}, j.done.map((d) => result(r, j, d)))))),
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),
-        el("p", {}, Math.floor(r.worked / 60000) + " of " + r.limits.minutes + " minutes of work"), el("p", {}, "Waited " + long(r.waited) + " of " + r.limits.waitingDays + " days"), el("p", {}, sendBackWords(r.limits.sendBacks)), el("p", {}, "Cost: unknown")),
+        el("p", {}, Math.floor(r.worked / 60000) + " of " + r.limits.minutes + " minutes of work"), el("p", {}, "Waited " + long(r.waited) + " of " + r.limits.waitingDays + " days"), el("p", {}, sendBackWords(r.limits)), r.limits.alone ? el("p", {}, "Finishes without you") : null, el("p", {}, "Cost: unknown")),
       usedBox(r), el("section", {}, el("h2", {}, "What happened"), el("ul", {}, happened.slice(0, 5)), happened.length > 5 ? fold("happened:" + r.id, (happened.length - 5) + " earlier", el("ul", {}, happened.slice(5))) : null)));
 }
 
