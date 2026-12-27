@@ -1146,6 +1146,7 @@ export class Teams {
   runDeleted(run: number): void {
     this.sql("DELETE FROM rules WHERE run_id = ? AND status = 'asked'", run);
     for (const t of ["rules", "documents"]) this.sql(`UPDATE ${t} SET run_id = NULL WHERE run_id = ?`, run);
+    this.documents.runDeleted(run);
     this.lists.runDeleted(run);
   }
 

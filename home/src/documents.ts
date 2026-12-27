@@ -18,14 +18,18 @@ const MAX_BY_AGENTS = 50;
 const MAX_SHARED = 50;
 /** What the lead sees of each one, to decide who needs it. */
 const START = 200;
+/** Files and pictures that come with one request. */
+export const MAX_WITH_REQUEST = 10;
+const WITH_REQUEST = "A picture that came with this request.";
 
 export const DOCUMENT_TABLES = [
   // agent_id and run_id say who wrote a note and in which work. Without them the user did.
   // A removed one keeps its number and loses its text, so a job that lists it can never be given something else.
+  // only_run: it came with one request. Only that work gets it, and it goes when the work is deleted.
   // client: whether the job an agent wrote it in had the client's data. Empty: the user wrote it, or it is from before.
   `CREATE TABLE IF NOT EXISTS documents (team_id INTEGER NOT NULL, id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
     text TEXT NOT NULL, version INTEGER NOT NULL, removed INTEGER NOT NULL DEFAULT 0, agent_id INTEGER, run_id INTEGER,
-    changed_at INTEGER NOT NULL, client INTEGER, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
+    changed_at INTEGER NOT NULL, client INTEGER, only_run INTEGER, PRIMARY KEY (team_id, id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS shares (to_team INTEGER NOT NULL, from_team INTEGER NOT NULL, id INTEGER NOT NULL,
     made_at INTEGER NOT NULL, PRIMARY KEY (to_team, from_team, id)) WITHOUT ROWID`,
   // Apart from documents, whose text says what a picture shows: only somebody who looks at one loads it.
@@ -57,6 +61,8 @@ export interface TeamDocuments {
 export interface DocumentPage extends DocumentLine {
   text: string;
   version: number;
+  /** The work it came with. Then it can't be shared or changed. */
+  forWork: number | null;
   team: { id: number; name: string };
   sharedTeams: { id: number; name: string }[];
   /** The other teams of the same client that can't read it yet. */
@@ -65,13 +71,13 @@ export interface DocumentPage extends DocumentLine {
 
 type Sent = Record<string, unknown>;
 /** Everything but the text, which can be long: a page or a list never loads it. */
-const LINE = "d.team_id, d.id, d.kind, d.title, d.version, d.agent_id, d.run_id, d.changed_at, d.client, LENGTH(d.text) AS size";
+const LINE = "d.team_id, d.id, d.kind, d.title, d.version, d.agent_id, d.run_id, d.changed_at, d.client, d.only_run, LENGTH(d.text) AS size";
 const kindOf = (r: Row) => r.kind as DocumentKind;
 const CHANGED = "This was changed in the meantime, maybe on another device. Reload the page, then make your change again.";
 
 /** A shared one, seen from the team it was shared with. Both teams must still have the same client. */
 const SHARED = `FROM shares s JOIN teams t ON t.id = s.to_team JOIN teams f ON f.id = s.from_team AND f.client_id = t.client_id AND f.removed = 0
-  JOIN documents d ON d.team_id = s.from_team AND d.id = s.id AND d.removed = 0 WHERE s.to_team = ?`;
+  JOIN documents d ON d.team_id = s.from_team AND d.id = s.id AND d.removed = 0 AND d.only_run IS NULL WHERE s.to_team = ?`;
 
 export class Documents {
   private readonly sql: Sql;
@@ -84,9 +90,9 @@ export class Documents {
 
   // ---------- What a job is given ----------
 
-  /** Everything this team may read now: its own first, then what was shared with it. */
-  listAll(team: number): Listed[] {
-    return [...this.own(team), ...this.shared(team)].map((d) => [Number(d.team_id), Number(d.id), String(d.title)]);
+  /** Everything this team may read now for one work: what came with the request, its own, then what was shared with it. */
+  listAll(team: number, run: number): Listed[] {
+    return [...this.withRun(team, run), ...this.own(team), ...this.shared(team)].map((d) => [Number(d.team_id), Number(d.id), String(d.title)]);
   }
 
   /** What the lead chose from its own list, by place. One that was removed or taken back since is left out.
@@ -130,7 +136,7 @@ export class Documents {
   shelf(team: number, list: Listed[]): Shelf[] {
     return list.flatMap((l, i) => {
       const d = this.readable(team, l, `, SUBSTR(d.text, 1, ${START}) AS start`);
-      return d ? [{ n: i + 1, kind: kindOf(d), title: l[2], size: Number(d.size), start: String(d.start), ...(d.agent_id === null ? {} : { byAgent: true as const }) }] : [];
+      return d ? [{ n: i + 1, kind: kindOf(d), title: l[2], size: Number(d.size), start: String(d.start), ...(d.agent_id === null ? {} : { byAgent: true as const }), ...(d.only_run === null ? {} : { withRequest: true as const }) }] : [];
     });
   }
 
@@ -147,7 +153,7 @@ export class Documents {
     let mine = all.filter((d) => d.agent_id !== null).length;
     const out = { kept: 0, full: 0 };
     for (const n of new Map(notes.map((n) => [n.title.toLowerCase(), n])).values()) {
-      if (this.sql("SELECT 1 FROM documents WHERE team_id = ? AND removed = 0 AND text = ? LIMIT 1", team, n.text).length) continue;
+      if (this.sql("SELECT 1 FROM documents WHERE team_id = ? AND removed = 0 AND only_run IS NULL AND text = ? LIMIT 1", team, n.text).length) continue;
       if (all.length >= MAX_DOCUMENTS || mine >= MAX_BY_AGENTS) {
         out.full++;
         continue;
@@ -176,8 +182,8 @@ export class Documents {
     const sharedTeams = this.readers(d);
     const others = this.sql("SELECT id, name FROM teams WHERE client_id = ? AND removed = 0 AND id <> ? ORDER BY name", team.client_id, team.id).map((t) => ({ id: Number(t.id), name: String(t.name) }));
     return {
-      ...this.line(d), text: String(d.text), version: Number(d.version), team: { id: Number(team.id), name: String(team.name) },
-      sharedTeams, canShareWith: others.filter((o) => !sharedTeams.some((s) => s.id === o.id)),
+      ...this.line(d), text: String(d.text), version: Number(d.version), forWork: d.only_run === null ? null : Number(d.only_run), team: { id: Number(team.id), name: String(team.name) },
+      sharedTeams, canShareWith: d.only_run !== null ? [] : others.filter((o) => !sharedTeams.some((s) => s.id === o.id)),
     };
   }
 
@@ -218,6 +224,29 @@ export class Documents {
     this.sql("UPDATE documents SET title = ?, text = ?, version = version + 1, changed_at = ? WHERE team_id = ? AND id = ?", title, written, this.now(), team.id, before.id);
     if (data !== null) this.sql("UPDATE pictures SET data = ? WHERE team_id = ? AND id = ?", data, team.id, before.id);
     return { id: Number(before.id) };
+  }
+
+  /** What the user added to one request. Called before its first job is made. */
+  addToRun(team: number, run: number, sent: unknown[]): void {
+    if (sent.length > MAX_WITH_REQUEST) throw new Problem(`At most ${MAX_WITH_REQUEST} files and pictures can go with one request.`);
+    // A name says where something is from, so no two are the same.
+    const all = [...this.own(team), ...this.shared(team)];
+    for (const s of sent as Sent[]) {
+      const picture = s?.kind === "picture", name = this.clean(typeof s?.title === "string" ? s.title.replace(/\s+/g, " ").trim().slice(0, MAX_TITLE - 5) : null, "A file's name", MAX_TITLE);
+      const written = picture ? WITH_REQUEST : this.clean(s.text, name, MAX_FILE), data = picture ? this.jpeg(s.picture) : null;
+      const title = this.freeTitle(all, name), id = this.add(team, picture ? "picture" : "file", title, written, null, null, null, run);
+      if (data !== null) this.sql("INSERT INTO pictures (team_id, id, data) VALUES (?, ?, ?)", team, id, data);
+      all.push({ title });
+    }
+  }
+
+  /** What came with the request of one work, for its page. */
+  ofRun(team: number, run: number): { id: number; kind: DocumentKind; title: string; size: number }[] {
+    return this.withRun(team, run).map((d) => ({ id: Number(d.id), kind: kindOf(d), title: String(d.title), size: Number(d.size) }));
+  }
+
+  runDeleted(run: number): void {
+    for (const d of this.sql("SELECT team_id AS id, id AS n FROM documents WHERE only_run = ? AND removed = 0", run)) this.remove(d, d.n);
   }
 
   remove(team: Row, id: unknown): { id: number } {
@@ -272,7 +301,11 @@ export class Documents {
   }
 
   private own(team: number): Row[] {
-    return this.sql(`SELECT ${LINE} FROM documents d WHERE d.team_id = ? AND d.removed = 0 ORDER BY d.id`, team);
+    return this.sql(`SELECT ${LINE} FROM documents d WHERE d.team_id = ? AND d.removed = 0 AND d.only_run IS NULL ORDER BY d.id`, team);
+  }
+
+  private withRun(team: number, run: number): Row[] {
+    return this.sql(`SELECT ${LINE} FROM documents d WHERE d.team_id = ? AND d.removed = 0 AND d.only_run = ? ORDER BY d.id`, team, run);
   }
 
   private shared(team: number): Row[] {
@@ -285,10 +318,10 @@ export class Documents {
     return free;
   }
 
-  private add(team: number, kind: DocumentKind, title: string, written: string, agent: number | null, run: number | null, client: boolean | null = null): number {
+  private add(team: number, kind: DocumentKind, title: string, written: string, agent: number | null, run: number | null, client: boolean | null = null, only: number | null = null): number {
     // Counted over removed ones too, so a number never comes back.
     const id = Number(this.sql("SELECT COALESCE(MAX(id), 0) + 1 AS id FROM documents WHERE team_id = ?", team)[0].id);
-    this.sql("INSERT INTO documents (team_id, id, kind, title, text, version, agent_id, run_id, changed_at, client) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)", team, id, kind, title, written, agent, run, this.now(), client === null ? null : Number(client));
+    this.sql("INSERT INTO documents (team_id, id, kind, title, text, version, agent_id, run_id, changed_at, client, only_run) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)", team, id, kind, title, written, agent, run, this.now(), client === null ? null : Number(client), only);
     return id;
   }
 }

@@ -302,6 +302,19 @@ describe("while it is restored", () => {
     assert.throws(() => part(later, f, 0), /finished or stopped already/);
   });
 
+  test("what came with one request goes along with its work, and not without it", () => {
+    const run = core.ask(team, "Read it", "with-a-file-1", false, undefined, [{ kind: "file", title: "offer.pdf", text: "The offer" }, { kind: "picture", title: "p.jpg", picture: jpeg }]).id;
+    core.stop(run);
+    const f = saved(), here = restore(f);
+    assert.deepEqual(here.core.runPage(run)!.files.map((x) => x.title), ["offer.pdf", "p.jpg"]);
+    // As if the work had begun while the file was being saved: the file has its files, and not the work.
+    const without = { ...f, parts: f.parts.map((p) => p.table === "runs" ? { ...p, rows: p.rows.filter((r) => r[p.columns.indexOf("id")] !== run) } : p) };
+    const there = restore(without), left = (t: string) => there.sql(`SELECT * FROM ${t}`);
+    assert.doesNotMatch(JSON.stringify(left("documents")), /The offer/);
+    assert.equal(left("pictures").length, rows(f, "pictures").length - 1);
+    assert.equal(left("documents").length, rows(f, "documents").length - 2);
+  });
+
   test("stopping leaves an empty home that works", () => {
     const f = saved(), there = testHome();
     start(there.core, f);

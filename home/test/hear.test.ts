@@ -86,6 +86,6 @@ describe("speaking instead of typing", () => {
     assert.equal(((await (await none("/api/overview")).json()) as { hears: boolean }).hears, false);
     assert.equal(((await (await send("GET", "/api/overview")).json()) as { hears: boolean }).hears, true);
     assert.match(((await (await none("/api/hear", "POST", sound(1))).json()) as { problem: string }).problem, /can't turn speech into text/);
-    assert.match(APP_JS, /o\.hears \? talkField\(box, .+\) : box/);
+    assert.match(APP_JS, /talkField\(box, o\.hears, /);
   });
 });

@@ -207,6 +207,8 @@ export interface Shelf {
   start: string;
   /** An agent wrote it, so it is no source for the user. */
   byAgent?: true;
+  /** The user added it to this very request. */
+  withRequest?: true;
 }
 
 /** What became of a result in the list it is for. there: it was in the list before, and brought nothing new. deleted: the user

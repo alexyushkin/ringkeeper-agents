@@ -160,8 +160,8 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
     return json(await hear(await request.text(), settings.hear, (seconds) => call("heard", seconds)));
   }
   if (at === "POST /api/runs") {
-    const b = await body(request);
-    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true, typeof b.alone === "boolean" ? b.alone : undefined));
+    const b = await body(request, MAX_PART);
+    return json(await call("ask", Number(b.team), String(b.request ?? ""), String(b.once ?? ""), b.urgent === true, typeof b.alone === "boolean" ? b.alone : undefined, b.files ?? []));
   }
   if (at === "POST /api/home/save") return json(await call("saveHome", (await body(request)).at));
   if (at === "POST /api/home/restore") return json(await call("restore", await body(request, MAX_PART)));

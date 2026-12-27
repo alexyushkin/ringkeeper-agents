@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.27
+
+- **Files with a request.** The paperclip in **What should the team do?** adds up to 10 files and pictures to one request: PDF, Word, Excel, text, Markdown, CSV and photos. You can also drop them on the box or paste a picture. Other work never sees them, and they are deleted together with the work. You find them on the work's page.
+
+Update both your home and the app on your computers.
+
 ## 0.1.26
 
 - **The microphone is in the box now.** Bars move with your voice while you talk, so you see that it hears you, and they keep moving while your words are turned into text. The square ends it, and the cross throws the recording away.
