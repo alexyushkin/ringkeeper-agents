@@ -314,7 +314,7 @@ describe("the page", () => {
     const code = page.APP_JS.replace(/\r/g, ""), from = code.indexOf("/** This page was made by an older"), lines = code.slice(from, code.indexOf("let workAt", from));
     const box = { value: "", defaultValue: "", type: "text" }, kept = new Map<string, string>();
     let loads = 0;
-    const p = new Function("main", "sessionStorage", "location", `let draft = "", pairing = null; ${lines}; return { set: (o, d, c) => { old = o; draft = d; pairing = c; }, renewed };`)(
+    const p = new Function("main", "sessionStorage", "location", `let draft = "", speaking = false, pairing = null; ${lines}; return { set: (o, d, c) => { old = o; draft = d; pairing = c; }, renewed };`)(
       { querySelectorAll: () => [box] }, { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: unknown) => kept.set(k, String(v)) }, { reload: () => loads++ },
     ) as { set(old: boolean, draft: string, code: { until: number } | null): void; renewed(): boolean };
     p.set(false, "", null);

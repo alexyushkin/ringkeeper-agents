@@ -228,7 +228,7 @@ Pass rule: finished work is never lost or redone, no outside change runs twice, 
 
 ## Not now
 
-Hosting for other people, organizations, row-level security, a marketplace, agents that create agents while running, a virtual computer per agent, voice, a phone app, and any change to the other three repos.
+Hosting for other people, organizations, row-level security, a marketplace, agents that create agents while running, a virtual computer per agent, talking with a team by voice, a phone app, and any change to the other three repos.
 
 ## How to work
 

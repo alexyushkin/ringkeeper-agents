@@ -18,6 +18,8 @@ export interface Env {
   HOME_PASSWORD?: string;
   /** Keeps the keys for what was read from Google, outside the storage that can be restored. */
   KEYS?: KVNamespace;
+  /** Cloudflare's own AIs, only for turning speech into text. release/put.mjs adds it. */
+  AI?: Ai;
   /** For tests only: a shorter wait before a silent helper's job moves on. */
   TEST_HOLD_SECONDS?: string;
   /** For tests only: count the rows read and written. */

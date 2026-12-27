@@ -2,6 +2,7 @@
 import { handle } from "./app.ts";
 import type { Home } from "./app.ts";
 import type { Env } from "./home.ts";
+import { HEARS_WITH } from "./hear.ts";
 
 export { HomeObject } from "./home.ts";
 
@@ -16,6 +17,7 @@ export default {
       models: (now) => stub.models(now),
       live: (r, who) => stub.fetch(new Request(r.url, { headers: { Upgrade: r.headers.get("Upgrade") ?? "", "X-Live": who } })),
     } as Home;
-    return handle(request, { password: env.HOME_PASSWORD ?? "", now: Date.now, alertsTo: env.TEST_ALERTS_TO }, home);
+    return handle(request, { password: env.HOME_PASSWORD ?? "", now: Date.now, alertsTo: env.TEST_ALERTS_TO,
+      hear: env.AI && ((audio) => env.AI!.run(HEARS_WITH, { audio, task: "transcribe", vad_filter: true })) }, home);
   },
 } satisfies ExportedHandler<Env>;

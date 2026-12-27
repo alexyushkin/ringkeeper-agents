@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { handle } from "../src/app.ts";
 import type { Home } from "../src/app.ts";
+import type { Hear } from "../src/hear.ts";
 import { OwnWork } from "../src/own.ts";
 import type { OwnParts } from "../src/own.ts";
 import { Problem } from "../src/shared/check.ts";
@@ -71,7 +72,7 @@ export function plainHome(t: TestHome, own = ownWork(t), updates = updatesOf(t))
   };
 }
 
-export async function startLocalHome(hold?: number, reviewer = false, more: Partial<OwnParts> = {}, updates: Partial<UpdatesParts> = {}) {
+export async function startLocalHome(hold?: number, reviewer = false, more: Partial<OwnParts> = {}, updates: Partial<UpdatesParts> = {}, hear?: Hear) {
   const t = testHome(hold, reviewer);
   // Real time, from the test clock's start, plus whatever a test adds.
   const began = Date.now() - t.clock.now;
@@ -94,7 +95,7 @@ export async function startLocalHome(hold?: number, reviewer = false, more: Part
       const body = Buffer.concat(parts);
       const r = await handle(
         new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: body.length ? body : undefined }),
-        { password: PASSWORD, now: () => t.clock.now }, home,
+        { password: PASSWORD, now: () => t.clock.now, hear }, home,
       );
       net.seen.push(`${req.method} ${req.url} ${r.status}`);
       // The home did it, but its answer never arrives.

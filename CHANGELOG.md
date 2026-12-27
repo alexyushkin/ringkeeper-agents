@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.25
+
+- **Say it instead of typing it.** Under **What should the team do?** press **Speak**, talk for up to two minutes and press **Stop**. The text lands in the box, and nothing is sent until you press **Ask the team**. There is nothing to install: your own Cloudflare account does it, within what it gives for free, and keeps no recording.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.24
 
 - **A final answer can't get lost any more.** Once a lead wrote its answer in the wrong place, and only "The full answer is in the message above" arrived. Agents now know that nothing else is read, and such a text isn't accepted: the agent hears why and writes it again.
