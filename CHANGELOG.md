@@ -6,8 +6,10 @@ The section of a version is shown in your home when that version is ready, so it
 
 - **Less in the list of teams.** **Rename team** is only on the team's own page now. Press the team's name to get there.
 - **Find a team faster.** With more than one client or project, **Ask a team** lets you pick the client first and then shows only its teams.
+- **The lead knows which rows of a list are new.** When a team filled a list, its lead could call new rows duplicates and answer that nothing was found. The list itself was right.
+- **AI models shows the version of Claude that really worked for you.** Before, it could name a newer one than the Claude program on your computer uses.
 
-Update your home.
+Update both your home and the app on your computers.
 
 ## 0.1.20
 

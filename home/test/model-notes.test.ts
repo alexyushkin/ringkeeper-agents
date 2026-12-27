@@ -76,6 +76,10 @@ describe("the file in this repo", () => {
     }
   });
 
+  test("a note about Claude has the full name of its version, because the home knows it by that", () => {
+    for (const n of notes) for (const w of n.ways) if (w.ai === "Claude") assert.ok(n.id.startsWith(`claude-${w.id}-`), n.id);
+  });
+
   test("every model of the levels has a note", () => {
     const has = (ai: string, id: string) => notes.some((n) => n.ways.some((w) => w.ai === ai && w.id === id));
     for (const ai of ["Claude", "Codex", "OpenAI", "Grok", "Groq", "Mistral", "MiniMax"]) for (const l of LEVELS) {
@@ -233,6 +237,31 @@ describe("what the page shows", () => {
     assert.match(card(m, "opus").by.join(), /^Lead \(/);
     assert.deepEqual(m.used.map((u) => [u.name, u.noted, u.paid, u.cost]), [["Opus X", true, "plan", null], ["Codex's standard model", false, "plan", null], ["sonnet", false, "plan", null]]);
     assert.match(m.used[1].backup.join(), /^Lead/);
+  });
+
+  // A real home said 5.6, while Claude's program on that computer still took 5.5 for the same short name.
+  test("the version of Claude that really answered counts, not the one the short name may lead to", async () => {
+    const id = pair("Claude"), ran = (model: string) => {
+      home.core.ask(1, "Bread", `ran-${home.clock.now += 60_000}`);
+      const a = home.core.next(id);
+      assert.ok(a.status === "job");
+      home.core.finish(id, { job: a.job.id, handover: a.job.handover, ai: "Claude", model, took: { ms: 1 }, move: { do: "answer", text: "Done" } });
+    };
+    use("lead", { mainAi: "Claude" });
+    use("member", { mainAi: "Claude" });
+    const five = [{ by: "plan", ai: "Claude", id: "sonnet", data: claude().ways[0].data }];
+    github = file([claude({ id: "claude-sonnet-5-6", model: "Claude Sonnet 5.6", ways: five, happened: [what("new")] })]);
+    await up.look();
+    let m = await shown();
+    assert.deepEqual([m.notes[0].group, m.notes[0].unsure, m.used[0].why], ["used", true, ""], "nothing answered yet");
+    ran("claude-sonnet-5-5");
+    m = await shown();
+    assert.deepEqual([m.notes[0].group, m.notes[0].unsure, m.notes[0].by, m.used.map((u) => u.name)], ["new", false, [], ["Claude Sonnet 5.5"]]);
+    assert.match(m.used[0].why, /^This version answered last\..*may bring Claude Sonnet 5\.6\.$/);
+    assert.equal(up.shown().line!.text, "New from an AI you have: Claude Sonnet 5.6.");
+    ran("claude-sonnet-5-6");
+    m = await shown();
+    assert.deepEqual([m.notes[0].group, m.notes[0].unsure, m.used[0].noted], ["used", false, true]);
   });
 
   test("the cost of a typical job, with the app's own price where it has one", async () => {

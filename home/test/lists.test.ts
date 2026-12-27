@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 import type { Core } from "../src/core.ts";
+import { briefFor } from "../src/shared/brief.ts";
 import { Problem } from "../src/shared/check.ts";
+import { question } from "../src/shared/question.ts";
 import type { GivenJob, Item, Job, RowValue, Source } from "../src/shared/types.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
@@ -503,6 +505,27 @@ describe("the client's data stays away from the web", () => {
     const three = next()!;
     assert.deepEqual([three.title, three.results.length], ["Three", 0], "Mia reads the web");
     assert.doesNotMatch(JSON.stringify(three), /secret/i);
+  });
+});
+
+describe("the lead's answer", () => {
+  // Real teams did this wrong: five new rows went into an empty list, and the lead called them duplicates of the rows it found there.
+  test("it hears what became of each result, because the rows are in the list before it answers", () => {
+    core.edit("save-row", { team, list, cells: { 1: "Old Mill", 2: "old-mill.example" } });
+    core.edit("save-row", { team, list, cells: { 1: "Gone Mill", 2: "gone-mill.example" } });
+    const gone = rowOf("Gone Mill");
+    core.edit("remove-row", { team, list, id: gone.id, version: gone.version });
+    const j = job({ items: 4 });
+    const rows: Record<string, string>[] = [{ Name: "Rye House", Website: "rye-house.example" }, { Name: "Old Mill", Website: "old-mill.example" }, { Name: "Old Mill", Website: "old-mill.example", Phone: "555 010 2030" }, { Name: "Gone Mill", Website: "gone-mill.example" }];
+    rows.forEach((row, i) => assert.equal(save(j, found(row), i + 1).status, "saved"));
+    finish(j);
+    const lead = next()!;
+    assert.equal(lead.kind, "lead");
+    assert.deepEqual(lead.results[0].items.map((i) => i.inList), ["added", "there", "updated", "deleted"]);
+    const asked = question(briefFor(lead));
+    assert.match(asked, /"inList" says what became of a result.*Go by "inList" when you say what is new/);
+    assert.match(asked, /"inList":\s*"added"/);
+    assert.equal(lead.lists![0].rows, 2);
   });
 });
 

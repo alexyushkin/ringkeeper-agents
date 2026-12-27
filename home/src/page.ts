@@ -529,6 +529,7 @@ function modelCard(m, n) {
   const job = (k) => [el("strong", {}, FITS[n.jobs[k].fit] + ". "), n.jobs[k].why, ...whoSays(n, n.jobs[k].from)];
   return el("li", { id: key }, el("div", { class: "row" }, el("h3", {}, n.model), el("span", {}, events.map((h) => [tag(h.what === "new" ? "online" : "asking", HAPPENED[h.what]), " "]).flat())),
     el("p", { class: "soft" }, n.vendor + (byWhom(n) ? " · " + byWhom(n) : "")), el("p", {}, n.advice),
+    n.unsure ? el("p", { class: "soft" }, "Claude's program on your computer picks the version. Which one it was shows here after the next work.") : null,
     events.filter((h) => h.what !== "new").map((h) => el("p", {}, h.text, whoSays(n, h.from))),
     jobKind ? el("p", {}, job(jobKind)) : null, n.group === "new" ? costLines(m, n) : null,
     n.old ? el("p", {}, "This note was last checked on " + dayOf(n.checked) + ". It may be out of date.") : null,
@@ -556,7 +557,7 @@ function modelsPage(m) {
     const all = m.notes.filter((n) => n.group === name), left = all.filter((n) => !fits(n)).map((n) => n.model + " (" + FITS[n.jobs[jobKind].fit].toLowerCase() + ")");
     return all.length || more.length ? el("section", {}, el("h2", {}, title), el("ul", {}, all.filter(fits).map((n) => modelCard(m, n)), more), left.length ? el("p", { class: "soft" }, "Left out for this kind of job: " + left.join(", ") + ".") : null) : null;
   };
-  const bare = m.used.filter((u) => !u.noted).map((u) => el("li", {}, el("h3", {}, u.name), el("p", { class: "soft" }, u.ai + " · " + byWhom(u)), el("p", {}, u.known ? "There is no note about this one yet." : u.ai + " doesn't say which model that is, so no note can be shown for it.")));
+  const bare = m.used.filter((u) => !u.noted).map((u) => el("li", {}, el("h3", {}, u.name), el("p", { class: "soft" }, u.ai + " · " + byWhom(u)), el("p", {}, u.why)));
   const pick = el("select", { id: "job-kind", onchange: (e) => { jobKind = e.target.value; modelsPage(m); document.getElementById("job-kind").focus(); } }, el("option", { value: "" }, "All"), Object.entries(m.jobs).map(([k, name]) => el("option", { value: k, selected: k === jobKind }, name)));
   const trouble = { down: "GitHub couldn't be reached last time, so these are the ones from before.", broken: "The newest ones can't be read, so these are the ones from before.", newer: "The newest ones need a newer version of your home. Until then these stay." }[m.trouble] || "";
   const look = el("button", { onclick: async () => {

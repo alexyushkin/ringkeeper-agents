@@ -22,7 +22,7 @@ The file is `{"format": 1, "notes": [ ... ]}`. A note that doesn't fit is left o
 
 | Field | What goes in |
 |---|---|
-| `id` | A short name, only for this file: small letters, digits, dots and dashes. It stays the same for good |
+| `id` | A short name, only for this file: small letters, digits, dots and dashes. It stays the same for good. For Claude it is the full name of the version, such as `claude-sonnet-5-6`: the home finds the note by it |
 | `vendor`, `model` | As people know them, up to 60 characters |
 | `ways` | How you get it, 1 to 5. `by`: `plan`, `key`, `OpenRouter` or `computer`. `ai`: the AI's name in this app, such as `Claude`, `Codex`, `OpenAI` or `Ollama`. `id`: the model's name there, exactly |
 | `ways[].data` | `training`: `no`, `yes`, `can be switched off` or `not known`. `kept`: how long, or `not known`. `clients`: true or false. `from`: may be left out if neither is known |

@@ -182,6 +182,7 @@ What it will need is kept from now on, for each result: the model, the effort, t
 - **"Not stated" is no for clients.** Codex is the exception that follows from the rule above: how long a ChatGPT plan keeps data isn't stated, but the owner may allow Codex for a client. There the page shows the app's rule and says that not everything is stated.
 - **A good fit needs a test by others.** With only the vendor's word it is "could work". That is stricter than what was asked for, so that a vendor's claim never looks like proof.
 - **If reading them fails, the home doesn't try again by itself for 12 hours.** The user has a button.
+- **Claude's version is the one that answered last.** The app only gives Claude's program a short name, such as Sonnet, and that program picks the version. On December 27, 2026 a real home showed 5.6 while 5.5 did the work. Until something answered, the page says that the version isn't known.
 - **No note for Gemini yet**, because it isn't in the table of levels. The page says so if an agent uses it.
 
 **Before other people use it:** the setup by somebody else, a real test with two computers where one is turned off in the middle of a job, a real save and restore into a new home, and an answer on Anthropic's terms. Until then it is called **Windows only**. The app for a Mac isn't signed, can't update itself, and no user has tried it.

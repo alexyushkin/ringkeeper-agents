@@ -6,7 +6,7 @@ import { Problem } from "./shared/check.ts";
 import { COUNTRIES, alike, inside, KEY_KINDS, MAX_ALREADY, MAX_COLUMN, MAX_COLUMNS, MAX_VALUE, cleanName, cleaned, csv, fitting, noValue, weigh } from "./shared/rows.ts";
 import type { Cell, KeyKind, ListPlan } from "./shared/rows.ts";
 import { hideSecrets } from "./shared/secrets.ts";
-import type { FillList, Item, JobList, RowValue, RowsAnswer, RowsAsk } from "./shared/types.ts";
+import type { FillList, InList, Item, JobList, RowsAnswer, RowsAsk, RowValue } from "./shared/types.ts";
 
 export const LIST_TABLES = [
   // columns: a removed one stays as a number without a name, so its number never comes back. by_column: by which the same
@@ -65,6 +65,8 @@ export interface Filling {
 /** What became of one result's rows. */
 export interface Added {
   list: string;
+  /** What became of the result's own row. null: it had none, or the list is full. */
+  own: InList | null;
   added: number;
   updated: number;
   /** New rows that may be there already under the same name. */
@@ -231,20 +233,22 @@ export class Lists {
   add(team: number, f: Filling, item: Item, how: { run: number; reviewed: boolean; /** Its pages were opened by code, which wrote down when. */ web: boolean; guess?: boolean; from?: number[] }): Added | null {
     const l = this.get(team, f.id);
     if (!l) return null;
-    const out: Added = { list: l.name, added: 0, updated: 0, asked: 0, beside: 0, gone: 0, full: false };
+    const out: Added = { list: l.name, own: null, added: 0, updated: 0, asked: 0, beside: 0, gone: 0, full: false };
     (item.rows ?? []).forEach((values, i) => {
       const cells = this.cells(l, f, values, item, how);
       const place = this.place(l, cells);
       if (place === "gone") {
-        if (!i) out.gone++;
+        if (!i) out.gone++, out.own = "deleted";
       } else if (typeof place === "number") {
         const { changed, beside } = this.update(l, place, cells, how);
         if (changed) out.updated++;
+        if (!i) out.own = changed || beside ? "updated" : "there";
         out.beside += beside;
       } else if (!i && has(cells[l.columns[0].id])) {
         if (this.count(l) >= MAX_LIST_ROWS) return void (out.full = true);
         const id = this.insert(l, cells, how.run, how.reviewed);
         out.added++;
+        out.own = "added";
         if (place.length) out.asked++;
         for (const other of place) this.pair(l, other, id);
       }

@@ -28,7 +28,7 @@ import { JOB_CHANGES, RUN_CHANGES } from "./shared/status.ts";
 import type { ChangeState, JobStatus, RunStatus } from "./shared/status.ts";
 import { OPENROUTER } from "./shared/chat.ts";
 import type { Used } from "./shared/chat.ts";
-import { OWN_ONLY, PAINTER, isEffort, isModel, readModels, withModel } from "./shared/models.ts";
+import { CLAUDE_MODELS, OWN_ONLY, PAINTER, isEffort, isModel, readModels, withModel } from "./shared/models.ts";
 import { afterStart, hold, isSpent, nothingSpent, settle, spentWords } from "./shared/spend.ts";
 import type { Purse, Spent } from "./shared/spend.ts";
 import { VENDOR_NAMES, isCounted, vendorOf } from "./shared/vendors.ts";
@@ -48,7 +48,7 @@ import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, SEEN, WEB, pictureKind } from "./shared/types.ts";
-import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, GivenJob, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, RowsAnswer, RowsAsk, RowValue, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
+import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, GivenJob, InList, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, RowsAnswer, RowsAsk, RowValue, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -790,17 +790,27 @@ export class Core {
 
   /** Which models the agents work with, the main one and the backups, each with the agents' names. */
   modelsUsed(): UsedModel[] {
-    const all = new Map<string, UsedModel>();
+    const all = new Map<string, UsedModel>(), ran = this.claudeRan();
     for (const t of this.sql("SELECT id, name FROM teams WHERE removed = 0 ORDER BY id")) {
       const any = this.teams.connected().filter(this.teams.mayUse(Number(t.id)));
       for (const a of this.sql("SELECT * FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id)) waysOf(a, any).forEach((w, i) => {
         const model = w.model || (w.ai === OPENROUTER ? this.ownKey(w.ai)?.model ?? "" : standardOf(w.ai)), key = `${w.ai}|${model}`;
-        const u = all.get(key) ?? { ai: w.ai, model, by: [], backup: [] };
+        const u = all.get(key) ?? { ai: w.ai, model, ...(w.ai === "Claude" && ran[model] ? { ran: ran[model] } : {}), by: [], backup: [] };
         (i ? u.backup : u.by).push(`${a.name} (${t.name})`);
         all.set(key, u);
       });
     }
     return [...all.values()];
+  }
+
+  /** Which version last answered for each of Claude's short names. Its program on the user's computer picks it. */
+  private claudeRan(): Record<string, string> {
+    const ran: Record<string, string> = {};
+    for (const { model } of this.sql("SELECT model FROM (SELECT ai, model FROM took ORDER BY task_id DESC, k DESC LIMIT 200) WHERE ai = 'Claude'")) {
+      const short = CLAUDE_MODELS.find((m) => String(model).startsWith(`claude-${m.id}-`));
+      if (short) ran[short.id] ??= String(model);
+    }
+    return ran;
   }
 
   /** To every rule about computers the home is one more of them, with the AIs it has a key for. */
@@ -1979,6 +1989,8 @@ export class Core {
     const no = this.noRows(t);
     if (no) return this.event(Number(run.id), `The rows of "${t.title}" weren't saved, because ${no}.`, about);
     const all = items.map(({ item, from }) => this.teams.lists.add(team, f, item, { run: Number(run.id), from, reviewed, web: this.teams.toolsListed(t.gets).includes(WEB), guess })!);
+    // For the lead: when it writes its answer, the rows are in the list already, and it can't tell new ones from old ones.
+    all.forEach(({ own }, i) => own && this.sql("UPDATE tasks SET gets = json_set(gets, '$.inList', json_patch(COALESCE(json_extract(gets, '$.inList'), '{}'), ?)) WHERE id = ?", JSON.stringify({ [items[i].from[1]]: own }), t.id));
     const sum = (k: "added" | "updated" | "asked" | "beside" | "gone") => all.reduce((n, a) => n + a[k], 0), rows = (n: number) => (n === 1 ? "1 row" : `${n} rows`);
     const said = [sum("added") ? `${rows(sum("added"))} added` : "", sum("updated") ? `${rows(sum("updated"))} updated` : "", sum("gone") ? `${rows(sum("gone"))} left out because you deleted ${sum("gone") === 1 ? "it" : "them"} before` : ""].filter(Boolean);
     this.event(Number(run.id), `List "${list!.name}": ${and(said) || "nothing new"}.${sum("asked") ? ` ${sum("asked") === 1 ? "One may be there" : `${sum("asked")} may be there`} already under the same name, so you are asked.` : ""}${sum("beside") ? ` ${sum("beside") === 1 ? "One value differs" : `${sum("beside")} values differ`} from what is there. You see both in the list.` : ""}${all.some((a) => a.full) ? " The list is full, so not everything fit." : ""}`, about);
@@ -3294,8 +3306,8 @@ export class Core {
         `SELECT t.*, a.name AS member FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? AND t.kind = 'member' AND t.status = 'done'
          AND (? OR t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`, run.id, lead ? 1 : 0, t.waits_for,
       ).filter((m) => !web || !this.hadClient(team, m)).map((m) => {
-        const { done: items, dropped } = this.itemsOf(m);
-        return { title: String(m.title), member: String(m.member), items, dropped };
+        const { done, dropped } = this.itemsOf(m), became = (JSON.parse(String(m.gets)) as { inList?: Record<string, InList> }).inList;
+        return { title: String(m.title), member: String(m.member), items: lead && became ? done.map((d) => (became[d.n] ? { ...d, inList: became[d.n] } : d)) : done, dropped };
       }),
       fix: this.toFix(t),
     };

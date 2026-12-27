@@ -24,7 +24,7 @@ import { linkText } from "./shared/trouble.ts";
 import { ACCOUNT_TABLES, Accounts, connectionOf } from "./accounts.ts";
 import type { AccountNews, Ticked } from "./accounts.ts";
 import { MAX_TOOLS_SHOWN, WEB } from "./shared/types.ts";
-import type { Lesson, Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
+import type { InList, Lesson, Limits, ToolLink, ToolOffer, ToolReport } from "./shared/types.ts";
 import type { Writing } from "./shared/writing.ts";
 
 export const DEFAULT_LIMITS: Limits = PLAN_LIMITS;
@@ -142,6 +142,8 @@ export type TiedTo = { id: number; name: string; removed: boolean }[] | null;
 
 /** What a job was given when it was made: skills with their version, rules, and notes and files. */
 interface Gets {
+  /** Not given, but what came of it: each result's number, and what became of it in the list. */
+  inList?: Record<string, InList>;
   skills?: [id: number, version: number][];
   rules?: number[];
   /** What only this agent keeps to. Never on a checker's list. */

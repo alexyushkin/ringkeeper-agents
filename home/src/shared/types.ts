@@ -199,8 +199,13 @@ export interface Shelf {
   byAgent?: true;
 }
 
+/** What became of a result in the list it is for. there: it was in the list before, and brought nothing new. deleted: the user
+ * had deleted that row, so it stays out. */
+export type InList = "added" | "updated" | "there" | "deleted";
 /** A saved item, with who did it, where and on which AI. */
 export interface DoneItem extends Item {
+  /** For the lead only. */
+  inList?: InList;
   n: number;
   member: string;
   helper: string;
