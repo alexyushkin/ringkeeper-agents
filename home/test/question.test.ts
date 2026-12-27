@@ -17,6 +17,12 @@ test("a member and the lead are told how long a text may be, with room to spare"
   assert.match(question(lead), /split it by part or by question into several results/);
 });
 
+test("the lead is told that what was sent back is settled, so it isn't given out again", () => {
+  const fed = question({ ...lead, results: [{ title: "Check", member: "Mia", items: [{ n: 1, title: "Page 1", text: "Fine.", links: [] }], questions: [], dropped: [] }], feedback: [{ member: "Mia", title: "Page 1", by: "reviewer", did: "sent back", said: "Name the page." }] });
+  assert.match(fed, /what was sent back was made again since, and the results below are the last versions\. Never give anything out again because of it\./);
+  assert.doesNotMatch(question(lead), /sent back was made again/);
+});
+
 test("whoever does a step again hears why the last answer couldn't be used", () => {
   const wrong = "The result's text is too long (22000 characters, at most 20000).";
   for (const b of [member, lead, review]) {

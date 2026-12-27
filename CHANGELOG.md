@@ -13,6 +13,7 @@ The section of a version is shown in your home when that version is ready, so it
 - **A removed client is gone for Claude too.** Before, a new client added right after could be seen by a connected Claude without your tick.
 - **The lead knows which rows of a list are new.** When a team filled a list, its lead could call new rows duplicates and answer that nothing was found. The list itself was right.
 - **A result that is too long no longer stops the work so easily.** One text has room for 20,000 characters. Agents know that now, the lead splits big checks into parts, and if an answer can't be used, the next try hears why. Before, it was asked the same again and failed the same way. After the update, **Go on** also helps work that stopped for this.
+- **The lead no longer orders finished work again.** When the reviewer had sent a result back and it was put right, the lead could still give out the whole job once more. Now it is told that this is settled.
 - **AI models shows the version of Claude that really worked for you.** Before, it could name a newer one than the Claude program on your computer uses.
 
 Update both your home and the app on your computers.
