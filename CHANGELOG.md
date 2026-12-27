@@ -4,6 +4,8 @@ The section of a version is shown in your home when that version is ready, so it
 
 ## Next version
 
+- **Finish without me.** For work at night: on a team's page press **Change name, limits and AIs** and choose it, or tick it for one request. A result that is still sent back after the last try is then used, the work goes on, and the answer names it with what was wrong. The lead asks you nothing. A change to a client's tools, spending money and writing to people still wait for your button.
+- **Work that stops early ends with an answer.** At a limit, or when a job fails three times, the lead writes down what was done, what failed and what is missing. That is one more question to its AI. If no AI can do it within half an hour, your home puts the list together itself. Only **Stop** ends without one.
 - **A long text no longer stops the work.** A result over your limit is made shorter once. If it is still long, it is kept and marked, and nobody waits for you. A text over 20,000 characters loses its end instead of failing, and so does a reviewer's note over 4,000.
 
 Update both your home and the app on your computers.

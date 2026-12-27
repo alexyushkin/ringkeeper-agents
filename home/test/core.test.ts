@@ -4,7 +4,7 @@ import { CODE_LASTS, HOLD, MAX_FAILURES, OTHERS_FIRST } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import type { Item, Job, LeadMove } from "../src/shared/types.ts";
 import type { Trouble } from "../src/shared/trouble.ts";
-import { backToVersion4, testHome } from "./memory.ts";
+import { backToVersion4, nobodyWrites, testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 const MINUTE = 60_000;
@@ -280,6 +280,7 @@ describe("limits and problems", () => {
       last = core.alive(a, job.id, job.handover).status;
     }
     assert.equal(last, "moved");
+    nobodyWrites(home);
     const page = core.runPage(run)!;
     assert.equal(page.status, "limit");
     assert.equal(page.worked, 120 * MINUTE);
@@ -350,6 +351,7 @@ describe("limits and problems", () => {
     assert.equal(core.runPage(run)!.status, "working");
     home.clock.now = due;
     core.tick();
+    nobodyWrites(home);
     const page = core.runPage(run)!;
     assert.equal(page.status, "limit");
     assert.match(page.note, /waited 7 days in total/);
@@ -403,6 +405,7 @@ describe("limits and problems", () => {
     fail();
     assert.equal(core.runPage(run)!.status, "working");
     fail();
+    nobodyWrites(home);
     const page = core.runPage(run)!;
     assert.equal(page.status, "stuck");
     assert.match(page.note, /failed 3 times in a row.*wasn't readable/);

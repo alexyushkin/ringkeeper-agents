@@ -5,7 +5,7 @@ import { MAX_ASKS } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import type { GivenJob, Item, Job, LeadMove } from "../src/shared/types.ts";
 import { DEFAULT_LIMITS } from "../src/teams.ts";
-import { testHome } from "./memory.ts";
+import { nobodyWrites, testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 const MINUTE = 60_000;
@@ -224,6 +224,7 @@ describe("the user changes what is finished", () => {
 describe("each limit, one at a time: it stops, says why, and shows what is finished", () => {
   const limits = (l: Partial<typeof DEFAULT_LIMITS>) => core.edit("save-team", { team: 1, name: "First team", ...DEFAULT_LIMITS, ...l });
   const stopped = (why: RegExp) => {
+    nobodyWrites(home);
     assert.equal(page().status, "limit");
     assert.match(page().note, why);
     assert.match(page().note, /Press Go on to carry on from here\.$/);
@@ -311,6 +312,7 @@ describe("work that ended early goes on where it stopped", () => {
     plan(job("One"));
     make(take());
     turn(take(), { do: "give_work", jobs: [job("Two")] });
+    nobodyWrites(home);
     assert.equal(page().status, "limit");
     assert.deepEqual(page().more, { ...DEFAULT_LIMITS, jobs: 1 });
     core.carryOn(run);
@@ -320,6 +322,7 @@ describe("work that ended early goes on where it stopped", () => {
     turn(lead, { do: "give_work", jobs: [job("Two")] });
     make(take());
     turn(take(), { do: "give_work", jobs: [job("Three")] });
+    nobodyWrites(home);
     assert.equal(page().status, "limit", "it stops again, and doesn't go on by itself");
   });
 
@@ -336,6 +339,7 @@ describe("work that ended early goes on where it stopped", () => {
     make(take());
     home.clock.now += 4 * DAY;
     core.tick();
+    nobodyWrites(home);
     assert.equal(page().status, "limit");
   });
 

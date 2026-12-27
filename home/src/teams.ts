@@ -775,7 +775,7 @@ export class Teams {
         const { tz: _, ...picked } = s.picked;
         return { request: s.request, picked };
       }),
-      limits: limitsOf(t), lists: this.lists.plans(id), request: "",
+      limits: { ...limitsOf(t), alone: undefined }, lists: this.lists.plans(id), request: "",
     }, this.sql("SELECT name FROM clients").map((c) => String(c.name)).filter((n) => n !== OWN));
     return { name: `${plan.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "team"}.team.json`, text: planFile(plan), plan };
   }
@@ -816,6 +816,7 @@ export class Teams {
       atOnce: whole(sent.atOnce ?? limitsOf(team).atOnce, "The most jobs at the same time", 1, 10),
       sendBacks: whole(sent.sendBacks ?? limitsOf(team).sendBacks, "How often a result may be sent back", 0, 5),
       waitingDays: whole(sent.waitingDays, "The most days of waiting", 1, 30),
+      ...((sent.alone === undefined ? limitsOf(team).alone : sent.alone === true) ? { alone: true } : {}),
     };
     this.sql("UPDATE teams SET name = ?, limits = ? WHERE id = ?", name, JSON.stringify(limits), team.id);
     if (sent.ais !== undefined) this.allow(team, sent.ais);

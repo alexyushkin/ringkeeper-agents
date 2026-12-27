@@ -58,7 +58,9 @@ function agent(v: Raw, name: string, own: string): PlannedAgent {
   };
 }
 
-const LIMITS: Record<keyof Limits, [string, number, number]> = { jobs: ["The most jobs", 1, 200], atOnce: ["The most jobs at the same time", 1, 10], minutes: ["The most minutes of work", 1, 1_440], waitingDays: ["The most days of waiting", 1, 30], sendBacks: ["How often a result may be sent back", 0, 5] };
+/** Whether a team finishes without the user isn't in a file: whoever takes the team over decides that. */
+type Counted = Exclude<keyof Limits, "alone">;
+const LIMITS: Record<Counted, [string, number, number]> = { jobs: ["The most jobs", 1, 200], atOnce: ["The most jobs at the same time", 1, 10], minutes: ["The most minutes of work", 1, 1_440], waitingDays: ["The most days of waiting", 1, 30], sendBacks: ["How often a result may be sent back", 0, 5] };
 
 export const readSchedules = (v: unknown, byAi = false): TeamPlan["schedules"] => some(v, MOST.schedules, "schedules").flatMap((s) => {
   try {
@@ -80,7 +82,7 @@ export function readPlan(v: unknown, byAi = false): TeamPlan {
   const reviewer = p.reviewer ? agent(raw(p.reviewer), "Rae", "") : null;
   const names = [lead, ...members, ...(reviewer ? [reviewer] : [])].map((a) => a.name.toLowerCase());
   if (new Set(names).size < names.length) throw new Problem("Two in this team have the same name.");
-  const limits = Object.fromEntries((Object.keys(LIMITS) as (keyof Limits)[]).map((k) => {
+  const limits = Object.fromEntries((Object.keys(LIMITS) as Counted[]).map((k) => {
     const [what, min, max] = LIMITS[k], said = raw(p.limits)[k];
     if (said === undefined) return [k, PLAN_LIMITS[k]];
     return [k, byAi ? Math.min(max, Math.max(min, Math.round(Number(said)) || PLAN_LIMITS[k])) : whole(said, what, min, max)];

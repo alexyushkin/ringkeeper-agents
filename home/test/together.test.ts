@@ -5,7 +5,7 @@ import { HOLD } from "../src/core.ts";
 import type { Core } from "../src/core.ts";
 import { DEFAULT_LIMITS } from "../src/teams.ts";
 import type { GivenJob, Item, Job } from "../src/shared/types.ts";
-import { backToVersion4, testHome } from "./memory.ts";
+import { backToVersion4, nobodyWrites, testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
 let home: TestHome;
@@ -251,6 +251,7 @@ describe("side by side", () => {
       const one = take(a, two);
       core.giveBack(a, { job: one.id, handover: one.handover, ai: "Claude", why: "failed", message: "It broke." });
     }
+    nobodyWrites(home);
     assert.equal(core.runPage(run)!.status, "stuck");
     assert.equal(core.alive(a, two.id, two.handover).status, "moved");
     assert.equal(titled(run, "Two").done.length, 1);

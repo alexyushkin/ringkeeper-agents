@@ -77,7 +77,7 @@ export type Said = { text: string; problem?: true; /** Only when nothing was ask
 
 /** What this needs from the rest of the home. */
 export interface HomeForClaude {
-  start(team: Row, request: string, once: string): number;
+  start(team: Row, request: string, once: string, alone?: boolean): number;
   page(run: number, online: number[]): RunPage | null;
   /** It read from Google, now or before. */
   google(run: number): boolean;

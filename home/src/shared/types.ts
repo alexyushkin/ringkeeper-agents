@@ -216,6 +216,8 @@ export type InList = "added" | "updated" | "there" | "deleted";
 export interface DoneItem extends Item {
   /** For the lead only. */
   inList?: InList;
+  /** For the lead only: it counts, but this was still wrong with it. */
+  open?: string;
   n: number;
   member: string;
   helper: string;
@@ -305,6 +307,12 @@ export const MAX_LESSONS = 3;
 
 export type LeadMove = { do: "give_work"; jobs: GivenJob[] } | { do: "answer"; text: string; /** It was too long, so its end is missing. */ cut?: true; /** What it suggests for later work. Only the user makes a rule of it. */ lessons?: Lesson[] } | { do: "ask"; text: string } | { /** Only for a job with "design". */ do: "propose"; team: TeamPlan; list?: undefined } | { do: "propose"; list: ListPlan; team?: undefined };
 
+/** Why work stopped early, and what is missing, for the lead's last answer. */
+export interface Early {
+  why: string;
+  missing: string[];
+}
+
 /** A job as a helper gets it: everything a new computer or another AI needs to carry on. */
 export interface Job {
   id: number;
@@ -351,6 +359,10 @@ export interface Job {
   /** For the lead: what it asked the user before, what the user said, and how often it may still ask. */
   asked?: { question: string; answer: string }[];
   asksLeft?: number;
+  /** For the lead: the user isn't there, so nothing is asked. */
+  alone?: true;
+  /** For the lead: the work stopped early. It writes the answer from what there is. */
+  ending?: Early;
   /** The notes and files this job was given. For the lead: which ones there are to give. */
   reads?: Reading[];
   shelf?: Shelf[];
@@ -531,4 +543,7 @@ export interface Limits {
   waitingDays: number;
   /** How often one result may be sent back. After that the user decides. */
   sendBacks: number;
+  /** The team finishes without the user: a result sent back too often is used all the same, and the answer says so. A
+   * change to a client's tools still waits for the user's button. */
+  alone?: boolean;
 }

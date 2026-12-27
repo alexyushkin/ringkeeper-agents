@@ -5,7 +5,8 @@ export type JobStatus = "waiting" | "working" | "checking" | "asking" | "changin
 export type RunStatus = "working" | "done" | "stopped" | "limit" | "stuck" | "deleted";
 
 export const JOB_CHANGES: Record<JobStatus, readonly JobStatus[]> = {
-  waiting: ["working", "stopped"],
+  // To done: the home wrote the last answer itself, because no AI could.
+  waiting: ["working", "done", "stopped"],
   // working to working: handed out again, with a higher hand-over number.
   working: ["working", "waiting", "checking", "asking", "changing", "done", "stopped", "stuck"],
   // All results are made, and the reviewer looks at them. From here they can go back, to the user, or be done.

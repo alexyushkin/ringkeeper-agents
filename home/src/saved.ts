@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 15;
+export const DATA = 16;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -18,7 +18,7 @@ export const OLDEST_DATA = 7;
  * The order matters, because work can go on meanwhile: what a row points at is read after the row, so it is there. What
  * belongs to work that began after its table was read is taken out when the home is restored. */
 export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a time, where one row can be big. */ few?: number }[] = [
-  { table: "runs", key: ["id"], rest: ["team_id", "once", "request", "limits", "status", "note", "answer", "started_at", "ended_at", "worked", "waited", "counted_to", "urgent"], few: 50 },
+  { table: "runs", key: ["id"], rest: ["team_id", "once", "request", "limits", "status", "note", "answer", "started_at", "ended_at", "worked", "waited", "counted_to", "urgent", "ending"], few: 50 },
   { table: "tasks", key: ["id"], rest: ["run_id", "agent_id", "agent_version", "kind", "title", "instructions", "items", "status", "note", "helper_id", "handover", "hold_until", "failures",
     "created_at", "ended_at", "failed_on", "others_until", "given_back", "gets", "waits_for", "ai", "checks", "model", "effort", "why"] },
   { table: "progress", key: ["task_id", "n", "version"], rest: ["state", "handover", "helper_id", "ai", "item", "saved_at", "why"], few: 50 },
