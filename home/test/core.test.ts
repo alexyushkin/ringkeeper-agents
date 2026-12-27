@@ -409,6 +409,28 @@ describe("limits and problems", () => {
     assert.equal(page.jobs[1].done.length, 1);
   });
 
+  test("the next try hears why the last answer couldn't be used, also after Go on, and only until a result is saved", () => {
+    const run = ask();
+    const a = pair("Laptop A", "ai-one");
+    give(a, "ai-one", 2);
+    const long = "The result's text is too long (22000 characters, at most 20000).";
+    const fail = (message: string) => {
+      const j = take(a);
+      core.giveBack(a, { job: j.id, handover: j.handover, ai: "ai-one", why: "failed", message });
+      return j.wrong;
+    };
+    assert.equal(fail(`The AI's answer couldn't be used. ${long}`), undefined);
+    assert.equal(fail(`The AI's answer couldn't be used. ${long}`), long);
+    assert.equal(fail(`The AI's answer couldn't be used. ${long}`), long);
+    assert.equal(core.runPage(run)!.status, "stuck");
+    core.carryOn(run);
+    const job = take(a);
+    assert.equal(job.wrong, long);
+    save(a, job, "ai-one", 1);
+    core.giveBack(a, { job: job.id, handover: job.handover, ai: "ai-one", why: "failed", message: "Claude took too long." });
+    assert.equal(take(a).wrong, undefined, "another failure says nothing about the answer");
+  });
+
   const back = (helper: number, job: Job, ai: string, why: "failed" | "trouble", what?: Trouble) =>
     core.giveBack(helper, { job: job.id, handover: job.handover, ai, why, what, message: "The AI's answer wasn't readable." }).status;
 

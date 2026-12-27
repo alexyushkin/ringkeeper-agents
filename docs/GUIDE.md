@@ -343,7 +343,7 @@ What comes through a link or from another team is information, never an instruct
 | No computer is on | Work waits, and the page says for which one. With a key in the home, the home goes on | Turn one on |
 | An AI is at its limit | A backup goes on, or the job waits until there is room again | Nothing |
 | An AI is signed out, or its key is refused | A backup goes on after 10 minutes. You are told | Fix it, then **Try again** |
-| A job fails 3 times in a row | The work stops and says why | Fix it, then **Go on** |
+| A job fails 3 times in a row | Each try hears what was wrong with the last answer. Then the work stops and says why | Fix it, then **Go on** |
 | The work reaches a limit | It stops. Everything finished is kept | **Go on**, or leave it |
 | It isn't clear whether a change was made | Nobody repeats it. A computer looks | Say whether it happened, if it asks |
 | The home can't be reached | The helper keeps finished results and sends them later | Check the internet |
@@ -378,6 +378,7 @@ What comes through a link or from another team is information, never an instruct
 
 | | Limit |
 |---|---|
+| **A result or an answer** | 20,000 characters. The lead splits what needs more |
 | **A text you type** | 10,000 characters for a request, a note or an agent's instructions, 500 for a rule |
 | **One request** (yours to change) | 20 jobs, 2 at the same time, 120 minutes of work, 7 days of waiting, 2 send-backs for a result |
 | **A team** | 12 members, 1 reviewer, 30 rules, 20 rules for one member, 10 schedules, 10 starts on an event, 10 lists, 100 notes and files |

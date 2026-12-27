@@ -7,7 +7,7 @@ import type { Effort } from "./models.ts";
 import { costOf, mostFor } from "./spend.ts";
 import type { Price, Purse } from "./spend.ts";
 import type { Trouble } from "./trouble.ts";
-import { MAX_MADE, pictureKind } from "./types.ts";
+import { MAX_MADE, UNUSABLE, pictureKind } from "./types.ts";
 import { vendorModel, vendorOf } from "./vendors.ts";
 
 export const OPENROUTER = "OpenRouter";
@@ -355,7 +355,7 @@ export async function chat(s: Service, asks: ChatQuestion, send: Send, signal: A
     try {
       const t = await turn(s, q, messages, finish, send, signal);
       used = s.counted ? { ...t.used, cost: counts(s.counted.price, t.used, vendorOf(s.name) ? t.used.cost : undefined) } : t.used;
-      if (t.cut) throw failed(`${s.name}'s answer was too long and got cut off.`);
+      if (t.cut) throw failed(`${UNUSABLE}${s.name}'s answer was too long and got cut off.`);
       return t;
     } catch (e) {
       if (s.counted && e instanceof Ended && e.free) used = { input: 0, cached: 0, output: 0, cost: 0 };

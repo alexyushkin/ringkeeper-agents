@@ -1,12 +1,11 @@
 // Reads what an AI or a helper sent into the shapes in types.ts. Anything unexpected is a problem in plain words;
 // extra fields are dropped, so nothing an AI adds can be stored or acted on.
-import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_PAINTED } from "./types.ts";
+import { MAX_CHANGES, MAX_DETAILS, MAX_LESSONS, MAX_LOOK, MAX_PAINTED, MAX_TEXT } from "./types.ts";
 import { readPlan } from "./plan.ts";
 import { MAX_COLUMN, MAX_COLUMNS, MAX_VALUE, noValue, readListPlan } from "./rows.ts";
 import type { GivenJob, Item, LeadMove, Lesson, NewNote, Point, Proposal, RowValue, Source, Verdict } from "./types.ts";
 
 export const MAX_ITEMS = 50;
-const MAX_TEXT = 20_000;
 const MAX_LIST = 50;
 /** Notes stay few and short: they come along in later work. */
 const MAX_NOTES = 3;

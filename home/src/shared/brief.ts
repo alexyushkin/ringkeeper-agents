@@ -23,7 +23,7 @@ export interface Brief {
   lists: JobList[];
   /** This result is a row of this list. */
   list: FillList | null;
-  /** Why the lead's last turn couldn't be used. */
+  /** Why the last answer for this step couldn't be used. */
   wrong: string;
   /** It holds something from Google. */
   google?: boolean;

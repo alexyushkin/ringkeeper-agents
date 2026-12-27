@@ -49,7 +49,7 @@ import { connectionOf } from "./accounts.ts";
 import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
-import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, SEEN, WEB, pictureKind } from "./shared/types.ts";
+import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, SEEN, UNUSABLE, WEB, pictureKind } from "./shared/types.ts";
 import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, GivenJob, InList, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, RowsAnswer, RowsAsk, RowValue, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
@@ -1169,7 +1169,7 @@ export class Core {
         for (const a of this.changes.ofJob(t)) if (a.status === "dropped" && a.note === WORK_OVER) this.changes.to(a, "planned");
         const asked = t.kind === "lead" && this.sql("SELECT 1 FROM questions WHERE task_id = ? AND answer IS NULL", t.id).length > 0;
         const whole = t.kind === "member" && !this.itemsOf(t).left.length;
-        this.jobTo(t, asked ? "asking" : whole ? "checking" : "waiting", { givenBack: true, failures: 0 });
+        this.jobTo(t, asked ? "asking" : whole ? "checking" : "waiting", { givenBack: true, failures: 0, ...(wrongAnswer(t) ? { note: String(t.note) } : {}) });
         this.sql("UPDATE tasks SET failed_on = '[]', others_until = NULL WHERE id = ?", t.id);
         if (whole) made.push(this.task(t.id)!);
       }
@@ -1535,7 +1535,7 @@ export class Core {
       // An older computer would only leave out what is the usual anyway.
       const effort = own || String(h.knows).includes('"effort"') ? way.effort : "";
       // Why the lead's last plan was refused goes along with its next try.
-      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai, model: way.model, effort, why, ...(String(t.note).startsWith(LEAD_WRONG) ? { note: String(t.note) } : {}) });
+      this.jobTo(t, "working", { helper: helperId, handover: Number(t.handover) + 1, ai, model: way.model, effort, why, ...(wrongAnswer(t) ? { note: String(t.note) } : {}) });
       const job = this.jobFor(Number(t.id));
       const moved = from !== null && from !== helperId;
       const again = job.fix?.length ? `, with ${job.fix.length} to do again` : "";
@@ -3137,7 +3137,7 @@ export class Core {
   private keepWorking(t: Row, saved: boolean): void {
     if (t.status === "waiting") this.jobTo(t, "working", {});
     else this.countBefore(t, false);
-    this.sql(`UPDATE tasks SET hold_until = ?${saved ? ", failures = 0, failed_on = '[]'" : ""} WHERE id = ?`, this.now() + this.hold, t.id);
+    this.sql(`UPDATE tasks SET hold_until = ?${saved ? ", failures = 0, failed_on = '[]', note = ''" : ""} WHERE id = ?`, this.now() + this.hold, t.id);
   }
 
   /** The only place a job's status changes. */
@@ -3305,7 +3305,7 @@ export class Core {
     // What a reviewer writes goes to the maker, so it gets no more than the maker may have.
     const web = this.webJob(t.kind === "review" ? this.task(t.checks)! : t);
     const event = e ? { event: web && this.clientEvent(run.id) ? withoutAnswer(e.details) : e.details } : {};
-    if (t.kind === "review") return { ...this.reviewJob(t, run), ...event, ...google };
+    if (t.kind === "review") return { ...this.reviewJob(t, run), ...wrongAnswer(t), ...event, ...google };
     const lead = t.kind === "lead";
     const { done, left } = this.itemsOf(t);
     // A job from before the home looked at this could still have it on its list.
@@ -3318,7 +3318,7 @@ export class Core {
     return {
       ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: MAX_ASKS - this.asksUsed(run.id), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }
         : { reads: this.teams.documents.read(team, reads) }), ...google, ...(lists.length ? { lists } : {}), ...(fills ? { list: fills } : {}),
-      ...(lead && String(t.note).startsWith(LEAD_WRONG) ? { wrong: String(t.note).slice(LEAD_WRONG.length) } : {}),
+      ...wrongAnswer(t),
       id: taskId, handover: Number(t.handover), kind: lead ? "lead" : "member", team: String(run.team), teamId: Number(run.team_id), ...(this.teams.isOwn(Number(run.team_id)) ? { own: true as const } : {}), ai: String(t.ai), ...this.chosen(t),
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
@@ -3399,6 +3399,11 @@ export class Core {
 const plainRow = (row: RowValue[]): Record<string, string> => Object.fromEntries(row.filter((v) => !noValue(v.value)).map((v) => [v.column, v.value]));
 /** How a refused turn of the lead begins, so the next one is told why. */
 const LEAD_WRONG = "The lead planned something that can't be done: ";
+/** What was wrong with the last answer itself, for the next try. Nothing for any other failure. */
+const wrongAnswer = (t: Row): { wrong: string } | null => {
+  const note = String(t.note), start = [LEAD_WRONG, UNUSABLE].find((s) => note.startsWith(s));
+  return start === undefined ? null : { wrong: note.slice(start.length) };
+};
 const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do === "answer";
 
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */

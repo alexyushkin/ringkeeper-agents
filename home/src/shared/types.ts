@@ -147,6 +147,12 @@ export const WEB = "web";
 
 /** How much text of notes and files one job can get. All of it goes along with every question to the AI. */
 export const MAX_JOB_TEXT = 200_000;
+/** The most characters in the text of one result or answer. */
+export const MAX_TEXT = 20_000;
+/** What an AI is told instead. It can't count well, so it gets some room. */
+export const TOLD_TEXT = 15_000;
+/** How a failure begins that is about the answer itself. What follows says what was wrong with it. */
+export const UNUSABLE = "The AI's answer couldn't be used. ";
 /** Each picture goes along with every question too. */
 export const MAX_JOB_PICTURES = 5;
 /** One picture, as it is stored and sent: a JPEG in base64. The page makes it small enough before it is saved. */
@@ -360,7 +366,7 @@ export interface Job {
   lists?: JobList[];
   /** Each of its results is a row of this list. */
   list?: FillList;
-  /** Why the lead's last turn couldn't be used. */
+  /** Why the last answer for this step couldn't be used. The next try hears it, or it would only do the same again. */
   wrong?: string;
   /** For the reviewer: what to check, and the titles of the job's other results. */
   check?: ToCheck[];
