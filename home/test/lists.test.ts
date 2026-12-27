@@ -527,6 +527,19 @@ describe("the lead's answer", () => {
     assert.match(asked, /"inList":\s*"added"/);
     assert.equal(lead.lists![0].rows, 2);
   });
+
+  // A real lead wrote "phone not found" for five companies whose phones were in the list.
+  test("it gets the values of each row, and hears which are assumed or weren't found", () => {
+    const j = job({ items: 1 });
+    const item = found({ Name: "Rye House", Website: "rye-house.example", Phone: "555 010 2030" });
+    assert.doesNotMatch(item.text, /555/);
+    save(j, item);
+    finish(j);
+    const brief = briefFor(next()!), row = brief.results[0].items[0].row!;
+    assert.equal(row.find((v) => v.column === "Phone")!.value, "555 010 2030");
+    assert.match(question(brief), /"row" has the values.*only if its "basis" is "unknown"/);
+    assert.match(question(brief), /555 010 2030/);
+  });
 });
 
 describe("agents ask for rows", () => {
