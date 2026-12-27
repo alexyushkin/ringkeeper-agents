@@ -1,4 +1,4 @@
-// Using the teams from the user's own Claude. The user connects it and says which clients it may see. It can give their
+// Using the teams from the user's own AI app: Claude, or ChatGPT. The user connects it and says which clients it may see. It can give their
 // teams work, see how it goes and read results, and suggest teams if the user ticked that. It can't approve or change
 // anything here, and what it says is never a rule.
 import { createHash } from "node:crypto";
@@ -31,12 +31,16 @@ const LISTED = 20;
 /** What is looked at in every piece of work. The rest can hold what was read from Google. */
 const SEEN = "id, team_id, request, status, started_at";
 
-/** Only Claude's own addresses are ever given a key. An app on the user's own computer picks it up there. */
+/** Only these apps' own addresses are ever given a key. An app on the user's own computer picks it up there. ChatGPT uses this
+ * one address with a home that names itself when it sends the user back, as this one does (OpenAI's page, 27 December 2026). */
 export const APPS = {
   "claude": { name: "Claude", fits: (u: string) => u === "https://claude.ai/api/mcp/auth_callback" },
   "claude-code": { name: "Claude Code", fits: (u: string) => /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?\/callback$/.test(u) },
+  "chatgpt": { name: "ChatGPT", fits: (u: string) => u === "https://chatgpt.com/connector_platform_oauth_redirect" },
 };
 export type AppId = keyof typeof APPS;
+/** How a piece of work remembers which app gave it, also in a restored home. */
+export const gaveIt = (once: string): string => (/^chatgpt:/.test(once) ? "ChatGPT" : /^claude:/.test(once) ? "Claude" : "");
 export const isApp = (id: unknown): id is AppId => typeof id === "string" && Object.hasOwn(APPS, id);
 
 export interface ShownApp {
@@ -69,7 +73,7 @@ const HEX = /^[0-9a-f]{64}$/;
 const numbers = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(Number))] : []);
 
 /** What a tool says, and whether it is a problem. */
-export type Said = { text: string; problem?: true; /** Only when nothing was asked: whether it may suggest teams. */ suggests?: boolean };
+export type Said = { text: string; problem?: true; /** Only when nothing was asked: which app it is, and whether it may suggest teams. */ app?: AppId; suggests?: boolean };
 
 /** What this needs from the rest of the home. */
 export interface HomeForClaude {
@@ -109,7 +113,7 @@ export class FromClaude {
     // What was never picked up, or not used for long.
     this.sql("DELETE FROM apps WHERE key_hash IS NULL AND removed = 0 AND code_until < ?", this.now());
     this.sql("UPDATE apps SET removed = 1, key_hash = NULL, renew_hash = NULL, before_hash = NULL WHERE renew_until < ?", this.now());
-    if (this.sql("SELECT id FROM apps WHERE removed = 0").length >= MAX_CONNECTED) throw new Problem(`Claude is connected ${MAX_CONNECTED} times already. Disconnect one in your home first.`);
+    if (this.sql("SELECT id FROM apps WHERE removed = 0").length >= MAX_CONNECTED) throw new Problem(`${MAX_CONNECTED} apps are connected already. Disconnect one in your home first.`);
     this.sql("INSERT INTO apps (app, clients, per_day, suggest, made_at, code_hash, code_until, picked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       app, JSON.stringify(clients), this.perDay(sent.perDay), Number(sent.suggest === true), this.now(), codeHash, this.now() + PICK_UP, picked);
   }
@@ -233,23 +237,23 @@ export class FromClaude {
   /** Says the same for a team that isn't there and one that Claude may not see. */
   private team(clients: number[], id: unknown): Row {
     const t = this.teamsOf(clients).find((x) => Number(x.id) === id);
-    if (!t) throw new Problem("There is no such team, or the user hasn't let Claude see its client. Use list_teams to see which there are.");
+    if (!t) throw new Problem("There is no such team, or the user hasn't let you see its client. Use list_teams to see which there are.");
     return t;
   }
 
   /** A piece of work of a team that Claude may see. */
   private visible(clients: number[], id: unknown): Row {
     const r = Number.isInteger(id) ? this.sql(`SELECT ${SEEN} FROM runs WHERE id = ? AND status <> 'deleted'`, id as number)[0] : undefined;
-    if (!r || !this.teamsOf(clients).some((t) => t.id === r.team_id)) throw new Problem("There is no such work, or the user hasn't let Claude see its client. Use list_work to see which there is.");
+    if (!r || !this.teamsOf(clients).some((t) => t.id === r.team_id)) throw new Problem("There is no such work, or the user hasn't let you see its client. Use list_work to see which there is.");
     return r;
   }
 
   /** What it says is only kept for the user to look at. */
   private suggest(a: Row, tool: string, clients: number[], args: Record<string, unknown>, at: string): string {
-    if (!a.suggest) throw new Problem(`The user hasn't allowed Claude to suggest teams. They can tick that in the home, under Give work from Claude, with Change: ${at}`);
+    if (!a.suggest) throw new Problem(`The user hasn't allowed you to suggest teams. They can tick that in the home, under Give work from your AI app, with Change: ${at}`);
     const app = APPS[a.app as AppId].name, { suggestions } = this.home;
     if (tool === "suggest_team") {
-      if (!clients.includes(args.client as number)) throw new Problem("There is no such client, or the user hasn't let Claude see it. Use list_teams for the clients' numbers.");
+      if (!clients.includes(args.client as number)) throw new Problem("There is no such client, or the user hasn't let you see it. Use list_teams for the clients' numbers.");
       return suggestions.suggestTeam(app, args.client as number, args, at);
     }
     const t = this.team(clients, args.team), id = Number(t.id), client = Number(t.client_id);
@@ -265,7 +269,7 @@ export class FromClaude {
   private teams(a: Row, clients: number[], at: string): string {
     const teams = this.teamsOf(clients);
     const names = a.suggest && clients.length ? this.sql(`SELECT id, name FROM clients WHERE id IN (${clients.map(() => "?").join(", ")}) ORDER BY id`, ...clients).map((c) => `Client ${c.id}: ${c.name}.`) : [];
-    if (!teams.length) return [`There is no team that Claude may see. The user can choose clients and make teams in the home: ${at}`, ...names].join("\n");
+    if (!teams.length) return [`There is no team that you may see. The user can choose clients and make teams in the home: ${at}`, ...names].join("\n");
     const left = Math.max(Number(a.per_day) - this.today(a), 0);
     return [...teams.map((t) => {
       const members = this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((m) => `${m.name}${m.role === "member" ? "" : ` (${m.role})`}`);
@@ -282,11 +286,11 @@ export class FromClaude {
     const mark = sha(`${team.id}\n${request.replace(/\s+/g, " ")}`);
     const before = this.sql("SELECT run_id FROM given WHERE app_id = ? AND mark = ? AND at > ? AND run_id NOT IN (SELECT id FROM runs WHERE id = given.run_id AND status = 'deleted')", a.id, mark, now - SAME)[0];
     if (before) return { text: `This is the same request as work ${before.run_id}, given a moment ago, so nothing new was started. ${linkTo(at, before.run_id)}` };
-    if (this.today(a) >= Number(a.per_day)) throw new Problem(`Claude has given ${a.per_day} pieces of work in 24 hours, and the user allows no more. The user can raise that in the home: ${at}`);
+    if (this.today(a) >= Number(a.per_day)) throw new Problem(`You have given ${a.per_day} pieces of work in 24 hours, and the user allows no more. The user can raise that in the home: ${at}`);
     const n = Number(this.sql("SELECT MAX(n) AS n FROM given WHERE app_id = ?", a.id)[0].n ?? 0) + 1;
     // The page can't send a ":", so nothing it asks for can be taken for this. A restored home counts from 1 again and has
     // the old home's work, so when Claude was let in belongs to it too.
-    const run = this.home.start(team, request, `claude:${a.made_at}:${a.id}:${n}`);
+    const run = this.home.start(team, request, `${a.app === "chatgpt" ? "chatgpt" : "claude"}:${a.made_at}:${a.id}:${n}`);
     this.sql("INSERT INTO given (app_id, n, mark, at, run_id) VALUES (?, ?, ?, ?, ?)", a.id, n, mark, now, run);
     return { text: `${team.name} has this now, as work ${run}. It can take from minutes to hours, and starts when a computer of the user is on, or with the home's own key if it has one. Tell the user it is on its way, and look with see_work when they ask. ${linkTo(at, run)}` };
   }

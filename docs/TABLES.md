@@ -51,9 +51,9 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | google | That a run may have read from Google, since when, what its key is called, and whether its texts were deleted. The key itself is in Workers KV, not in any table | one run |
 | phones | Each phone or browser that gets alerts: its address at the browser's maker and its keys, or why it gets none any more | the home |
 | alerts | What the user is told on the phone: one row for each problem that is open now, what was told of it, and who still has to get it. No text of the work | the home |
-| apps | Each Claude the user let in: which clients it may see, how much work it may give in 24 hours, whether it may suggest teams, and hashes of its keys, never the keys. A disconnected one stays, so its number is never used again | the home |
+| apps | Each Claude or ChatGPT the user let in: which clients it may see, how much work it may give in 24 hours, whether it may suggest teams, and hashes of its keys, never the keys. A disconnected one stays, so its number is never used again | the home |
 | given | The work each of them gave, to know the same request again and to count | one of them |
-| suggestions | A team or a change that the user's Claude suggests, until the user decides. Then its text is emptied, and a day later it goes | one client |
+| suggestions | A team or a change that the user's AI app suggests, until the user decides. Then its text is emptied, and a day later it goes | one client |
 
 ## Added later
 
@@ -86,7 +86,7 @@ That is 40, twenty-six more than in the step 0 report. "rules" takes the place o
 - **ties**, because where something may run is the user's choice, and has to stay when the agent's instructions change or its computer is removed.
 - **phones** and **alerts**, because a device outlasts any work, and because a problem is told once however often the home looks at it.
 - **starts** and **arrivals**, apart from schedules, because an event has details, can come twice and can wait in line. A time has none of that.
-- **apps** and **given**, because Claude signs in like nobody else here: with keys that change every hour, for some clients only.
+- **apps** and **given**, because an AI app signs in like nobody else here: with keys that change every hour, for some clients only.
 - **suggestions**, apart from teams, because one is only a text until the user saves it.
 - **uses**, because which tools a job used, and what was hidden from the AI, is for the user only. In the job itself it could reach a reviewer.
 - **took**, apart from progress, because a question that failed took something too and leaves no result. It is for comparing AIs later.

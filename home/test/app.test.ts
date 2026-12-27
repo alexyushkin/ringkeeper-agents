@@ -409,6 +409,8 @@ describe("the page", () => {
       page.allowPage({ app: "Claude", clients: [{ id: 1, name: "x" }], fields: {}, problem: "", ticked: [], perDay: "" })].join("\n")
       // Claude Code's own commands, exactly as they have to be typed. "inputSchema" is a name Claude reads, not a person.
       .replace("claude mcp add --transport http ringkeeper-agents ", "").replace("claude mcp login ringkeeper-agents", "").replaceAll('"inputSchema"', "").replace("Workers &amp; Pages", "").replace("Workers & Pages", "")
+      // The exact words on a button in ChatGPT, and OpenAI's own name for a field.
+      .replace("Add custom MCP server", "")
       // Names inside the part that reads PDFs. Nobody sees them.
       .replace("GlobalWorkerOptions.workerSrc", "").replace("/pdf/pdf.worker.min.mjs", "");
     // GitHub's own address for the download isn't a text anybody reads.

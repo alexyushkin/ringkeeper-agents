@@ -71,6 +71,8 @@ Your home has a team to start with. Write what it should do and press **Ask the 
 
   Tick **It may suggest teams and changes to them** if Claude should also help you set up teams. Then you can say in a chat what a team should achieve. The suggestion waits in your home, and nothing changes until you save it.
 
+  **ChatGPT instead:** press **Connect ChatGPT** in your home and follow the steps there. OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. It hasn't been tried with the real ChatGPT yet.
+
   If Claude doesn't see your teams, press **+** in the chat, then **Connectors**, and turn on Ringkeeper Agents. On a Team or Enterprise plan an owner adds the connector first, in the organization's settings.
 
   Claude then gives your teams work and reads what they made. It can't approve or change anything in your home. Press **Allow** only if you have just started this in Claude yourself. Under **Claude** in your home you can change the clients or press **Disconnect**.

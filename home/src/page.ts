@@ -41,13 +41,13 @@ export const notFoundPage = () => shell("Not found", `<main class="narrow"><h1>N
 /** What a private link shows when somebody opens it. It never says whether the link is right. */
 export const linkPage = () => shell("A private link", `<main class="narrow"><h1>Nothing was started</h1><p>A link like this one starts a team when a service sends something to it. Opening it does nothing.</p><p>Put it into the service that should start the team, such as your form or Zapier, where it asks for a webhook address. Whoever has the link can start the team, so don't pass it on.</p></main>`);
 
-/** On which the user lets their Claude in, and says how far. */
-export const allowPage = (o: { app: string; clients: { id: number; name: string }[]; fields: Record<string, string>; problem: string; ticked: number[]; perDay: string; suggest?: boolean }) =>
+/** On which the user lets their AI app in, and says how far. */
+export const allowPage = (o: { app: string; openai?: boolean; clients: { id: number; name: string }[]; fields: Record<string, string>; problem: string; ticked: number[]; perDay: string; suggest?: boolean }) =>
   shell(`Connect ${o.app}`, `<main class="narrow form"><section>${mark(48)}<h1>Connect ${escape(o.app)} to your home</h1>${o.problem ? `<p class="problem" role="alert">${escape(o.problem)}</p>` : ""}
 <p>Go on only if you have just started this in ${escape(o.app)} yourself.</p>
 <form method="post" action="/claude/allow">${Object.entries(o.fields).map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`).join("")}
 <fieldset><legend>Which clients may it see?</legend>${o.clients.map((c) => `<label class="check"><input type="checkbox" name="client" value="${c.id}"${o.ticked.includes(c.id) ? " checked" : ""}>${escape(c.name)}</label>`).join("")}</fieldset>
-<p>For these clients it can see your teams, give them work, see how that goes and read results. All of that then also goes to Anthropic, the maker of Claude.</p>
+<p>For these clients it can see your teams, give them work, see how that goes and read results. All of that then also goes to ${o.openai ? "OpenAI, the maker of ChatGPT. With a personal ChatGPT plan, OpenAI may train its models with it unless you turned that off in ChatGPT's settings. Until then, tick only your own work, never a client. With Business, Enterprise and Edu it doesn't, unless somebody there turned it on" : "Anthropic, the maker of Claude"}.</p>
 <p>It can't approve anything, answer a team's question, or change your teams and rules. What a team read from Google stays in your home.</p>
 <label class="check"><input type="checkbox" name="suggest" value="yes"${o.suggest ? " checked" : ""}>It may suggest teams and changes to them</label><p class="hint">Then it can also see how these clients' teams are set up. A suggestion changes nothing until you save it in your home.</p>
 <label for="perDay">Pieces of work it may give in 24 hours</label><input id="perDay" name="perDay" type="number" min="1" max="100" required value="${escape(o.perDay) || "10"}"><p class="hint">Each one uses your AI plans or keys.</p>
@@ -55,8 +55,8 @@ export const allowPage = (o: { app: string; clients: { id: number; name: string 
 
 export const claudeProblemPage = (problem: string) => shell("Not connected", `<main class="narrow"><h1>Nothing was connected</h1><p>${escape(problem)}</p><p><a href="/">Go to your home</a></p></main>`);
 
-/** What Claude's address shows when somebody opens it in a browser. */
-export const claudePage = () => shell("For Claude", `<main class="narrow"><h1>This address is for Claude</h1><p>Add it in Claude, and Claude can give your teams work. Your home shows how, under Give work from Claude.</p><p><a href="/#/claude">Go to your home</a></p></main>`);
+/** What the address for AI apps shows when somebody opens it in a browser. */
+export const claudePage = () => shell("For your AI app", `<main class="narrow"><h1>This address is for Claude or ChatGPT</h1><p>Add it there, and that app can give your teams work. Your home shows how, under Give work from your AI app.</p><p><a href="/">Go to your home</a></p></main>`);
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
@@ -381,16 +381,16 @@ function phonePage() {
     text, el("div", { class: "buttons" }, copyButton("Copy the text", PHONE_FOR_AI, text, "main"), button("#/", "Back"))));
 }
 
-/** The user's own Claude: where it is connected, and what it may see. */
+/** The user's own Claude or ChatGPT: where it is connected, and what it may see. */
 function claudeBox(o) {
-  return el("section", {}, el("h2", {}, "Give work from Claude"),
-    el("p", { class: o.claude.length ? "soft" : "" }, "Give your teams work and read results from your own Claude, on any device. Claude doesn't do that work: your computers do, or your home with a key of its own when none is on."),
+  return el("section", {}, el("h2", {}, "Give work from your AI app"),
+    el("p", { class: o.claude.length ? "soft" : "" }, "Give your teams work and read results from your own Claude or ChatGPT. That app doesn't do the work: your computers do, or your home with a key of its own when none is on."),
     o.claude.length ? el("ul", {}, o.claude.map((a) => el("li", {}, el("div", { class: "row" }, el("h3", {}, a.name), tag("online", "Connected")),
     el("p", {}, a.clients.length ? "Sees " + list(o.clients.filter((c) => a.clients.includes(c.id)).map((c) => c.name)) + "." : "Sees no client.", a.suggest ? " May suggest teams." : ""),
     el("p", { class: "soft" }, "Gave " + a.today + " of at most " + plural(a.perDay, "piece") + " of work in 24 hours · " + (a.usedAt ? "last used " + time(a.usedAt) : "connected " + time(a.madeAt))),
     el("div", { class: "buttons" }, button("#/claude/" + a.id, "Change"),
       el("button", { class: "quiet", onclick: ask("Disconnect " + a.name + "? It can't see your teams any more. Work it gave goes on.", () => api("edit/remove-claude", { id: a.id })) }, "Disconnect"))))) : null,
-    el("div", { class: "buttons" }, button("#/claude", o.claude.length ? "Connect another one" : "Connect Claude")));
+    el("div", { class: "buttons" }, button("#/claude", "Connect Claude"), button("#/chatgpt", "Connect ChatGPT")));
 }
 function connectClaudePage() {
   main.className = "form";
@@ -411,13 +411,32 @@ function connectClaudePage() {
     el("details", {}, el("summary", {}, "In Claude Code"), el("p", {}, "Run these two in a terminal, one after the other. The second one opens your home, to sign in and choose the clients."), command, copyButton("Copy the first", line, command), login, copyButton("Copy the second", then, login)),
     el("div", { class: "buttons" }, button("#/", "Back"))));
 }
+function connectChatgptPage() {
+  main.className = "form";
+  const b = (s) => el("strong", {}, s), at = location.origin + "/claude", address = el("pre", {}, at);
+  main.replaceChildren(el("section", {}, el("h1", {}, "Connect ChatGPT"),
+    el("p", {}, "Then you can ask ChatGPT to give a team work, to see how it goes, and to read what the team made."),
+    el("p", {}, "OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. On Business an owner or admin does it. For other plans it doesn't say. This hasn't been tried with the real ChatGPT yet."),
+    el("p", { class: "soft" }, "Your home's address. It is the same one as for Claude"), address, copyButton("Copy the address", at, address, "main"),
+    el("ol", {}, [
+      [el("a", { href: "https://chatgpt.com/plugins", target: "_blank", rel: "noreferrer" }, "Open ChatGPT's page for plugins"), ". Sign in there if it asks."],
+      ["Press the ", b("plus"), " button, then ", b("Add custom MCP server"), "."],
+      ["Name it Ringkeeper Agents. Under ", b("Connection"), ", paste the address."],
+      ["For the sign-in, choose ", b("OAuth"), "."],
+      ["Tick ", b("I understand and want to continue"), " and press ", b("Create as a plugin"), "."],
+      ["When your home opens, sign in, tick the clients ChatGPT may see, and press ", b("Allow"), "."],
+      ["In a new chat, type @, choose Ringkeeper Agents, and ask: Which teams do I have?"],
+    ].map((s) => el("li", {}, ...s))),
+    el("p", {}, "Choose it with @ in each message that needs it. When ChatGPT asks whether it may give a team work, read first what it wants to send."),
+    el("div", { class: "buttons" }, button("#/", "Back"))));
+}
 function claudeForm(o, id) {
   const a = o.claude.find((x) => x.id === id);
   if (!a) throw new Error("That isn't connected any more.");
   form("What " + a.name + " may see", "#/", "Save", [
     { note: "It can see these clients' teams, give them work and read results, also of work it didn't give." },
     ...o.clients.map((c) => ({ name: "c" + c.id, type: "checkbox", label: c.name, value: a.clients.includes(c.id) })),
-    { name: "suggest", type: "checkbox", label: "It may suggest teams and changes to them", value: a.suggest, hint: "Then it can also see how these clients' teams are set up. A suggestion changes nothing until you save it here. If Claude doesn't offer it, start a new chat." },
+    { name: "suggest", type: "checkbox", label: "It may suggest teams and changes to them", value: a.suggest, hint: "Then it can also see how these clients' teams are set up. A suggestion changes nothing until you save it here. If it isn't offered there, start a new chat." },
     { name: "perDay", label: "Pieces of work it may give in 24 hours", type: "number", min: 1, most: 100, value: a.perDay, hint: "Each one uses your AI plans or keys." },
   ], (v) => api("edit/save-claude", { id, clients: o.clients.filter((c) => v["c" + c.id]).map((c) => c.id), perDay: v.perDay, suggest: v.suggest }));
 }
@@ -1787,7 +1806,7 @@ function restoredPage(r) {
       r.starts ? el("li", {}, "The private links that start a team don't work here. Make new ones on the team's page, put them into your services, and turn them on.") : null,
       r.after ? el("li", {}, "Teams that start after another one are paused. Turn on the ones you want, on the team's page.") : null,
       r.schedules ? el("li", {}, "The schedules are paused. Turn on the ones you want, on the team's page.") : null,
-      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude with the old home: connect it to this one, under Give work from Claude.")),
+      el("li", {}, "Turn on alerts again on each phone."), el("li", {}, "If you used Claude or ChatGPT with the old home: connect it to this one, under Give work from your AI app.")),
     el("div", { class: "buttons" }, button("#/", "Go to your home"))));
 }
 
@@ -1880,6 +1899,7 @@ function pageFor(hash) {
   if ((m = of(/^#\/team\/(\d+)\/copy\/(\d+)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2]), api("overview")]), draw: (d) => copyForm(...d) };
   if ((m = of(/^#\/team\/(\d+)\/agent\/(\d+)\/skill\/(\d+|new)$/))) return { form: true, load: () => Promise.all([team(m[1]), agent(m[1], m[2])]), draw: (d) => skillForm(...d, n(m[3])) };
   if ((m = of(/^#\/suggestion\/(\d+)$/))) return { form: true, load: () => Promise.all([api("overview"), api("suggestions/" + m[1])]), draw: ([o, s]) => s.parts ? changeTeamForm(s) : planForm(o, s.plan, { back: "#/", client: s.client.id, suggested: s }) };
+  if (hash === "#/chatgpt") return { form: true, load: async () => null, draw: connectChatgptPage };
   if (hash === "#/claude") return { form: true, load: async () => null, draw: connectClaudePage };
   if ((m = of(/^#\/claude\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => claudeForm(o, Number(m[1])) };
   if (hash === "#/phone") return { form: true, load: async () => null, draw: phonePage };

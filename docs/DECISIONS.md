@@ -762,7 +762,7 @@ The user's own Claude can give work and read results. Checked on 25 December 202
 - **Five things, and three more only with a tick of their own** (see "Teams suggested by the user's AI app"): see teams, give work, see work, look at one piece, read one result. Approving, answering a lead, rules, teams, connections and limits stay with the signed-in person in the home, because what a chat says can come from a web page it read.
 - **What Claude says is never a rule**, even with "from now on". It isn't looked through for one. Only what the user writes in the home is.
 - **Work that read from Google is only pointed at.** Google's 30 days can't be kept in somebody's chat, so Claude gets how it stands and a link, no texts, not even the request.
-- **Only Claude's own addresses get a key**: Claude's, and one on the user's own computer for Claude Code. Any other app is refused when it introduces itself, and again on the page. Nothing is stored for that, so nobody can fill the home up from outside.
+- **Only fixed addresses get a key**: Claude's, one on the user's own computer for Claude Code, and since December 27, 2026 ChatGPT's (below). Any other app is refused when it introduces itself, and again on the page. Nothing is stored for that, so nobody can fill the home up from outside.
 - **Keys.** The code after "Allow" works once and for 5 minutes. A key works for an hour, then Claude gets a new pair by itself. An old one that comes back after 2 minutes was copied by somebody, so then the whole connection ends. After 60 days without use it ends too. Only hashes are kept, made with the home's password, so a new password also ends every connection.
 - **Limits.** 10 pieces of work in 24 hours unless the user chooses another number, 300 questions an hour, 10 connections. The same request to the same team within 10 minutes is the same work, because Claude sends again when an answer got lost.
 - **Not in the saved home.** A restored home has another address, so Claude is connected again there.
@@ -784,13 +784,21 @@ The owner's order of December 27, 2026. It replaces "a wizard that designs whole
 - **Not in the saved home**, like the connections themselves.
 - **Tested with made-up data** on Node and on Cloudflare's runtime on one computer. **Not tried yet with the real Claude.** That comes after the version is out.
 
-**ChatGPT stays closed for now.** Read on OpenAI's pages on December 27, 2026:
+### ChatGPT
+
+Read on OpenAI's pages on December 27, 2026. The owner then chose to add it to the fixed list, tested with made-up data only:
 
 - Adding one's own server is described for Business and for Enterprise and Edu, on the web. Free, Go, Plus and Pro aren't named. On Business only owners and admins add one ([help page](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta)).
 - Tools that write are allowed. ChatGPT asks the user before each one unless they choose otherwise ([developer mode](https://developers.openai.com/api/docs/guides/developer-mode)).
-- It comes back after the sign-in to `https://chatgpt.com/connector_platform_oauth_redirect`, or for some servers to an address of its own under `https://chatgpt.com/connector/oauth/` ([sign-in](https://developers.openai.com/apps-sdk/build/auth)).
+- It comes back after the sign-in to `https://chatgpt.com/connector_platform_oauth_redirect` if the home names itself in each answer, which it does. For other servers it uses an address of its own under `https://chatgpt.com/connector/oauth/` ([sign-in](https://developers.openai.com/apps-sdk/build/auth)).
 
-The list of allowed apps stays fixed in the code. ChatGPT is added only when the owner says so.
+What follows from that:
+
+- **The list stays fixed in the code**: Claude, Claude Code and ChatGPT. ChatGPT gets that one exact address. The other kind stays closed, because the home doesn't need it. If the real ChatGPT uses it anyway, connecting fails, and then this is looked at again.
+- **The same address, tools and rules as for Claude.** Nothing is added for ChatGPT, and its keys can't be renewed by another app.
+- **The page says where the data goes.** With a personal ChatGPT plan, OpenAI may train its models with it unless the user turned that off. The page says so before "Allow", and to tick only one's own work until then: what trains on data isn't for client work. The home can't see which plan it is, so it can't enforce this.
+- **The box is called "Give work from your AI app"** now, because two apps can be there.
+- **Not tried with the real ChatGPT.** The steps on the page come from OpenAI's help page. Whether other plans can connect isn't known.
 
 ## Who needs Ringkeeper Connect
 

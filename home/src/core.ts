@@ -38,7 +38,7 @@ import { isTrouble, linkText, troubleText } from "./shared/trouble.ts";
 import type { Trouble } from "./shared/trouble.ts";
 import { LEVEL_NAMES, PATIENCE, aisOf, below, canUse, choose, free, modelKey, modelsOf, never, order, painterWay, restsOf, usable, waysOf, whyOut, wrongAgain, wrongsOf } from "./switching.ts";
 import type { Out, Pick, Stop } from "./switching.ts";
-import { CLAUDE_TABLES, FromClaude } from "./claude.ts";
+import { CLAUDE_TABLES, FromClaude, gaveIt } from "./claude.ts";
 import { SUGGESTION_TABLES, Suggestions } from "./suggestions.ts";
 import type { ShownSuggestion } from "./suggestions.ts";
 import type { AppId, Said, ShownApp } from "./claude.ts";
@@ -322,7 +322,7 @@ export interface Overview {
   ownAis: { ai: string; counted: boolean; learns: boolean; data: string; page: string }[];
   /** The phones and browsers that get alerts. */
   phones: ShownPhone[];
-  /** Where the user's Claude is connected. */
+  /** Where the user's own AI app is connected: Claude or ChatGPT. */
   claude: ShownApp[];
   /** What the user said lately that is a rule now, or may be one. */
   learned: Learned[];
@@ -447,7 +447,7 @@ export class Core {
     this.suggestions = new Suggestions(sql, now, this.teams);
     this.claude = new FromClaude(sql, now, {
       // Its words are never looked through for a rule: only what the user says here can be one.
-      start: (team, request, once) => this.startRun(team, request, once, "Given through Claude."),
+      start: (team, request, once) => this.startRun(team, request, once, `Given through ${gaveIt(once)}.`),
       page: (run) => this.runPage(run), google: (run) => this.google.ever(run) !== undefined, suggestions: this.suggestions,
     });
     this.tx(() => this.setUp());
@@ -1225,7 +1225,8 @@ export class Core {
 
   private startedBy(run: Row): string {
     const e = this.teams.starts.eventOf(run.once);
-    if (/^claude:/.test(String(run.once))) return "through Claude";
+    const app = gaveIt(String(run.once));
+    if (app) return `through ${app}`;
     return !e ? "" : e.after === null ? "by an event" : `after ${e.after}`;
   }
 
@@ -1279,7 +1280,7 @@ export class Core {
     });
   }
 
-  // ---------- The user's own Claude ----------
+  // ---------- The user's own AI app: Claude or ChatGPT ----------
 
   /** Only after the user pressed "Allow" on the home's own page. */
   claudeAllow(app: AppId, sent: Record<string, unknown>, codeHash: string, picked: string): void {
@@ -1300,7 +1301,7 @@ export class Core {
   claudeAsk(keyHash: string, what: { tool: string; args: Record<string, unknown>; at: string } | null): Said | null {
     return this.tx(() => {
       const app = this.claude.whose(keyHash);
-      if (!app || !what) return app && { text: "", suggests: !!app.suggest };
+      if (!app || !what) return app && { text: "", app: app.app as AppId, suggests: !!app.suggest };
       const said = this.claude.use(app, what.tool, what.args, what.at);
       if (what.tool === "give_work" && !said.problem) this.signals = { look: true, news: true };
       if (/^suggest_/.test(what.tool) && !said.problem) this.signals.news = true;

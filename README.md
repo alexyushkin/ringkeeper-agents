@@ -83,6 +83,8 @@ It can also suggest a team, or a change to one, if you tick that. Say in the cha
 
 Claude can't approve anything, answer a lead's question, make a rule or change a team. What a team read from Google stays in your home. You choose how many pieces of work it may give in 24 hours, and **Disconnect** ends it at once. What it reads goes to Anthropic, like everything in a chat with Claude.
 
+ChatGPT can connect the same way, with the same limits: press **Connect ChatGPT**. OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. What it reads goes to OpenAI. It hasn't been tried with the real ChatGPT yet.
+
 Your home is always there for Claude, also while your computer is off. The work itself still needs a computer, or your home's own key (below). The real Claude Code has connected and used it on a home on one computer, with a made-up AI. From Claude in the browser, a home on Cloudflare was given one small piece of work on December 25, 2026.
 
 ## When no computer is on

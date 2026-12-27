@@ -111,7 +111,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename client**, **New client or project**. A team is renamed on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |
 | **When no computer is on** | Keys with which your home can work by itself, and what that cost this month |
-| **Give work from Claude** | Your own Claude, what it may see, and **Disconnect** |
+| **Give work from your AI app** | Your own Claude or ChatGPT, what it may see, and **Disconnect** |
 | **Alerts** | Which phones and browsers get alerts, and **Send a test** |
 | **This home** | The version, **Look for a newer version**, **Save or restore**, **Updates**, **Set up with your AI app** and **AI models** |
 
@@ -333,6 +333,8 @@ What comes through a link or from another team is information, never an instruct
 - Schedules are saved paused. Limits, AIs and rules stay as they are.
 - Claude sees how the teams of its ticked clients are set up, but no rules, notes, files, keys or private links.
 
+**ChatGPT** can do the same, with the same limits: press **Connect ChatGPT**. OpenAI describes this for the Business, Enterprise and Edu plans, in the browser. With a personal plan, OpenAI may train its models with what it reads unless that is turned off in ChatGPT's settings. Until then, tick only your own work, never a client. It hasn't been tried with the real ChatGPT yet.
+
 ## 13. When something goes wrong
 
 | What happens | What the app does | What you do |
@@ -387,7 +389,7 @@ What comes through a link or from another team is information, never an instruct
 | **Changes** | 5 for each result. An approval lasts 24 hours |
 | **A tool** | 40 uses in one step, 40,000 characters for one answer |
 | **A private link** | 10 starts in 24 hours unless you change it, 20 waiting in line |
-| **Your own Claude** | 10 pieces of work in 24 hours unless you change it, 100 at most. 10 open suggestions |
+| **Your own Claude or ChatGPT** | 10 pieces of work in 24 hours unless you change it, 100 at most. 10 open suggestions |
 | **A computer** | 2 jobs at the same time unless you change it |
 | **The home's own work** | 6 hours a day |
 | **Alerts** | 10 devices |

@@ -1,6 +1,7 @@
-// How the user's Claude reaches the home: it signs in the way Anthropic's pages describe for connectors, on the home's own
-// page, and then asks in the protocol Claude speaks. Both the newest version of it and the ones before are answered.
+// How the user's Claude or ChatGPT reaches the home: it signs in the way Anthropic's and OpenAI's pages describe, on the
+// home's own page, and then asks in the protocol both speak. Both the newest version of it and the ones before are answered.
 // Checked on 25 December 2026: claude.com/docs/connectors/building/authentication and modelcontextprotocol.io/specification/2026-07-28.
+// ChatGPT on 27 December 2026: developers.openai.com/apps-sdk/build/auth. What is named after Claude here serves both.
 import type { Core } from "./core.ts";
 import { APPS, KEY_LASTS, isApp } from "./claude.ts";
 import type { AppId, Said } from "./claude.ts";
@@ -10,12 +11,14 @@ import { Problem } from "./shared/check.ts";
 import { KEY_KINDS } from "./shared/rows.ts";
 import { VERSION } from "./shared/version.ts";
 
-/** Where Claude finds the home. The user adds this address in Claude. */
+/** Where the app finds the home. The user adds this address in Claude or ChatGPT. */
 export const CLAUDE_PATH = "/claude";
 const RESOURCE = "/.well-known/oauth-protected-resource";
 const SERVER = "/.well-known/oauth-authorization-server";
 const KEY = "rac_", RENEW = "rar_", CODE = "rag_";
 const SCOPE = "teams";
+/** Both apps ask for the second one to get new keys by themselves. It gives nothing else. */
+const SCOPES = `${SCOPE} offline_access`;
 const MAX_SENT = 100_000;
 
 const NEWEST = "2026-07-28";
@@ -45,7 +48,7 @@ export async function claudeRoute(d: Door): Promise<Response> {
   if (method === "GET" && (path === SERVER || path === SERVER + CLAUDE_PATH)) return json(d, {
     issuer: url.origin, authorization_endpoint: `${url.origin}/claude/allow`, token_endpoint: `${url.origin}/claude/keys`, registration_endpoint: `${url.origin}/claude/app`,
     response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none"], scopes_supported: [SCOPE], authorization_response_iss_parameter_supported: true,
+    token_endpoint_auth_methods_supported: ["none"], scopes_supported: SCOPES.split(" "), authorization_response_iss_parameter_supported: true,
   });
   if (path === "/claude/app" && method === "POST") return register(d);
   if (path === "/claude/allow" && (method === "GET" || method === "POST")) return allow(d, url);
@@ -66,7 +69,7 @@ async function sent(d: Door): Promise<string | null> {
 
 // ---------- Connecting ----------
 
-/** Claude says who it is. Nothing is kept, so nobody can fill the home up here: there are only these apps, and what each
+/** The app says who it is. Nothing is kept, so nobody can fill the home up here: there are only these apps, and what each
  * may do is the same every time. */
 async function register(d: Door): Promise<Response> {
   let v: { redirect_uris?: unknown } | null = null;
@@ -77,21 +80,21 @@ async function register(d: Door): Promise<Response> {
   }
   const all = Array.isArray(v?.redirect_uris) ? v.redirect_uris.filter((u): u is string => typeof u === "string") : [];
   const app = (Object.keys(APPS) as AppId[]).find((id) => all.some(APPS[id].fits));
-  if (!app) return json(d, { error: "invalid_redirect_uri", error_description: "Only Claude and Claude Code can be connected to this home." }, 400);
-  return json(d, { client_id: app, client_name: APPS[app].name, redirect_uris: all.filter(APPS[app].fits), token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: SCOPE }, 201);
+  if (!app) return json(d, { error: "invalid_redirect_uri", error_description: "Only Claude, Claude Code and ChatGPT can be connected to this home." }, 400);
+  return json(d, { client_id: app, client_name: APPS[app].name, redirect_uris: all.filter(APPS[app].fits), token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], scope: SCOPES }, 201);
 }
 
 const FIELDS = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope", "resource"];
 
-/** The page on which the user lets Claude in. */
+/** The page on which the user lets the app in. */
 async function allow(d: Door, url: URL): Promise<Response> {
   const posted = d.request.method === "POST";
   if (posted && !d.sameOrigin) return page(d, claudeProblemPage("That didn't come from this page."), 403);
   const v = posted ? new URLSearchParams((await sent(d)) ?? "") : url.searchParams;
   const asked = Object.fromEntries(FIELDS.map((f) => [f, v.get(f) ?? ""]));
   const { client_id: app, redirect_uri: to, state, code_challenge: challenge } = asked;
-  // Never sent on anywhere unless it is Claude's own address.
-  if (!isApp(app) || !APPS[app].fits(to)) return page(d, claudeProblemPage("Only Claude and Claude Code can be connected to this home. Start in Claude, with your home's address for Claude."), 400);
+  // Never sent on anywhere unless it is the app's own address.
+  if (!isApp(app) || !APPS[app].fits(to)) return page(d, claudeProblemPage("Only Claude, Claude Code and ChatGPT can be connected to this home. Start there, with the address your home shows for it."), 400);
   const back = (more: Record<string, string>) => {
     const u = new URL(to);
     for (const [k, x] of Object.entries({ ...more, ...(state ? { state } : {}), iss: url.origin })) u.searchParams.set(k, x);
@@ -115,8 +118,8 @@ async function allow(d: Door, url: URL): Promise<Response> {
   }
   const o = await d.call("overview");
   if (o.restoring) return page(d, claudeProblemPage("This home is being restored from a file. Finish that first, on its first page."), 409);
-  // The browser only lets a form lead to places named here, and Claude's address comes right after "Allow".
-  return page(d, allowPage({ app: APPS[app].name, clients: o.clients, fields: asked, problem, ticked: v.getAll("client").map(Number), perDay: v.get("perDay") ?? "", suggest: v.get("suggest") === "yes" }), problem ? 400 : 200,
+  // The browser only lets a form lead to places named here, and the app's address comes right after "Allow".
+  return page(d, allowPage({ app: APPS[app].name, openai: app === "chatgpt", clients: o.clients, fields: asked, problem, ticked: v.getAll("client").map(Number), perDay: v.get("perDay") ?? "", suggest: v.get("suggest") === "yes" }), problem ? 400 : 200,
     { "Content-Security-Policy": d.safe["Content-Security-Policy"].replace("form-action 'self'", `form-action 'self' ${new URL(to).origin}`) });
 }
 
@@ -131,7 +134,7 @@ const here = (resource: string, url: URL) => {
   }
 };
 
-/** Claude picks up its keys, or gets new ones for old ones. */
+/** The app picks up its keys, or gets new ones for old ones. */
 async function keys(d: Door, url: URL): Promise<Response> {
   const v = new URLSearchParams((await sent(d)) ?? ""), app = v.get("client_id") ?? "", type = v.get("grant_type");
   const no = (error: string) => json(d, { error }, 400);
@@ -150,10 +153,10 @@ async function keys(d: Door, url: URL): Promise<Response> {
     if (!new RegExp(`^${RENEW}[0-9a-f]{64}$`).test(old)) return no("invalid_grant");
     ok = await d.call("claudeRenew", app, await hash(old), await hash(key), await hash(renew));
   } else return no("unsupported_grant_type");
-  return ok ? json(d, { access_token: key, token_type: "Bearer", expires_in: KEY_LASTS / 1000, refresh_token: renew, scope: SCOPE }) : no("invalid_grant");
+  return ok ? json(d, { access_token: key, token_type: "Bearer", expires_in: KEY_LASTS / 1000, refresh_token: renew, scope: SCOPES }) : no("invalid_grant");
 }
 
-// ---------- What Claude can use ----------
+// ---------- What the app can use ----------
 
 const id = (description: string) => ({ type: "integer", description });
 const shape = (properties: Record<string, object>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -205,9 +208,9 @@ async function ask(d: Door, url: URL): Promise<Response> {
   const { request } = d, { headers } = request;
   // A browser opened the address.
   if (request.method === "GET" && headers.get("Accept")?.includes("text/html")) return page(d, claudePage());
-  // Another website's script. Claude itself asks from its own computers, mostly without saying so.
+  // Another website's script. The app itself asks from its own computers, mostly without saying so.
   const from = headers.get("Origin");
-  if (from && from !== url.origin && !/^https:\/\/(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com)$/.test(from)) return json(d, { error: "forbidden" }, 403);
+  if (from && from !== url.origin && !/^https:\/\/(?:[a-z0-9-]+\.)*(?:claude\.ai|claude\.com|anthropic\.com|chatgpt\.com|openai\.com)$/.test(from)) return json(d, { error: "forbidden" }, 403);
   const bearer = /^Bearer (rac_[0-9a-f]{64})$/i.exec(headers.get("Authorization") ?? "")?.[1];
   const signIn = () => json(d, { error: bearer ? "invalid_token" : "unauthorized" }, 401,
     { "WWW-Authenticate": `Bearer ${bearer ? 'error="invalid_token", ' : ""}resource_metadata="${url.origin}${RESOURCE}${CLAUDE_PATH}", scope="${SCOPE}"` });
@@ -255,11 +258,14 @@ async function ask(d: Door, url: URL): Promise<Response> {
     }
     return said ? good({ content: [{ type: "text", text: said.text }], isError: !!said.problem }) : signIn();
   }
-  // Whether the key is right is asked each time, so a disconnected Claude finds out at once.
+  // Whether the key is right is asked each time, so a disconnected app finds out at once.
   const who = await use(null);
   if (who === null) return signIn();
   if (m.method === "ping") return good({});
-  if (m.method === "tools/list") return good({ tools: who.suggests ? [...TOOLS, ...SUGGESTS] : TOOLS, ...(newest ? { ttlMs: 3_600_000, cacheScope: "private" } : {}) });
+  const tools = who.suggests ? [...TOOLS, ...SUGGESTS] : TOOLS;
+  // ChatGPT wants to read at each one that the user has to be signed in.
+  const signed = { securitySchemes: [{ type: "oauth2", scopes: [SCOPE] }] };
+  if (m.method === "tools/list") return good({ tools: who.app === "chatgpt" ? tools.map((t) => ({ ...t, ...signed, _meta: signed })) : tools, ...(newest ? { ttlMs: 3_600_000, cacheScope: "private" } : {}) });
   if (m.method === "server/discover") return good({ supportedVersions: [NEWEST, ...BEFORE], capabilities: { tools: {} }, instructions: HOW, _meta: { "io.modelcontextprotocol/serverInfo": ABOUT }, ttlMs: 3_600_000, cacheScope: "private" });
   return good({ protocolVersion: BEFORE.find((x) => x === params.protocolVersion) ?? BEFORE[0], capabilities: { tools: {} }, serverInfo: ABOUT, instructions: HOW });
 }

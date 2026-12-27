@@ -278,7 +278,7 @@ describe("what Claude can do", () => {
     edit("save-claude", { id: 1, clients: [own, harbor], perDay: 5 });
     assert.match(await said(k, "list_work"), /A private matter/);
     edit("save-claude", { id: 1, clients: [], perDay: 5 });
-    assert.match(await said(k, "list_teams"), /no team that Claude may see/);
+    assert.match(await said(k, "list_teams"), /no team that you may see/);
     await refused(k, "see_work", { work: mine }, /no such work/);
     assert.throws(() => edit("save-claude", { id: 1, clients: [999], perDay: 5 }), /isn't here any more/);
   });
@@ -490,7 +490,7 @@ describe("suggesting teams", () => {
     const plain = (await connect([harbor])).access_token;
     assert.equal((await list(plain)).length, 5);
     assert.deepEqual((await list(k)).slice(5), ["see_team", "suggest_team", "suggest_change"]);
-    for (const [name, args] of [["see_team", { team: orders }], ["suggest_team", suggest()], ["suggest_change", change({ name: "New" })]] as const) await refused(plain, name, args, /hasn't allowed Claude to suggest teams/);
+    for (const [name, args] of [["see_team", { team: orders }], ["suggest_team", suggest()], ["suggest_change", change({ name: "New" })]] as const) await refused(plain, name, args, /hasn't allowed you to suggest teams/);
     assert.doesNotMatch(await said(plain, "list_teams"), /Client \d/);
     assert.equal(open().length, 0);
     // A home from before this version: its connections are there without the tick.
@@ -642,5 +642,70 @@ describe("suggesting teams", () => {
     await refused(k, "suggest_team", { client: harbor, team: team() }, /Why you suggest this is missing/);
     await refused(k, "suggest_team", suggest({ schedules: [{ request: "x", picked: { every: "blue moon" } }] }), /./);
     assert.equal(open().length, 0);
+  });
+});
+
+describe("ChatGPT", () => {
+  const TO = "https://chatgpt.com/connector_platform_oauth_redirect", GPT = { client_id: "chatgpt", redirect_uri: TO };
+  const connectGpt = async (more: Record<string, string> = {}) => keysOf(await pickUp(await codeFor([harbor], { ...GPT, scope: "teams offline_access", ...more }), GPT));
+
+  test("only its one exact address gets in", async () => {
+    const app = async (u: string) => { const r = await send("POST", "/claude/app", { client_name: "ChatGPT", redirect_uris: [u] }); return [r.status, ((await r.json()) as { client_id?: string }).client_id]; };
+    assert.deepEqual(await app(TO), [201, "chatgpt"]);
+    for (const bad of ["https://chatgpt.com/connector/oauth/made-up", `${TO}/`, `${TO}?x=1`, `${TO}#x`, TO.replace("https", "http"), TO.replace(".com", ".com.example.test"), TO.replace("chatgpt.com", "x@example.test"), "https://chatgpt.com/", "https://chat.openai.com/connector_platform_oauth_redirect"]) {
+      assert.deepEqual(await app(bad), [400, undefined], bad);
+      const r = await send("GET", query({ client_id: "chatgpt", redirect_uri: bad }), undefined, me);
+      assert.deepEqual([r.status, r.headers.get("Location")], [400, null], bad);
+    }
+    // One app's name with the other one's address.
+    for (const mixed of [{ client_id: "chatgpt" }, { redirect_uri: TO }, { client_id: "https://chatgpt.com/oauth/client.json", redirect_uri: TO }] as Record<string, string>[]) assert.equal((await send("GET", query(mixed), undefined, me)).status, 400);
+    assert.equal(t.sql("SELECT * FROM apps").length, 0);
+  });
+
+  test("the home names itself each time it sends the user back, as that address needs", async () => {
+    const about = (await (await send("GET", "/.well-known/oauth-authorization-server")).json()) as Record<string, unknown>, what = (await (await send("GET", "/.well-known/oauth-protected-resource/claude")).json()) as { authorization_servers: string[] };
+    assert.deepEqual([about.authorization_response_iss_parameter_supported, about.issuer, what.authorization_servers[0], about.scopes_supported], [true, AT, AT, ["teams", "offline_access"]]);
+    for (const r of [await press([harbor], GPT), await press([], { ...GPT, do: "no" }), await send("GET", query({ ...GPT, response_type: "token" }), undefined, me)]) {
+      const u = back(r);
+      assert.deepEqual([u.origin + u.pathname, u.searchParams.get("iss")], [TO, AT]);
+    }
+  });
+
+  test("the page says who gets it, and nothing is ticked beforehand", async () => {
+    const r = await send("GET", query(GPT), undefined, me), html = await r.text();
+    assert.match(html, /Connect ChatGPT to your home/);
+    assert.match(html, /goes to OpenAI, the maker of ChatGPT\. With a personal ChatGPT plan, OpenAI may train[^.]+\. Until then, tick only your own work, never a client\./);
+    assert.doesNotMatch(html, /Anthropic| checked/);
+    assert.match(r.headers.get("Content-Security-Policy")!, /form-action 'self' https:\/\/chatgpt\.com;/);
+    assert.doesNotMatch(await (await send("GET", query(), undefined, me)).text(), /OpenAI/);
+  });
+
+  test("it sees and does the same as Claude, no more, and its work says where it came from", async () => {
+    const g = await connectGpt(), k = g.access_token, c = (await connect([harbor])).access_token;
+    const list = async (key: string) => ((await (await ask(key, "tools/list")).json()) as { result: { tools: { name: string; securitySchemes?: object }[] } }).result.tools;
+    assert.deepEqual((await list(k)).map((x) => x.name), (await list(c)).map((x) => x.name));
+    assert.deepEqual([(await list(k)).every((x) => x.securitySchemes), (await list(c)).some((x) => x.securitySchemes)], [true, false]);
+    assert.deepEqual(core.overview().claude.map((a) => [a.name, a.suggest]), [["ChatGPT", false], ["Claude", false]]);
+    const secret = edit("add-team", { name: "Hidden", newClient: "Rye & Sons" }).id;
+    await refused(k, "give_work", { team: secret, request: "Look" }, /There is no such team/);
+    await refused(k, "suggest_team", {}, /hasn't allowed you to suggest teams/);
+    const said1 = await said(k, "give_work", { team: orders, request: "Find flour" }), run = Number(/as work (\d+)/.exec(said1)![1]);
+    assert.equal(core.overview().runs.find((r) => r.id === run)!.byEvent, "through ChatGPT");
+    assert.equal(core.overview().needs.length, 0);
+    for (const text of [said1, await said(k, "list_teams"), await said(k, "list_work"), await said(k, "see_work", { work: run })]) assert.doesNotMatch(text, /Claude/);
+    // Its keys are its own.
+    assert.equal((await renew(g.refresh_token)).status, 400, "Claude can't renew them");
+    const next = await keysOf(await renew(g.refresh_token, { client_id: "chatgpt" }));
+    assert.equal((await ask(k, "tools/list")).status, 401);
+    edit("remove-claude", { id: core.overview().claude.find((a) => a.name === "ChatGPT")!.id });
+    assert.equal((await ask(next.access_token, "tools/list")).status, 401);
+    assert.equal((await ask(c, "tools/list")).status, 200, "Claude stays connected");
+  });
+
+  test("with the tick it suggests under its own name", async () => {
+    const k = (await connectGpt({ suggest: "yes" })).access_token;
+    await said(k, "suggest_team", { client: harbor, why: "x", team: { name: "News", lead: { instructions: "Lead." }, members: [{ name: "Ada", instructions: "Look." }] } });
+    assert.deepEqual(core.overview().needs.map((n) => n.kind === "suggested" && [n.app, n.team]), [["ChatGPT", "News"]]);
+    assert.equal(core.overview().teams.length, 2);
   });
 });
