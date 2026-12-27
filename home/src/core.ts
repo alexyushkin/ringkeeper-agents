@@ -51,7 +51,7 @@ import type { AccountNews } from "./accounts.ts";
 import type { DocumentPage } from "./documents.ts";
 import type { AgentPage, Learned, TeamPage, Tie } from "./teams.ts";
 import { ENDINGS, EVENT_TITLE, MADE_PART, MAX_JOB_PICTURES, MAX_MADE_PARTS, SEEN, UNUSABLE, WEB, pictureKind } from "./shared/types.ts";
-import type { DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, GivenJob, InList, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, RowsAnswer, RowsAsk, RowValue, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
+import type { DocumentKind, DoneItem, Ending, Feedback, FinishJob, Fix, Found, GiveBack, GivenJob, InList, Item, Job, Limits, Looking, MadePart, NextAnswer, Proposal, RowsAnswer, RowsAsk, RowValue, SaveAnswer, SaveItem, Seen, StartAnswer, ToCheck, ToolReport, UsedAction } from "./shared/types.ts";
 
 export type Value = string | number | null;
 export type Row = Record<string, Value>;
@@ -216,7 +216,7 @@ const NEW_COLUMNS = [
   ["runs", "urgent", "INTEGER NOT NULL DEFAULT 0"], ["teams", "ais", "TEXT"], ["checks", "ai", "TEXT"], ["progress", "why", "TEXT NOT NULL DEFAULT ''"],
   ...["model", "effort", "why"].map((c) => ["tasks", c, "TEXT NOT NULL DEFAULT ''"]),
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
-  ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["proposals", "list_of", "INTEGER"],
+  ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["documents", "only_run", "INTEGER"], ["proposals", "list_of", "INTEGER"],
   ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"], ["runs", "ending", "TEXT"], ["rules", "said", "TEXT"],
 ];
 
@@ -374,6 +374,8 @@ export interface RunPage {
   /** Only for a team thought up from a description. team: null until it is ready. saved: the team the user made of it. */
   proposal: { client: number; team: TeamPlan | null; saved: number | null; /** It is about the columns of a list for this team instead. */ list: { team: number; name: string; plan: ListPlan | null } | null } | null;
   request: string;
+  /** What the user added to the request. */
+  files: { id: number; kind: DocumentKind; title: string; size: number }[];
   /** Marked by the user: a backup goes on at once. */
   urgent: boolean;
   /** What came with the event that started it, if one did. */
@@ -495,7 +497,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -1059,17 +1061,17 @@ export class Core {
   // ---------- The user: ask, stop ----------
 
   /** Starts a run. The same `once` again gives the first run back, so a double tap doesn't start two. */
-  ask(teamId: number, request: string, once: string, urgent = false, alone?: boolean): { id: number } {
+  ask(teamId: number, request: string, once: string, urgent = false, alone?: boolean, files: unknown = []): { id: number } {
     const goal = hideSecrets(String(request ?? "")).trim();
     if (!goal) throw new Problem("Write what you want the team to do.");
     if (goal.length > MAX_REQUEST) throw new Problem(`That's too long (${goal.length} characters, at most ${MAX_REQUEST}).`);
-    if (!/^[\w-]{8,80}$/.test(once)) throw new Problem("Something went wrong on this page. Reload it and try again.");
+    if (!/^[\w-]{8,80}$/.test(once) || !Array.isArray(files)) throw new Problem("Something went wrong on this page. Reload it and try again.");
     return this.tx(() => {
       const before = this.sql("SELECT id FROM runs WHERE once = ?", once)[0];
       if (before) return { id: Number(before.id) };
       const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", teamId)[0];
       if (!team) throw new Problem("That team doesn't exist any more. Reload the page.");
-      const id = this.startRun(team, goal, once, urgent ? "You asked the team, as urgent work." : "You asked the team.", undefined, alone);
+      const id = this.startRun(team, goal, once, `You asked the team${urgent ? ", as urgent work" : ""}${files.length ? `, with ${files.length === 1 ? "a file" : `${files.length} files`}` : ""}.`, undefined, alone, files);
       if (urgent) this.sql("UPDATE runs SET urgent = 1 WHERE id = ?", id);
       this.learn(id, goal, "request");
       return { id };
@@ -1131,13 +1133,14 @@ export class Core {
     return this.sql("SELECT * FROM proposals WHERE run_id = ?", runId)[0];
   }
 
-  private startRun(team: Row, request: string, once: string, how: string, job = "Plan the work", alone = limitsOf(team).alone): number {
+  private startRun(team: Row, request: string, once: string, how: string, job = "Plan the work", alone = limitsOf(team).alone, files: unknown[] = []): number {
     const now = this.now();
     const id = Number(
       this.sql("INSERT INTO runs (team_id, once, request, limits, status, started_at, counted_to) VALUES (?, ?, ?, ?, 'working', ?, ?) RETURNING id",
         team.id, once, request, JSON.stringify({ ...limitsOf(team), alone: alone || undefined }), now, now)[0].id,
     );
     this.event(id, how);
+    this.teams.documents.addToRun(Number(team.id), id, files);
     this.addLeadJob(id, Number(team.id), job);
     return id;
   }
@@ -2911,7 +2914,7 @@ export class Core {
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
-      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
+      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), files: this.teams.documents.ofRun(Number(r.team_id), id), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), more: this.moreFor(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null, now: nowWords(this.sql("SELECT kind, status, title FROM tasks WHERE run_id = ?", id)),
       proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null || proposal.list_of !== null ? null : readPlan(JSON.parse(String(proposal.data))), list: this.listProposed(proposal), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
@@ -3348,7 +3351,7 @@ export class Core {
   }
 
   private addLeadJob(runId: number, teamId: number, title: string): void {
-    const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0], reads = this.teams.documents.listAll(teamId);
+    const lead = this.sql("SELECT id, version FROM agents WHERE team_id = ? AND role = 'lead' AND current = 1", teamId)[0], reads = this.teams.documents.listAll(teamId, runId);
     this.sql("INSERT INTO tasks (run_id, agent_id, agent_version, kind, title, instructions, items, status, created_at, gets) VALUES (?, ?, ?, 'lead', ?, '', 1, 'waiting', ?, ?)",
       runId, lead.id, lead.version, title, this.now(), this.teams.listFor(teamId, Number(lead.id), reads, undefined, { client: this.teams.leadSees(teamId, reads) || this.clientEvent(runId) }));
     this.signals = { look: true, news: true };

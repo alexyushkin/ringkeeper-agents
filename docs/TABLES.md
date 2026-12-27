@@ -26,7 +26,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 | rules | Team rules, rules for one member, and things you said that may be a rule: the text, who sees it, where it came from and when, its status, and which rule it replaced. For a writing rule, also what the home itself checks and what you really wrote. Stored under its team | one team, and one agent if it's that agent's own |
 | checks | What was said about one version of a result: the verdict and notes of the home's own check, the reviewer or the user | one job |
 | questions | What the lead asked the user in a run, and the answer | one run |
-| documents | Notes and files: the name, the text, and who wrote it in which run, or that the user did. A removed one keeps only its number | one team |
+| documents | Notes and files: the name, the text, and who wrote it in which run, or that the user did. What came with one request names that run in only_run: only that work gets it, and it goes with it. A removed one keeps only its number | one team |
 | shares | One note or file that the user let one other team read | the team that may read it |
 | pictures | The picture itself, for a row in documents that says what it shows | one team |
 

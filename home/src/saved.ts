@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 16;
+export const DATA = 17;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -36,7 +36,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "google", key: ["run_id"], rest: ["client_id", "since", "gone_at"] },
   { table: "proposals", key: ["run_id"], rest: ["data", "team_id", "list_of"] },
   { table: "rules", key: ["team_id", "id"], rest: ["agent_id", "text", "source", "status", "replaces", "made_at", "code", "run_id", "about", "said"] },
-  { table: "documents", key: ["team_id", "id"], rest: ["kind", "title", "text", "version", "removed", "agent_id", "run_id", "changed_at", "client"], few: 5 },
+  { table: "documents", key: ["team_id", "id"], rest: ["kind", "title", "text", "version", "removed", "agent_id", "run_id", "changed_at", "client", "only_run"], few: 5 },
   { table: "pictures", key: ["team_id", "id"], rest: ["data"], few: 1 },
   { table: "shares", key: ["to_team", "from_team", "id"], rest: ["made_at"] },
   { table: "list_pairs", key: ["team_id", "list_id", "a", "b"], rest: ["answer", "at"] },
@@ -160,6 +160,9 @@ export class SavedHome {
     this.raw(`DELETE FROM ${gone("looks", "action_id", "actions")}`);
     this.raw(`DELETE FROM ${gone("teams", "id", "agents", "team_id")}`);
     this.raw(`DELETE FROM ${gone("pictures", "team_id", "teams")}`);
+    this.raw("DELETE FROM pictures WHERE EXISTS (SELECT 1 FROM documents d WHERE d.team_id = pictures.team_id AND d.id = pictures.id AND d.only_run IS NOT NULL AND d.only_run NOT IN (SELECT id FROM runs))");
+    // Without the first part, a home without any work would lose every file.
+    this.raw(`DELETE FROM ${gone("documents", "only_run", "runs")} AND only_run IS NOT NULL`);
     for (const t of ["list_rows", "list_values", "list_pairs"]) this.raw(`DELETE FROM ${t} WHERE NOT EXISTS (SELECT 1 FROM lists l WHERE l.team_id = ${t}.team_id AND l.id = ${t}.list_id AND l.removed = 0)`);
     for (const t of ["rules", "documents", "list_rows", "list_values"]) this.raw(`UPDATE ${t} SET run_id = NULL WHERE run_id NOT IN (SELECT id FROM runs)`);
     // What still waited in line: the other home may have begun it since.

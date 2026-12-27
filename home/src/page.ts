@@ -93,6 +93,7 @@ select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.ta
 .field{background:var(--bg);border:1px solid var(--soft);border-radius:8px}.field textarea{display:block;border:0;margin:0;background:none}.field textarea:focus-visible{outline:none}.field:has(textarea:focus-visible){outline:3px solid var(--main);outline-offset:2px}.field+.hint{margin:.35rem 0 .5rem}
 .tools{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;padding:0 .4rem .4rem .7rem}.tools button{flex:none;display:grid;place-items:center;width:2.75rem;padding:0;border-radius:50%;border-color:transparent}.tools button:hover{background:var(--card)}.tools svg{width:1.5rem;height:1.5rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tools .drop,.bars{display:none}
 .hears .drop{display:grid}.hears .mic,.hears .mic:hover{background:var(--main);color:var(--card)}.hears .mic svg{fill:currentColor}.hears .bars,.works .bars{display:flex}.bars{flex:1;min-width:0;height:1.9rem;overflow:hidden;align-items:center;justify-content:flex-end;gap:3px}.bars i{flex:none;width:3px;height:100%;border-radius:2px;background:var(--main);transform:scaleY(.1)}
+.hears .clip,.works .clip{display:none}.field.over{outline:3px dashed var(--main);outline-offset:2px}.chips{display:flex;flex-wrap:wrap;gap:.4rem;padding:0 .6rem}.chips:empty{display:none}.chips p{flex-basis:100%;margin:0}.chip{display:flex;align-items:center;gap:.4rem;max-width:100%;padding-left:.7rem;border:1px solid var(--line);border-radius:8px;background:var(--card)}.chip .name{min-width:0;max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip .soft{flex:none}.chip button{flex:none;display:grid;place-items:center;width:2.75rem;padding:0;border-color:transparent}.chip svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}.chip.bad{flex-wrap:wrap;border-color:var(--bad)}.chip .why{flex-basis:100%;padding:0 .7rem .5rem 0;color:var(--bad)}
 .works .bars i{animation:works 1.2s ease-in-out infinite}.works .bars i:nth-child(4n+1){animation-delay:.15s}.works .bars i:nth-child(4n+2){animation-delay:.3s}.works .bars i:nth-child(4n+3){animation-delay:.45s}@keyframes works{50%{transform:scaleY(.6)}}@media(prefers-reduced-motion:reduce){.works .bars i{animation:none}}
 .check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem;margin:0}.check input{width:1.3rem;height:1.3rem;margin:0;flex:none;accent-color:var(--main)}.check+.hint{margin-top:0}
 .decide{border-left:4px solid var(--bad);padding-left:.75rem;margin:.5rem 0}
@@ -147,7 +148,7 @@ const words = { waiting: "Waiting", working: "Working", checking: "Being checked
 /** This page was made by an older version of the home than the one that answers now. */
 let old = false;
 /** Something typed here, or a code to copy, would be lost by loading the page again. */
-const keeps = () => speaking || draft.trim() || (pairing && pairing.until > Date.now()) || [...main.querySelectorAll("textarea, input")].some((i) => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
+const keeps = () => speaking || added.length || draft.trim() || (pairing && pairing.until > Date.now()) || [...main.querySelectorAll("textarea, input")].some((i) => i.type === "checkbox" || i.type === "radio" ? i.checked !== i.defaultChecked : i.value !== i.defaultValue);
 /** After an update, an open page would go on as the old one. At most once a minute, in case both versions answer for a moment. */
 function renewed() {
   if (!old || keeps() || Date.now() - Number(sessionStorage.getItem("renewed") || 0) < 60000) return false;
@@ -687,6 +688,9 @@ function teamPick(teams, id, changed) {
 const SPEAK = "Type, or press the microphone and speak. Your own Cloudflare account turns it into text and keeps no recording.";
 /** A recording is going on, or its text is on the way. */
 let speaking = false;
+/** Files and pictures for the next request: { name, kind, text or picture, reading, why }. why: it can't be read. */
+let added = [];
+const TAKES = ".pdf,.docx,.xlsx,.docm,.xlsm,.txt,.md,.csv,.tsv,.json,.html,.xml,.yaml,.yml,.log,text/*,image/jpeg,image/png,image/webp,image/gif,image/heic";
 /** What was recorded, as the home takes it: a WAV file with one channel at 16,000 a second, in base64. At most two minutes. */
 async function soundOf(blob) {
   const s = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer());
@@ -704,13 +708,53 @@ const icon = (lines) => {
   s.append(make("path", { d: lines }));
   return s;
 };
-const MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", SQUARE = "M7 7h10v10H7z", CROSS = "M6 6l12 12M18 6L6 18";
-/** The box with a microphone in it. While the user talks, bars show how loud it is. The text goes to the end of what is in the box. Nothing is sent to a team by that. busy: hears when a recording starts and ends. */
-function talkField(box, busy) {
-  if (!navigator.mediaDevices || !window.MediaRecorder || !window.OfflineAudioContext) return box;
+const MIC = "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", SQUARE = "M7 7h10v10H7z", CROSS = "M6 6l12 12M18 6L6 18", CLIP = "M19.5 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8.1-8.1a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.3-2.3l7.2-7.2";
+/** The paperclip: a button, the line with what was added, and what takes files that are dropped or pasted. changed: called after each change. */
+function clip(changed) {
+  const row = el("div", { class: "chips" }), pick = el("input", { type: "file", multiple: true, accept: TAKES, hidden: true, "aria-label": "Add files or pictures" });
+  const show = () => {
+    row.replaceChildren(...added.map((f) => el("span", { class: f.why ? "chip bad" : "chip" }, el("span", { class: "name", title: f.name }, f.name), el("span", { class: "soft" }, f.reading ? "Reading\u2026" : f.why ? "" : f.kind === "picture" ? "Picture" : size(f.text.length)),
+      el("button", { type: "button", "aria-label": "Take out " + f.name, title: "Take out", onclick: () => { added = added.filter((x) => x !== f); show(); } }, icon(CROSS)), f.why ? el("span", { class: "why" }, f.why) : null)),
+      added.length ? el("p", { class: "soft" }, "Only for this request. Of a document, only the text is sent. A key or password in a picture isn't noticed, so look first.") : "");
+    changed();
+  };
+  const take = async (files) => {
+    const free = 10 - added.length, fresh = files.slice(0, Math.max(free, 0)).map((from) => ({ from, name: from.name || "Picture", kind: /^image\/(?!svg)/.test(from.type) || /\.(jpe?g|png|webp|gif|heic)$/i.test(from.name) ? "picture" : "file", reading: true }));
+    say(files.length > free ? "At most 10 files and pictures can go with one request." : "");
+    added = added.concat(fresh); show();
+    // One after the other: a phone has little memory.
+    for (const f of fresh) {
+      try {
+        if (f.kind === "picture") f.picture = await readPicture(f.from); else { f.text = await readFile(f.from); if (!f.text.trim()) throw new Error("This file is empty."); if (f.text.length > 100000) throw new Error("This file holds more than 100,000 characters of text. Split it up, or save only the part the team needs."); }
+      } catch (e) { f.why = e.message; }
+      f.reading = false; delete f.from; show();
+    }
+  };
+  pick.addEventListener("change", () => { const all = [...pick.files]; pick.value = ""; take(all); });
+  const b = el("button", { type: "button", class: "clip", "aria-label": "Add files or pictures", title: "Add files or pictures", onclick: () => pick.click() }, icon(CLIP));
+  const over = (field) => {
+    const files = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+    field.addEventListener("dragover", (e) => { if (files(e)) { e.preventDefault(); field.classList.add("over"); } });
+    field.addEventListener("dragleave", (e) => { if (!field.contains(e.relatedTarget)) field.classList.remove("over"); });
+    field.addEventListener("drop", (e) => { if (files(e)) { e.preventDefault(); field.classList.remove("over"); take([...e.dataTransfer.files]); } });
+    // A copied table comes as text and as a picture: then the text counts.
+    field.addEventListener("paste", (e) => { const c = e.clipboardData; if (c && c.files.length && !c.getData("text/plain")) { e.preventDefault(); take([...c.files]); } });
+  };
+  show();
+  return { b: [pick, b], row, over };
+}
+/** The box with a paperclip and a microphone in it. hears: the home can turn speech into text. While the user talks, bars show how loud it is. The text goes to the end of what is in the box. Nothing is sent to a team by that. busy: hears when a recording starts and ends. */
+function talkField(box, hears, changed) {
+  const files = clip(changed), busy = changed;
+  if (!hears || !navigator.mediaDevices || !window.MediaRecorder || !window.OfflineAudioContext) {
+    const plain = el("div", { class: "field" }, box, files.row, el("div", { class: "tools" }, files.b));
+    files.over(plain);
+    return plain;
+  }
   const line = el("p", { class: "hint", role: "status" }, SPEAK), bars = el("span", { class: "bars", "aria-hidden": "true" }, Array.from({ length: 120 }, () => el("i"))), time = el("span", { class: "soft", "aria-hidden": "true" });
   const mic = el("button", { type: "button", class: "mic" }), drop = el("button", { type: "button", class: "drop", "aria-label": "Throw the recording away", title: "Throw the recording away" }, icon(CROSS));
-  const field = el("div", { class: "field" }, box, el("div", { class: "tools" }, bars, time, drop, mic));
+  const field = el("div", { class: "field" }, box, files.row, el("div", { class: "tools" }, bars, time, drop, files.b, mic));
+  files.over(field);
   let going = null, thrown = false;
   // "": waiting for a press. hears: recording. works: the text is on its way.
   const turn = (to, said, clock) => {
@@ -718,14 +762,14 @@ function talkField(box, busy) {
     const name = to === "hears" ? "Done speaking" : "Speak instead of typing";
     mic.replaceChildren(icon(to === "hears" ? SQUARE : MIC)); mic.setAttribute("aria-label", name); mic.title = name;
   };
-  const over = (text) => { going = null; speaking = false; mic.disabled = false; turn("", text); busy(false); };
+  const over = (text) => { going = null; speaking = false; mic.disabled = false; turn("", text); busy(); };
   turn("", SPEAK);
   drop.onclick = () => { if (!going) return; thrown = true; going.stop(); mic.focus(); };
   field.addEventListener("keydown", (e) => { if (e.key === "Escape" && going) drop.onclick(); });
   mic.onclick = async () => {
     if (going) return going.stop();
     if (speaking) return;
-    speaking = true; thrown = false; mic.disabled = true; busy(true); line.textContent = "Allow the microphone if your browser asks.";
+    speaking = true; thrown = false; mic.disabled = true; busy(); line.textContent = "Allow the microphone if your browser asks.";
     let sound;
     try { sound = await navigator.mediaDevices.getUserMedia({ audio: true }); }
     catch (e) { return over(e.name === "NotFoundError" ? "No microphone was found on this device." : "This page may not use the microphone. Allow it for this address in your browser's settings, then press the microphone again."); }
@@ -791,12 +835,16 @@ function askBox(o) {
   const go = el("button", { class: "main", onclick: async () => {
     if (go.disabled) return;
     go.disabled = true;
-    try { say(""); const r = await api("runs", { team: teamId, request: draft, once, urgent, alone: self.checked }); draft = ""; urgent = false; alone = null; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
+    try {
+      say("");
+      const bad = added.find((f) => f.why);
+      if (bad) throw new Error("Take out " + bad.name + " first: it couldn't be read.");
+      const r = await api("runs", { team: teamId, request: draft, once, urgent, alone: self.checked, files: added.map((f) => ({ kind: f.kind, title: f.name, text: f.text, picture: f.picture })) }); draft = ""; added = []; urgent = false; alone = null; box.value = ""; once = newOnce(); location.hash = "#/work/" + r.id; }
     catch (e) { say(e.message); }
     go.disabled = false;
   } }, "Ask the team");
   return el("section", {}, el("h2", {}, "Ask a team"), ...pick, about,
-    el("label", { for: "ask" }, "What should the team do?"), o.hears ? talkField(box, (on) => { go.disabled = on; }) : box,
+    el("label", { for: "ask" }, "What should the team do?"), talkField(box, o.hears, () => { go.disabled = speaking || added.some((f) => f.reading); }),
     el("label", { class: "check", for: "urgent" }, hurry, "This is urgent"), el("p", { class: "hint" }, URGENT),
     el("label", { class: "check", for: "alone" }, self, "Finish without me"), el("p", { class: "hint" }, ALONE), go);
 }
@@ -1137,9 +1185,9 @@ function documentPage(d) {
   main.replaceChildren(
     el("section", {}, el("h1", {}, d.title), el("p", { class: "soft" }, KINDS[what] + " of " + d.team.name + " \u00b7 " + (what === "picture" ? "" : size(d.size) + " \u00b7 ") + (d.by === "You" ? "added by you" : "written by " + d.by) + " \u00b7 " + time(d.changedAt)),
       d.run ? el("p", {}, el("a", { href: "#/work/" + d.run }, "The work it comes from")) : null,
-      el("div", { class: "buttons" }, button(back + "/document/" + d.id + "/change", what === "file" ? "Replace the file" : "Change"), button(back, "Back to the team"),
+      d.forWork ? [el("p", {}, "It came with one request. Only that work can use it, and it is deleted together with the work."), button("#/work/" + d.forWork, "Back to the work")] : el("div", { class: "buttons" }, button(back + "/document/" + d.id + "/change", what === "file" ? "Replace the file" : "Change"), button(back, "Back to the team"),
         el("button", { class: "quiet", onclick: ask("Remove this " + what + "? " + (what === "picture" ? "It" : "Its text") + " is deleted" + (d.sharedTeams.length ? ", also for the teams you shared it with" : "") + ". Finished results stay.", async () => { await api("edit/remove-document", { team: d.team.id, id: d.id }); location.hash = back; }) }, "Remove"))),
-    el("section", {}, el("h2", {}, "Sharing"),
+    d.forWork ? "" : el("section", {}, el("h2", {}, "Sharing"),
       d.sharedTeams.length ? el("ul", {}, d.sharedTeams.map((t) => el("li", {}, el("div", { class: "row" }, el("span", {}, t.name + " can read it"),
         el("button", { onclick: ask("Take this back from " + t.name + "? No job gets it from now on. One that is being worked on right now may have read it.", () => api("edit/take-back", { team: d.team.id, id: d.id, to: t.id })), "aria-label": "Take back from " + t.name }, "Take back"))))) : el("p", {}, "Only " + d.team.name + " can read it."),
       d.canShareWith.length ? [el("label", { for: "share-with" }, "Share with another team of the same client"), finder(pick),
@@ -1817,6 +1865,7 @@ function workPage(r) {
   main.replaceChildren(
     el("div", { class: "col" },
       el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), start("request:" + r.id, r.request, el("p", { class: "answer" }, r.request)),
+        r.files.length ? el("p", {}, "With it: ", r.files.flatMap((f, i) => [i ? ", " : "", el("a", { href: "#/team/" + r.teamId + "/document/" + f.id }, f.title)])) : null,
         r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, r.event.after ? "It came from the team " + r.event.after + "." : "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
         r.now ? el("p", {}, r.now) : null, r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,

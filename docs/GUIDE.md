@@ -280,6 +280,8 @@ One tick covers everything in that account that only looks something up. Actions
 
 **Files.** You can add notes, text files, PDFs, Word and Excel files and pictures. PDFs and Office files become text in your browser, and pictures are made smaller there. The original of a PDF or Office file never leaves your device. A scanned PDF has no text: add its pages as pictures. You say what a picture shows, because the lead chooses by those words.
 
+For something only one request needs, use the paperclip in **What should the team do?**, or drop the files on the box. Up to 10 files and pictures go with a request. Other work never sees them, and they are deleted when you delete that work. You find them on the work's page, under the request.
+
 **Pictures as a result.** Tick **Can make pictures** on a member. Codex makes them with a paid ChatGPT plan, or OpenRouter for about 3 cents each. You see them on the work's page and can save them. The reviewer sees them too.
 
 ### Lists
