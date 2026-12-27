@@ -132,6 +132,22 @@ describe("the reviewer's job", () => {
     assert.ok(!JSON.stringify(take()).includes("LATE-RULE"));
   });
 
+  test("a made result isn't called done before its check, and the page says what happens after the last job", () => {
+    plan(job("Find", 2));
+    const says = () => { const [o, p] = [core.overview().runs[0], core.runPage(run)!]; return [o.itemsDone, o.items, o.unchecked, shown("Find").unchecked, o.now === p.now, o.now, o.status]; };
+    make(take());
+    const check = take();
+    assert.deepEqual(says(), [2, 2, 2, 2, true, "The results are being checked. Some may be made again.", "working"]);
+    judge(check, 2);
+    assert.deepEqual(says(), [1, 2, 0, 0, true, "", "working"]);
+    make(take());
+    judge(take());
+    const lead = take();
+    assert.deepEqual(says(), [2, 2, 0, 0, true, "The results are in, and the lead is putting the answer together. The work isn't finished yet.", "working"]);
+    core.finish(a, { ...stamp(lead), move: { do: "answer", text: "ALL-DONE" } });
+    assert.deepEqual(says(), [2, 2, 0, 0, true, "", "done"]);
+  });
+
   test("a verdict for each result, no more and no fewer, or nothing counts", () => {
     plan(job("Find", 2));
     make(take());

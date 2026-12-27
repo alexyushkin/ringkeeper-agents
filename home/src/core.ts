@@ -307,7 +307,8 @@ export interface Overview {
   ais: string[];
   clients: { id: number; name: string; own: boolean }[];
   teams: { id: number; name: string; client: string; clientId: number; members: { name: string; role: string }[]; limits: Limits }[];
-  runs: { id: number; team: string; request: string; scheduled: boolean; /** What started it, in words, if an event, another team or Claude did. */ byEvent: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; waitingFor: string;
+  runs: { id: number; team: string; request: string; scheduled: boolean; /** What started it, in words, if an event, another team or Claude did. */ byEvent: string; status: RunStatus; note: string; startedAt: number; itemsDone: number; items: number; /** How many of those that count as done still have to be checked. */ unchecked: number;
+    waitingFor: string; /** What happens right now, in words, if no job of a member says it. */ now: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   /** Which page of the work this is, the newest first, and whether an older one follows. open: how many aren't over, on all pages. */
@@ -382,6 +383,8 @@ export interface RunPage {
   /** Milliseconds in which a computer worked on it, and in which it waited. */
   worked: number;
   waited: number;
+  /** What happens right now, in words, if no job of a member says it. */
+  now: string;
   startedAt: number;
   endedAt: number | null;
   /** Neither fake AIs nor plans report a cost, so it is unknown, not zero. */
@@ -394,7 +397,7 @@ export interface RunPage {
   answers: { version: number; text: string; by: string; at: number }[];
   /** The user changed a result after the answer was written, so the answer may not fit it. */
   answerIsOlder: boolean;
-  jobs: { id: number; kind: Job["kind"]; member: string; version: number; title: string; status: JobStatus; note: string; items: number; done: ShownItem[]; waitingFor: string;
+  jobs: { id: number; kind: Job["kind"]; member: string; version: number; title: string; status: JobStatus; note: string; items: number; done: ShownItem[]; /** How many results still have to be checked. */ unchecked: number; waitingFor: string;
     /** The jobs it waits or waited for, by title. */
     after: string[];
     /** The notes and files it was given, by name. */
@@ -410,8 +413,18 @@ export interface RunPage {
   events: { at: number; text: string }[];
 }
 
+const ANSWERING = "Put the answer together";
+
 /** What the page says when the data is from a newer version than the home that runs. */
 export const NEWER_DATA = "Your home runs an older version than the one it ran before, so it does nothing, to keep your data safe. Update it: in Cloudflare open your home, then Deployments, and build it again.";
+
+/** While the lead or the reviewer is at it, all jobs of the members can look finished, and the work isn't over. */
+const nowWords = (jobs: Row[]): string => {
+  const at = (kind: string) => jobs.find((j) => j.kind === kind && j.status === "working");
+  const lead = at("lead");
+  if (lead) return lead.title === ANSWERING ? "The results are in, and the lead is putting the answer together. The work isn't finished yet." : "The lead is planning.";
+  return at("review") && !at("member") ? "The results are being checked. Some may be made again." : "";
+};
 
 export class Core {
   private readonly sql: Sql;
@@ -1773,7 +1786,7 @@ export class Core {
     const open = this.sql("SELECT DISTINCT status FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run.id);
     // A job that waited for this one, or for room, may start now.
     if (open.some((o) => o.status === "waiting")) this.signals.look = true;
-    if (!open.length) this.addLeadJob(Number(run.id), Number(run.team_id), "Put the answer together");
+    if (!open.length) this.addLeadJob(Number(run.id), Number(run.team_id), ANSWERING);
   }
 
   // ---------- Changes to the client's tools ----------
@@ -2730,7 +2743,8 @@ export class Core {
         const waiting = jobs.find((j) => j.status === "waiting" || j.status === "changing");
         return {
           id: Number(r.id), team: String(r.team), request: String(r.request), scheduled: /^schedule:/.test(String(r.once)), byEvent: this.startedBy(r), status: r.status as RunStatus, note: String(r.note), startedAt: Number(r.started_at),
-          itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"),
+          itemsDone: count("new", "ok"), items: mine.reduce((a, j) => a + Number(j.items), 0) - count("dropped"), unchecked: this.teams.reviewer(Number(r.team_id)) ? count("new") : 0,
+          now: nowWords(jobs),
           asksYou: r.status === "working" && jobs.some((j) => j.kind === "lead" && j.status === "asking"),
           needsYou: r.status === "working" ? jobs.filter((j) => j.status === "asking").reduce((n, j) => n + [...this.newest(j).values()].filter((p) => p.state === "user").length, 0) : 0,
           changes: needs.filter((x) => x.kind === "change" && x.run === r.id).length,
@@ -2832,7 +2846,7 @@ export class Core {
     return {
       worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
       id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
-      limits: limitsOf(r), more: this.moreFor(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null,
+      limits: limitsOf(r), more: this.moreFor(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null, now: nowWords(this.sql("SELECT kind, status, title FROM tasks WHERE run_id = ?", id)),
       proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null || proposal.list_of !== null ? null : readPlan(JSON.parse(String(proposal.data))), list: this.listProposed(proposal), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
       google: google ? { until: Number(google.gone_at ?? Number(google.since) + GOOGLE_KEEP), gone: google.gone_at !== null } : null,
@@ -2851,12 +2865,14 @@ export class Core {
     const jobs = this.sql("SELECT t.*, a.name AS member, a.version FROM tasks t JOIN agents a ON a.id = t.agent_id AND a.version = t.agent_version WHERE t.run_id = ? ORDER BY t.id", r.id);
     const waitingFor = (t: Row) => (t.status === "waiting" || t.status === "changing" ? this.waitingFor({ ...t, limits: r.limits }, online) : "");
     const on = (t: Row) => (t.status === "working" ? [this.helperName(num(t.helper_id)), t.ai].filter(Boolean).join(", ") : "");
+    const checks = !!this.teams.reviewer(Number(r.team_id));
     return jobs.map((t) => {
+      const done = this.shown(t);
       // While a job is checked, its own part of the page says where and by whom.
       const check = t.status === "checking" ? jobs.find((j) => j.checks === t.id && (j.status === "waiting" || j.status === "working")) : undefined;
       return {
         id: Number(t.id), kind: t.kind as Job["kind"], member: String(t.member), version: Number(t.version), title: String(t.title), status: t.status as JobStatus,
-        note: String(t.note), items: Number(t.items), done: this.shown(t), waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
+        note: String(t.note), items: Number(t.items), done, unchecked: checks ? done.filter((d) => d.state === "new").length : 0, waitingFor: waitingFor(check ?? t), after: this.waitsFor(t, true).map((w) => String(w.title)),
         reads: t.kind === "lead" ? [] : this.teams.reads(t.gets).map(([, , title]) => title), tools: this.teams.toolsListed(t.gets), asks: this.teams.toolsListed(t.gets, "asks"), ...this.listsOf(Number(r.team_id), t),
         used: this.sql("SELECT action, times, failed, hidden FROM uses WHERE task_id = ? ORDER BY action", t.id).map((u) => ({ action: String(u.action), times: Number(u.times), failed: Number(u.failed), hidden: JSON.parse(String(u.hidden)) as Record<string, number> })),
         on: check ? (on(check) ? `${on(check)}, checked by ${check.member}` : "") : on(t),

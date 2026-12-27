@@ -117,13 +117,13 @@ From top to bottom. Some parts only show when there is something in them.
 
 ### A piece of work
 
-- The request, how it stands, and what it waits for, in words: for example which computer is off.
+- The request, how it stands, and what happens now or what it waits for, in words: for example that the lead is writing the answer, or which computer is off. Of a long request or answer you see the start. **Show all of it** opens the rest.
 - **The lead's answer**, with **Edit the answer** and earlier versions.
 - Each job with its results. Each result folds open to its details and sources, and says which computer, AI and model made it, and why another AI took over if one did. You can see all versions, and edit any result that passed.
 - For a result that waits for you: **Accept as it is**, **Edit it**, **Send back** with a comment, or **Drop it**.
 - **Limits**: jobs, minutes and waiting used so far.
 - **What it looked up with**: each tool, how often, and how many keys were hidden from the AI.
-- **What happened**: the full history.
+- **What happened**: the full history, the older part folded up.
 - **Say what to do next time** turns your words into a rule for the team.
 - While it runs: **Mark as urgent** and **Stop**. Everything finished is kept.
 - When it ended early: **Go on**. See [When something goes wrong](#13-when-something-goes-wrong).

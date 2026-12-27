@@ -60,6 +60,7 @@ export const claudePage = () => shell("For your AI app", `<main class="narrow"><
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
+<button id="top" hidden aria-label="Back to the top of the page">↑ Top</button>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
 
 // The colors are Ringkeeper Connect's, which come from the Ringkeeper logo: alexyushkin/ringkeeper-connect,
@@ -70,7 +71,9 @@ export const APP_CSS = `
 @media(prefers-color-scheme:dark){:root{--bg:#081127;--card:#0f1c3a;--ink:#e7eefb;--soft:#94a5c6;--line:#213460;--main:#3aa6ff;--good:#4ad7a0;--warn:#f3bb55;--bad:#ff8a85}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
-header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
+html{scroll-padding:4.5rem 0 5rem}header{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
+#top{position:fixed;right:1rem;bottom:1rem;z-index:2;background:var(--card);box-shadow:0 2px 10px #0005}#top:not([hidden])~main{padding-bottom:5rem}
+.start{overflow:hidden;max-height:4.5rem;-webkit-mask-image:linear-gradient(#000 55%,#0000);mask-image:linear-gradient(#000 55%,#0000)}.all{padding-left:0}.start.more{max-height:15rem;-webkit-mask-image:linear-gradient(#000 80%,#0000);mask-image:linear-gradient(#000 80%,#0000)}
 header a{display:flex;align-items:center;gap:.6rem;font-weight:600;color:inherit;text-decoration:none}
 header img,.logo img{border-radius:0}.logo{display:block}.logo .small{display:none}
 .logo .name{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -213,16 +216,26 @@ async function api(path, body) {
   if (!r.ok) throw new Error(data.problem || "The home had a problem. Try again in a minute.");
   return data;
 }
+/** Shows only the start of a long text, until the user wants all of it. more: a bigger start, for what is read most. */
+function start(key, text, node, more) {
+  if (text.length <= (more ? 1000 : 300) && text.split("\n").length <= (more ? 14 : 4)) return node;
+  const box = el("div", {}, node), press = el("button", { class: "quiet all", onclick: () => { opened.has(key) ? opened.delete(key) : opened.add(key); set(); if (!opened.has(key)) box.scrollIntoView({ block: "nearest" }); } });
+  const set = () => { const all = opened.has(key); box.className = all ? "" : "start" + (more ? " more" : ""); press.textContent = all ? "Show less" : "Show all of it"; press.setAttribute("aria-expanded", all); };
+  set();
+  return [box, press];
+}
+/** A made result that nobody checked yet isn't done: it may still be sent back. */
+const doneWords = (done, items, unchecked) => done + " of " + items + (unchecked ? " made, " + unchecked + " not checked yet" : " done");
 const act = (fn) => async () => { try { say(""); await fn(); } catch (e) { say(e.message); } await show(); };
 
 function runRow(r) {
   return el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/work/" + r.id }, r.request.length > 120 ? r.request.slice(0, 120) + "…" : r.request), tag(r.needsYou || r.asksYou || r.changes ? "asking" : r.waitingFor ? "waiting" : r.status)),
-    r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": r.itemsDone + " of " + r.items + " done" }) : null,
-    el("div", { class: "row" }, el("p", { class: "soft" }, r.items ? r.itemsDone + " of " + r.items + " done · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
+    r.items ? el("progress", { max: r.items, value: r.itemsDone, "aria-label": doneWords(r.itemsDone, r.items, r.unchecked) }) : null,
+    el("div", { class: "row" }, el("p", { class: "soft" }, r.items ? doneWords(r.itemsDone, r.items, r.unchecked) + " · " : "", r.team + " · " + time(r.startedAt) + (r.scheduled ? " · by its schedule" : r.byEvent ? " · " + r.byEvent : "")),
       r.status === "working" ? null : el("button", { class: "quiet", "aria-label": "Delete this work: " + r.request.slice(0, 60), onclick: ask(DELETE_WORK, () => api("runs/" + r.id + "/delete", {})) }, "Delete")),
     r.needsYou ? el("p", {}, needYou(r.needsYou)) : null, r.asksYou ? el("p", {}, "The lead has a question for you.") : null, r.changes ? el("p", {}, needChange(r.changes)) : null,
-    r.waitingFor || r.note ? el("p", {}, r.waitingFor || r.note) : null);
+    r.now || r.waitingFor || r.note ? el("p", {}, r.now || r.waitingFor || r.note) : null);
 }
 const DELETE_WORK = "Delete this work for good? Its results, answer and history go too, and it can't be undone. Rules and notes your team kept from it stay.";
 const needYou = (n) => n === 1 ? "One result needs your decision." : n + " results need your decision.";
@@ -1631,7 +1644,7 @@ function answerBox(r) {
   const [now, ...old] = r.answers;
   return el("section", {}, el("h2", {}, now.by === "You" ? "The final answer, changed by you" : "The lead's answer"),
     r.answerIsOlder ? el("p", {}, "You changed a result after this answer was written, so it may still hold the old text.") : null,
-    formatted(now.text), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
+    start("answer:" + r.id, now.text, formatted(now.text), true), r.google && r.google.gone ? null : el("div", { class: "buttons" }, button("#/work/" + r.id + "/answer", "Edit the answer")),
     old.length ? el("details", {}, el("summary", {}, "Earlier versions"), old.map((v) => el("div", {}, el("p", { class: "soft" }, v.by + " · " + time(v.at)), formatted(v.text)))) : null);
 }
 
@@ -1655,13 +1668,16 @@ function workPage(r) {
   moved(changes.map((c) => c.id));
   const asks = r.status === "working" && r.questions.some((q) => q.answer === null);
   const waiting = r.jobs.some((j) => j.status === "working") ? null : r.jobs.find((j) => j.waitingFor);
+  // With many results, those of finished jobs fold up. What needs the user or is still being made never does.
+  const many = jobs.reduce((n, j) => n + j.done.length, 0) > 3, happened = r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))));
+  const fold = (key, title, node) => el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } }, el("summary", {}, title), node);
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), el("p", { class: "answer" }, r.request),
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), start("request:" + r.id, r.request, el("p", { class: "answer" }, r.request)),
         r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, r.event.after ? "It came from the team " + r.event.after + "." : "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
-        r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
+        r.now ? el("p", {}, r.now) : null, r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
         r.google && !r.google.gone ? el("button", { class: "quiet", onclick: ask("Delete it now? The results and the final answer go too, and it can't be undone." + (r.status === "working" ? " The work stops." : ""), () => api("runs/" + r.id + "/forget-google", {})) }, "Delete it now") : null,
         r.status === "working" ? el("p", { class: "soft" }, r.urgent ? "Urgent: if an AI has a problem, its backup goes on at once." : "Not urgent: an AI with a problem is tried again for 10 minutes, then its backup goes on.") : null,
@@ -1671,7 +1687,7 @@ function workPage(r) {
       learnedBox(r.learned, "What your team learned here", false) || "", ...questionBox(r).filter(Boolean), answerBox(r) || "", proposalBox(r) || "",
       r.proposal || (r.google && r.google.gone) ? "" : el("div", { class: "buttons" }, button("#/work/" + r.id + "/next", "Say what to do next time")),
       jobs.map((j) => el("section", {}, el("div", { class: "row" }, el("h2", {}, j.title), tag(j.status)),
-        el("p", { class: "soft" }, j.member + " · " + j.done.filter((d) => d.state === "ok" || d.state === "new").length + " of " + j.items + " done" + (j.on ? " · on " + j.on : "")),
+        el("p", { class: "soft" }, j.member + " · " + doneWords(j.done.filter((d) => d.state === "ok" || d.state === "new").length, j.items, j.unchecked) + (j.on ? " · on " + j.on : "")),
         j.after.length && !j.waitingFor ? el("p", { class: "soft" }, "Used the results of: " + j.after.join(", ")) : null,
         j.reads.length ? el("p", { class: "soft" }, "Given to read: " + j.reads.join(", ")) : null,
         j.list ? el("p", { class: "soft" }, "For the list: ", el("a", { href: "#/team/" + r.teamId + "/list/" + j.list.id }, j.list.name)) : null,
@@ -1679,11 +1695,11 @@ function workPage(r) {
         j.tools.length ? el("p", { class: "soft" }, lookUpWords(j.tools)) : null,
         j.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + j.asks.map(toolWords).join(", ")) : null,
         j.waitingFor && j !== waiting ? el("p", {}, j.waitingFor) : null, j.note ? el("p", {}, j.note) : null,
-        el("ul", {}, j.done.map((d) => result(r, j, d)))))),
+        many && j.status === "done" ? fold("results:" + j.id, plural(j.done.length, "result"), el("ul", {}, j.done.map((d) => result(r, j, d)))) : el("ul", {}, j.done.map((d) => result(r, j, d)))))),
     el("div", { class: "col" },
       el("section", {}, el("h2", {}, "Limits"), el("p", {}, r.jobsUsed + " of " + r.limits.jobs + " jobs"),
         el("p", {}, Math.floor(r.worked / 60000) + " of " + r.limits.minutes + " minutes of work"), el("p", {}, "Waited " + long(r.waited) + " of " + r.limits.waitingDays + " days"), el("p", {}, sendBackWords(r.limits.sendBacks)), el("p", {}, "Cost: unknown")),
-      usedBox(r), el("section", {}, el("h2", {}, "What happened"), el("ul", {}, r.events.slice().reverse().map((e) => el("li", {}, e.text, el("p", { class: "soft" }, time(e.at))))))));
+      usedBox(r), el("section", {}, el("h2", {}, "What happened"), el("ul", {}, happened.slice(0, 5)), happened.length > 5 ? fold("happened:" + r.id, (happened.length - 5) + " earlier", el("ul", {}, happened.slice(5))) : null)));
 }
 
 let parts = null;
@@ -1941,6 +1957,9 @@ function connect() {
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
 window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; window.scrollTo(0, 0); show(); });
+const toTop = document.getElementById("top");
+window.addEventListener("scroll", () => { toTop.hidden = window.scrollY < 300; }, { passive: true });
+toTop.addEventListener("click", () => window.scrollTo(0, 0));
 document.getElementById("out").addEventListener("click", act(async () => {
   // Somebody who signs out here doesn't want alerts here either.
   if (kept()) await alertsOff(kept()).catch(() => {});
