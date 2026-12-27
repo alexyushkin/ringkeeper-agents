@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## Next version
+
+- **Less in the list of teams.** **Rename team** is only on the team's own page now. Press the team's name to get there.
+
+Update your home.
+
 ## 0.1.20
 
 - **A page about AI models.** It shows which models are new or changed, what each is good and weak at, what it costs, what happens to your data, and for which kind of job it fits. The models your agents use come first. You find it at the bottom of the first page.

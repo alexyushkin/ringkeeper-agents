@@ -107,7 +107,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **What your teams learned** | New rules, with **Undo**, and suggestions to accept or not |
 | **Ask a team** | The box for a new request. It can be marked as urgent |
 | **Work** | All work, 10 at a time, the newest first, with how far it is. **Newer** and **Older** turn the pages |
-| **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename team**, **Rename client**, **New client or project** |
+| **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename client**, **New client or project**. A team is renamed on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |
 | **When no computer is on** | Keys with which your home can work by itself, and what that cost this month |
 | **Give work from Claude** | Your own Claude, what it may see, and **Disconnect** |

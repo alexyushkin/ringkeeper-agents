@@ -347,7 +347,9 @@ describe("the page", () => {
   });
 
   test("every link to a new name says whether it is the team's or the client's", () => {
-    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename the team "']) assert.ok(page.APP_JS.includes(t), t);
+    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "']) assert.ok(page.APP_JS.includes(t), t);
+    // A team is renamed on its own page only, not in the list of teams as well.
+    assert.ok(!page.APP_JS.includes('"Rename the team "'));
     assert.ok(!page.APP_JS.includes('"Rename"'));
   });
 
