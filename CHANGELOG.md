@@ -2,7 +2,7 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
-## Next version
+## 0.1.24
 
 - **A final answer can't get lost any more.** Once a lead wrote its answer in the wrong place, and only "The full answer is in the message above" arrived. Agents now know that nothing else is read, and such a text isn't accepted: the agent hears why and writes it again.
 - **Claude can wait for work.** It asks once and hears when the work is done, has stopped or needs you. The first line it gets is always a clear status, and it reads which results were used without the reviewer's OK. It can give work that has to finish without you, but only to a team you set to that.
