@@ -2,8 +2,9 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
-## Next version
+## 0.1.24
 
+- **A final answer can't get lost any more.** Once a lead wrote its answer in the wrong place, and only "The full answer is in the message above" arrived. Agents now know that nothing else is read, and such a text isn't accepted: the agent hears why and writes it again.
 - **Claude can wait for work.** It asks once and hears when the work is done, has stopped or needs you. The first line it gets is always a clear status, and it reads which results were used without the reviewer's OK. It can give work that has to finish without you, but only to a team you set to that.
 - **What your teams learned** now shows your own words, what the rule changes, and that nothing there waits for you.
 - **Finish without me.** For work at night: on a team's page press **Change name, limits and AIs** and choose it, or tick it for one request. A result that is still sent back after the last try is then used, the work goes on, and the answer names it with what was wrong. The lead asks you nothing. A change to a client's tools, spending money and writing to people still wait for your button.

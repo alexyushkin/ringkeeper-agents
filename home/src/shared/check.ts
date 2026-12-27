@@ -110,9 +110,11 @@ export function readItem(v: unknown, given: string[] = []): Item {
   const places = all.map((s) => (s ? sources.indexOf(s) : -1));
   const nothing = v.nothing === true, rows = nothing ? [] : list(v.rows, "The rows");
   if (rows.length > MAX_ROWS) throw new Problem(`One result can have at most ${MAX_ROWS} rows.`);
+  const first = firstPart(v.text, "The result's text");
+  here(first.text);
   return {
     title: text(v.title, "The result's title", 500),
-    ...firstPart(v.text, "The result's text"), ...(v.cut === true ? { cut: true } : {}),
+    ...first, ...(v.cut === true ? { cut: true } : {}),
     points: list(v.points, "Points").map((p) => readPoint(p, places)),
     sources,
     decisions: list(v.decisions, "Decisions").map((d) => text(d, "A decision", 2_000)),
@@ -190,11 +192,18 @@ export function readVerdicts(v: unknown, asked: number[]): Verdict[] {
   return said;
 }
 
+/** A short text that only says that the real one stands in another message. Nobody gets that message, so it is lost. */
+const ELSEWHERE = /\b(?:message|response|reply|answer) above\b|\babove (?:message|response|reply|answer)\b|\b(?:previous|earlier|preceding|last) (?:message|response|reply)\b/i;
+function here(t: string): void {
+  if (t.length < 500 && ELSEWHERE.test(t)) throw new Problem('"text" only points to another message, and nobody can read that one. Write the whole text into "text".');
+}
+
 export function readMove(v: unknown): LeadMove {
   if (!isObject(v)) throw new Problem("The lead's answer isn't readable.");
   if (v.do === "answer") {
-    const lessons = readLessons(v.lessons);
-    return { do: "answer", ...firstPart(v.text, "The lead's answer"), ...(v.cut === true ? { cut: true } : {}), ...(lessons.length ? { lessons } : {}) };
+    const lessons = readLessons(v.lessons), first = firstPart(v.text, "The lead's answer");
+    here(first.text);
+    return { do: "answer", ...first, ...(v.cut === true ? { cut: true } : {}), ...(lessons.length ? { lessons } : {}) };
   }
   if (v.do === "ask") return { do: "ask", text: text(v.text, "The lead's question", 4_000) };
   if (v.do === "give_work") {

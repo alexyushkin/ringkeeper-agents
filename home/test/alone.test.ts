@@ -4,6 +4,7 @@ import { beforeEach, describe, test } from "node:test";
 import type { Core } from "../src/core.ts";
 import { DEFAULT_LIMITS } from "../src/teams.ts";
 import { briefFor } from "../src/shared/brief.ts";
+import { readItem, readMove } from "../src/shared/check.ts";
 import { question } from "../src/shared/question.ts";
 import type { GivenJob, Item, Job, LeadMove, Proposal } from "../src/shared/types.ts";
 import { nobodyWrites, testHome } from "./memory.ts";
@@ -148,6 +149,16 @@ describe("a team that finishes without the user", () => {
     assert.equal(core.teamPage(1)!.limits.alone, true);
     assert.doesNotMatch(core.teamFile(1)!.text, /alone/);
   });
+});
+
+test("an answer or a result that only points to another message isn't taken", () => {
+  for (const text of ["Verdict: changes needed. (The full answer is in the message above.)", "See my previous response.", "As in the above message."]) {
+    assert.throws(() => readMove({ do: "answer", text }), /only points to another message/);
+    assert.throws(() => readItem({ ...item(1), text }), /only points to another message/);
+  }
+  for (const text of ["The shelf above the oven is free.", `The message above the door says "Open". ${"More about it. ".repeat(40)}`]) assert.ok(readMove({ do: "answer", text }));
+  ask();
+  assert.match(question(briefFor(take())), /never point to another message/);
 });
 
 describe("work that stops early ends with an answer", () => {
