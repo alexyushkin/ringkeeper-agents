@@ -8,6 +8,9 @@ import { APPROVAL_LASTS, BY, CHANGE_TABLES, CHANGE_TRIES, Changes, changeName } 
 import { GOOGLE_DAYS, GOOGLE_KEEP, GOOGLE_LOST, GOOGLE_TABLES, Google, KEY_AWAY } from "./google.ts";
 import { Problem, readChanges, readItem, readMove, readVerdicts, whole } from "./shared/check.ts";
 import type { UpdatesKept } from "./updates.ts";
+import { standardOf } from "./model-news.ts";
+import type { UsedModel } from "./model-news.ts";
+import type { ModelNote } from "./shared/model-notes.ts";
 import { DATA, HOME_FILE, OLDEST_DATA, SAVED, SavedHome, damaged } from "./saved.ts";
 import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
@@ -766,6 +769,38 @@ export class Core {
 
   keepUpdates(k: UpdatesKept): void {
     this.set("updates", JSON.stringify(k));
+  }
+
+  /** The notes about AI models, only for the page. No job gets them. */
+  modelNotes(): ModelNote[] {
+    return JSON.parse(this.setting("model notes") ?? "[]");
+  }
+
+  /** Says if they are different from before. */
+  keepModelNotes(notes: ModelNote[]): boolean {
+    const now = JSON.stringify(notes);
+    if (now === this.setting("model notes")) return false;
+    this.set("model notes", now);
+    return true;
+  }
+
+  aisConnected(): string[] {
+    return this.teams.connected();
+  }
+
+  /** Which models the agents work with, the main one and the backups, each with the agents' names. */
+  modelsUsed(): UsedModel[] {
+    const all = new Map<string, UsedModel>();
+    for (const t of this.sql("SELECT id, name FROM teams WHERE removed = 0 ORDER BY id")) {
+      const any = this.teams.connected().filter(this.teams.mayUse(Number(t.id)));
+      for (const a of this.sql("SELECT * FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id)) waysOf(a, any).forEach((w, i) => {
+        const model = w.model || (w.ai === OPENROUTER ? this.ownKey(w.ai)?.model ?? "" : standardOf(w.ai)), key = `${w.ai}|${model}`;
+        const u = all.get(key) ?? { ai: w.ai, model, by: [], backup: [] };
+        (i ? u.backup : u.by).push(`${a.name} (${t.name})`);
+        all.set(key, u);
+      });
+    }
+    return [...all.values()];
   }
 
   /** To every rule about computers the home is one more of them, with the AIs it has a key for. */

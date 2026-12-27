@@ -2,6 +2,15 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## Next version
+
+- **A page about AI models.** It shows which models are new or changed, what each is good and weak at, what it costs, what happens to your data, and for which kind of job it fits. The models your agents use come first. You find it at the bottom of the first page.
+- **Every fact has its source**, and says whether the vendor claims it or others tested it. What isn't known stays "not known".
+- **One line on the first page, only when it matters to you**: a model your agents use is being shut down or its data rules changed, or an AI you have got a new model. Press **OK** and it is gone.
+- **It only informs.** Nothing switches by itself. To change a model, press **Change** next to the agent on the team's page.
+
+Update your home. The app doesn't change with this.
+
 ## 0.1.19
 
 - **Your home keeps how long each question to an AI took and how much it used**: tokens, and the cost in dollars if you use a key. You don't see it anywhere yet. It is kept so that AIs can be compared later on your own work. What a program doesn't say stays unknown.

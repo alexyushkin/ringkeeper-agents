@@ -101,6 +101,7 @@ From top to bottom. Some parts only show when there is something in them.
 | Part | What it is for |
 |---|---|
 | **Version ... is ready** | A newer version, what is new in it, and **Update** |
+| **A line about AI models** | Only when it matters to you: a model your agents use is being shut down or its data rules changed, or an AI you have got a new model. **OK** closes it |
 | **Needs you** | Everything that waits for you, from all teams: changes to approve, questions of a lead, results to decide |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
 | **What your teams learned** | New rules, with **Undo**, and suggestions to accept or not |
@@ -111,7 +112,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **When no computer is on** | Keys with which your home can work by itself, and what that cost this month |
 | **Give work from Claude** | Your own Claude, what it may see, and **Disconnect** |
 | **Alerts** | Which phones and browsers get alerts, and **Send a test** |
-| **This home** | The version, **Look for a newer version**, **Save or restore**, **Updates** and **Set up with your AI app** |
+| **This home** | The version, **Look for a newer version**, **Save or restore**, **Updates**, **Set up with your AI app** and **AI models** |
 
 ### A piece of work
 
@@ -239,6 +240,8 @@ It never goes on because an AI refused a job, a check failed, a change was decli
 **Money.** For OpenAI, Gemini, Grok, Groq, Mistral and MiniMax the app and the home count what each question costs and stop before your limit. Before a question goes out, the most it can cost is set aside. For OpenRouter the limit is on the key itself, and a key without one isn't used. An unknown cost is shown as unknown.
 
 **When no computer is on.** With a key in the home, it takes over once no computer that could do the job has been on for a minute. It can read public web pages. It can't use a client's tools, make changes, search the web or read PDFs from it. It works at most 6 hours a day, to stay within Cloudflare's free amounts.
+
+**The page AI models** tells you which models are new or changed, what each is good and weak at, what it costs and what happens to your data. The models your agents use come first, then new ones, then the rest. Choose a kind of job to see only what fits. Each fact links to its source and says whether the vendor claims it or others tested it. The notes come from this repo ([how they are written](MODEL-NOTES.md)). Your home reads them from GitHub at most twice a day while its page is open, or when you press **Look for newer notes**. It sends nothing about you. The page only informs: you change a model yourself, with **Change** on the team's page.
 
 ## 8. Clients' tools and approvals
 
@@ -408,6 +411,7 @@ For whoever works on the code.
 | `home/` | The home: a Cloudflare Worker with one Durable Object (SQLite). TypeScript, no packages in the finished program |
 | `helper/` | The helper: Node.js 24, TypeScript run as it is |
 | `app/` | The desktop app: Electron around the helper |
+| `models/` | The notes about AI models, which every home reads from GitHub |
 | `starter/` | The nearly empty copy people get in their own GitHub. Each build fetches the newest released home |
 
 Types and rules that both sides need are in `home/src/shared/`.
@@ -418,6 +422,7 @@ Types and rules that both sides need are in `home/src/shared/`.
 - `core.ts` holds the logic: runs, jobs, results, checks and limits. It gets its storage and clock from outside, so tests run without Cloudflare.
 - `home.ts` ties it to Cloudflare: storage, timer, live connections, keys.
 - Next to them: `teams.ts` (setup), `changes.ts` (approvals and the log), `switching.ts` (backups), `accounts.ts` (what a tick covers), `google.ts` (30 days), `schedules.ts` and `starts.ts`, `alerts.ts` and `push.ts`, `own.ts` (work without a computer), `claude.ts` and `connector.ts`, `learn.ts`, `documents.ts`, `saved.ts`, `updates.ts`.
+- `updates.ts` asks GitHub for new versions and for the notes about AI models. `shared/model-notes.ts` checks the notes, and `model-news.ts` puts them next to what the agents use.
 - `page.ts` is the page itself, one script without a framework.
 - Statuses and the changes allowed between them are in `shared/status.ts`. Nothing else sets one.
 - [TABLES.md](TABLES.md) describes every table and which rule it keeps.

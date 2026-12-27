@@ -16,7 +16,7 @@ import { makeSession, setCookie } from "../src/session.ts";
 import type { Send } from "../src/shared/chat.ts";
 import { Problem } from "../src/shared/check.ts";
 import { VERSION, newer } from "../src/shared/version.ts";
-import { RELEASES, Updates } from "../src/updates.ts";
+import { NOTES, RELEASES, Updates } from "../src/updates.ts";
 import { PASSWORD, ownWork, plainHome, updatesOf } from "./local-home.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
@@ -30,6 +30,8 @@ let release: { status: number; text: string } | "down";
 let build: number | "down";
 let news: number;
 const send: Send = async (url, how) => {
+  // The notes about AI models have their own tests: model-notes.test.ts.
+  if (url === NOTES) return { status: 404, header: () => null, text: "" };
   sent.push(`${how.method} ${url}`);
   const r = how.method === "POST" ? build === "down" ? "down" : { status: build, text: "{}" } : release;
   if (r === "down") throw new Error("no internet");
@@ -49,7 +51,7 @@ beforeEach(() => {
 
 describe("hearing of a new version", () => {
   test("it looks twice a day at most, and only at GitHub", async () => {
-    assert.deepEqual(up.shown(), { version: "1.0.0", newest: null, linked: false, doing: "" });
+    assert.deepEqual(up.shown(), { version: "1.0.0", newest: null, linked: false, doing: "", line: null });
     await up.look();
     assert.deepEqual(up.shown().newest, { version: "1.1.0", about: "Teams can now sing." });
     assert.equal(news, 1);
@@ -141,7 +143,7 @@ describe("the build link", () => {
     // The new version starts on the same data.
     home.reopen();
     open("1.1.0");
-    assert.deepEqual(up.shown(), { version: "1.1.0", newest: null, linked: true, doing: "" });
+    assert.deepEqual(up.shown(), { version: "1.1.0", newest: null, linked: true, doing: "", line: null });
     // The next one doesn't start by itself.
     release = says("1.2.0");
     home.clock.now += 13 * HOUR;
