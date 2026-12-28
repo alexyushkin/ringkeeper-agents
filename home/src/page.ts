@@ -60,7 +60,7 @@ export const claudePage = () => shell("For your AI app", `<main class="narrow"><
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
-<button id="top" hidden aria-label="Back to the top of the page">↑ Top</button>
+<div id="jump"><button id="top" hidden aria-label="Back to the top of the page">↑ Top</button><button id="down" hidden aria-label="Down to the bottom of the page">↓ Bottom</button></div>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
 
 // The colors are Ringkeeper Connect's, which come from the Ringkeeper logo: alexyushkin/ringkeeper-connect,
@@ -72,7 +72,7 @@ export const APP_CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
 html{scroll-padding:4.5rem 0 5rem}header{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
-#top{position:fixed;right:1rem;bottom:1rem;z-index:2;background:var(--card);box-shadow:0 2px 10px #0005}#top:not([hidden])~main{padding-bottom:5rem}
+#jump{position:fixed;right:1rem;bottom:1rem;z-index:2;display:flex;gap:.5rem}#jump button{background:var(--card);box-shadow:0 2px 10px #0005}#jump~main{padding-bottom:5rem}
 .start{overflow:hidden;max-height:4.5rem;-webkit-mask-image:linear-gradient(#000 55%,#0000);mask-image:linear-gradient(#000 55%,#0000)}.all{padding-left:0}.start.more{max-height:15rem;-webkit-mask-image:linear-gradient(#000 80%,#0000);mask-image:linear-gradient(#000 80%,#0000)}
 header a{display:flex;align-items:center;gap:.6rem;font-weight:600;color:inherit;text-decoration:none}
 header img,.logo img{border-radius:0}.logo{display:block}.logo .small{display:none}
@@ -2148,9 +2148,14 @@ function connect() {
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
 window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; window.scrollTo(0, 0); show(); });
-const toTop = document.getElementById("top");
-window.addEventListener("scroll", () => { toTop.hidden = window.scrollY < 300; }, { passive: true });
+const toTop = document.getElementById("top"), toBottom = document.getElementById("down"), whole = document.documentElement;
+// Each one only while there is a good way to go in its direction, also after the page got longer or shorter.
+const jumps = () => { toTop.hidden = window.scrollY < 300; toBottom.hidden = whole.scrollHeight - window.innerHeight - window.scrollY < 300; };
+window.addEventListener("scroll", jumps, { passive: true });
+window.addEventListener("resize", jumps);
+new ResizeObserver(jumps).observe(main);
 toTop.addEventListener("click", () => window.scrollTo(0, 0));
+toBottom.addEventListener("click", () => window.scrollTo(0, whole.scrollHeight));
 document.getElementById("out").addEventListener("click", act(async () => {
   // Somebody who signs out here doesn't want alerts here either.
   if (kept()) await alertsOff(kept()).catch(() => {});
