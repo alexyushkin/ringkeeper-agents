@@ -150,7 +150,7 @@ From top to bottom. Some parts only show when there is something in them.
 ### A project
 
 - The goal, how many steps are accepted, and how much of the common limit is used. **Start**, **Pause**, **Go on** and **Change goal and limits**.
-- Each step: its team, how it stands and what it waits for. When it is ready, the answer is right there, with **Accept** and **Send back**. **Open its work** shows every result. Under **The task and changes** you change a step, move it or remove it.
+- Each step: its team, how it stands and what it waits for. When it is ready, the answer is right there, with **Accept** and **Send back**. **Open its work** shows every result. A step that hasn't started has **Cancel this step**. What waited for it then goes on without it. Under **The task and changes** you change a step or move it.
 - **Teams in this project**: pause one team here. Its other work goes on.
 
 ### A new team

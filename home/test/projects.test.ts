@@ -335,17 +335,58 @@ describe("who may see what", () => {
 });
 
 describe("changing and deleting", () => {
+  test("a step that hasn't started is cancelled, and what waited for it waits for what it waited for", () => {
+    const cancel = (title: string) => edit("remove-step", { id: ids[title] }), needs = (title: string) => step(title).needs.map((n) => page().steps.find((s) => s.id === n)!.title);
+    cancel("Check accuracy and looks");
+    assert.deepEqual(needs("Prepare the delivery"), ["Write the page text", "Verify the proposal", "Build the model"]);
+    assert.equal(runs().length, 0, "nothing starts in a project that hasn't started");
+    cancel("Verify the proposal");
+    assert.equal(states(), "next next waits");
+    start();
+    const open = runs().length;
+    assert.throws(() => cancel("Build the model"), /works on this step right now/);
+    assert.equal(runs().length, open);
+    work("Write the page text");
+    accept("Write the page text");
+    // Only the last one is left to start. Without it the project ends with what is being worked on.
+    cancel("Prepare the delivery");
+    work("Build the model");
+    accept("Build the model");
+    assert.equal(page().state, "done");
+    assert.equal(runs().length, 2);
+  });
+
+  test("in a project that goes on, the next step starts at once, and only once", () => {
+    start();
+    work("Verify the proposal");
+    accept("Verify the proposal");
+    for (const t of ["Build the model", "Write the page text"]) { work(t); accept(t); }
+    work("Check accuracy and looks");
+    // Sent back to the start: the check waits again, and nobody needs it any more.
+    redo("Verify the proposal", "Another length");
+    const before = runs().length;
+    edit("remove-step", { id: ids["Check accuracy and looks"] });
+    assert.equal(runs().length, before, "what comes after still waits for the rest");
+    work("Verify the proposal");
+    accept("Verify the proposal");
+    edit("remove-step", { id: addStep("One more", teams.check, ["Build the model"]) });
+    for (const t of ["Build the model", "Write the page text"]) { work(t); accept(t); }
+    assert.equal(step("Prepare the delivery").state, "working");
+    core.tick();
+    assert.equal(runs().filter((r) => r.once === `step:${ids["Prepare the delivery"]}:1`).length, 1);
+  });
+
   test("no circle, no missing parts, and nothing a project needs is deleted", () => {
     const change = (title: string, needs: string[]) => edit("save-step", { id: ids[title], title, request: "R", doneWhen: "D", team: step(title).team.id, needs: needs.map((n) => ids[n]) });
     assert.throws(() => change("Verify the proposal", ["Prepare the delivery"]), /waits for this step already/);
     assert.throws(() => change("Build the model", ["Build the model"]), /waits for this step already/);
-    assert.throws(() => edit("remove-step", { id: ids["Build the model"] }), /waits for this step/);
     assert.throws(() => edit("remove-team", { team: teams.model }), /has a step for this team/);
     start();
     assert.throws(() => edit("remove-project", { id: project }), /still being worked on/);
     work("Verify the proposal");
     assert.throws(() => core.deleteRun(1), /still needs it/);
     accept("Verify the proposal");
+    assert.throws(() => edit("remove-step", { id: ids["Verify the proposal"] }), /build on what this step made/);
     for (const t of ["Build the model", "Write the page text"]) core.stop(step(t).run!);
     edit("remove-project", { id: project });
     assert.equal(core.projectPage(project), null);

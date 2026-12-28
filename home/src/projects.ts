@@ -243,10 +243,12 @@ export class Projects {
   private removeStep(sent: Sent): { id: number } {
     const s = this.step(sent.id);
     if (this.goesOn(s)) throw new Problem("A team works on this step right now. Stop that work first.");
-    // Without this, a step that waits for it would start at once.
     const later = this.steps(s.project_id).filter((x) => ids(x.needs).includes(Number(s.id)));
-    if (later.length) throw new Problem(`${quoted(later.map((x) => String(x.title)))} ${later.length > 1 ? "wait" : "waits"} for this step. Change that first.`);
+    if (later.length && s.run_id !== null) throw new Problem(`${quoted(later.map((x) => String(x.title)))} ${later.length > 1 ? "build" : "builds"} on what this step made. Change that first.`);
+    // It never started, so what waited for it waits for what this one waited for. The page says so before.
+    for (const x of later) this.sql("UPDATE steps SET needs = ? WHERE id = ?", JSON.stringify([...new Set([...ids(x.needs).filter((n) => n !== s.id), ...ids(s.needs)])]), x.id);
     this.sql("UPDATE steps SET removed = 1 WHERE id = ?", s.id);
+    this.go();
     return { id: Number(s.id) };
   }
 

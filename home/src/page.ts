@@ -886,12 +886,19 @@ function projectList(o) {
     p.state === "paused" && p.why ? el("p", {}, p.why) : null))), add);
 }
 
+/** What goes on without a step that never started. */
+function cancelWords(p, s) {
+  const later = p.steps.filter((x) => x.needs.includes(s.id)).map((x) => '"' + x.title + '"');
+  return 'Cancel the step "' + s.title + '"? It is taken out of the project.' + (later.length ? " " + list(later) + (later.length > 1 ? " go" : " goes") + " on without it" + (p.state === "going" ? ", and may start right away." : ".") : "");
+}
+
 function stepBox(p, s, i) {
   const at = "#/project/" + p.id + "/step/" + s.id, name = (id) => p.steps.find((x) => x.id === id).title, send = (what, more) => act(() => api("edit/" + what, { id: s.id, ...more }));
   const key = "step:" + s.id, over = s.state === "check" || s.state === "early", old = s.tries.filter((t) => t.run !== s.run);
   return el("section", { id: "step-" + s.id }, el("div", { class: "row" }, el("h2", {}, (i + 1) + ". " + s.title), s.state === "working" && s.paused ? tag("waiting", "Paused") : tag(...STEPS[s.state])),
     el("p", { class: "soft" }, el("a", { href: "#/team/" + s.team.id }, s.team.name), s.needs.length ? " · after " + s.needs.map((n) => p.steps.findIndex((x) => x.id === n) + 1).join(", ") : "", s.byReviewer ? " · the reviewer's OK is enough" : ""),
     el("p", {}, s.says),
+    s.run ? null : el("div", { class: "buttons" }, el("button", { onclick: ask(cancelWords(p, s), () => api("edit/remove-step", { id: s.id })) }, "Cancel this step")),
     over ? el("p", {}, el("strong", {}, "Done when: "), s.doneWhen) : null,
     s.answer ? start("answer:" + key + ":" + s.run, s.answer, formatted(s.answer), true) : null,
     over || s.state === "asks" || s.run ? el("div", { class: "buttons" },
@@ -903,7 +910,7 @@ function stepBox(p, s, i) {
       s.needs.length ? el("p", { class: "soft" }, "Waits for: " + s.needs.map(name).join(", ")) : null,
       old.length ? [el("p", { class: "soft" }, "Earlier times:"), el("ul", {}, old.map((t) => el("li", {}, el("a", { href: "#/work/" + t.run }, time(t.at)))))] : null,
       el("div", { class: "buttons" }, button(at, "Change"), i ? el("button", { onclick: send("move-step", { up: true }) }, "Move up") : null, i < p.steps.length - 1 ? el("button", { onclick: send("move-step", { up: false }) }, "Move down") : null,
-        s.state === "working" || s.state === "asks" ? null : el("button", { class: "quiet", onclick: ask("Remove this step? Its finished work stays in your home.", () => api("edit/remove-step", { id: s.id })) }, "Remove"))));
+        !s.run || s.state === "working" || s.state === "asks" ? null : el("button", { class: "quiet", onclick: ask("Remove this step? Its finished work stays in your home.", () => api("edit/remove-step", { id: s.id })) }, "Remove"))));
 }
 
 function projectPage(p) {
