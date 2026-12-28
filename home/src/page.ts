@@ -889,7 +889,7 @@ function projectList(o) {
 function stepBox(p, s, i) {
   const at = "#/project/" + p.id + "/step/" + s.id, name = (id) => p.steps.find((x) => x.id === id).title, send = (what, more) => act(() => api("edit/" + what, { id: s.id, ...more }));
   const key = "step:" + s.id, over = s.state === "check" || s.state === "early", old = s.tries.filter((t) => t.run !== s.run);
-  return el("section", { id: "step-" + s.id }, el("div", { class: "row" }, el("h2", {}, (i + 1) + ". " + s.title), tag(...STEPS[s.state])),
+  return el("section", { id: "step-" + s.id }, el("div", { class: "row" }, el("h2", {}, (i + 1) + ". " + s.title), s.state === "working" && s.paused ? tag("waiting", "Paused") : tag(...STEPS[s.state])),
     el("p", { class: "soft" }, el("a", { href: "#/team/" + s.team.id }, s.team.name), s.needs.length ? " · after " + s.needs.map((n) => p.steps.findIndex((x) => x.id === n) + 1).join(", ") : "", s.byReviewer ? " · the reviewer's OK is enough" : ""),
     el("p", {}, s.says),
     over ? el("p", {}, el("strong", {}, "Done when: "), s.doneWhen) : null,

@@ -201,6 +201,7 @@ describe("pausing", () => {
     assert.equal(got(b), null);
     assert.equal(page().state, "paused");
     assert.match(step("Verify the proposal").says, /^Paused/);
+    assert.equal(step("Verify the proposal").paused, true);
     assert.match(core.runPage(1)!.jobs.find((j) => j.kind === "member")!.waitingFor, /project .*is paused/);
     home.clock.now += 30 * DAY;
     core.tick();

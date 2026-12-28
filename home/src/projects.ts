@@ -64,6 +64,8 @@ export interface ShownStep {
   needs: number[];
   byReviewer: boolean;
   state: StepState;
+  /** Nothing new of it is given out, because the project or its team here is paused. */
+  paused: boolean;
   /** In words, what it waits for or how far it is. */
   says: string;
   run: number | null;
@@ -459,7 +461,7 @@ export class Projects {
         const { state, says } = this.stepState(p, all, s), after = this.after(all, Number(s.id));
         return {
           id: Number(s.id), title: String(s.title), request: String(s.request), doneWhen: String(s.done_when), team: { id: Number(s.team_id), name: String(this.sql("SELECT name FROM teams WHERE id = ?", s.team_id)[0]?.name ?? ""), paused: held.includes(Number(s.team_id)) },
-          needs: ids(s.needs), byReviewer: !!s.by_reviewer, state, says, run: num(s.run_id), answer: state === "check" || state === "early" ? this.works.shown(Number(s.run_id)).answer : null,
+          needs: ids(s.needs), byReviewer: !!s.by_reviewer, state, paused: !!p.paused || held.includes(Number(s.team_id)), says, run: num(s.run_id), answer: state === "check" || state === "early" ? this.works.shown(Number(s.run_id)).answer : null,
           acceptedAt: num(s.accepted_at), acceptedBy: s.accepted_by as ShownStep["acceptedBy"], before: this.before(all, Number(s.id)), after: all.filter((x) => x.run_id !== null && after.includes(Number(x.id))).map((x) => Number(x.id)),
           tries: this.sql("SELECT t.run_id, t.note, t.at FROM step_tries t JOIN runs r ON r.id = t.run_id WHERE t.step_id = ? AND r.status <> 'deleted' ORDER BY t.n", s.id).map((t) => ({ run: Number(t.run_id), note: String(t.note), at: Number(t.at) })),
         };
