@@ -892,7 +892,7 @@ function teamPage(t) {
         a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
         a.pictures ? el("p", { class: "soft" }, "Can make pictures, with " + (a.mainAi === "OpenRouter" ? "OpenRouter" : "Codex")) : null,
-        a.asks.length ? el("p", { class: "soft" }, "Can ask you to approve: " + a.asks.map(toolWords).join(", ")) : null,
+        stillAsks(t, a).length ? el("p", { class: "soft" }, "Can ask you to approve: " + stillAsks(t, a).map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
           a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length || a.accounts.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
@@ -1697,6 +1697,9 @@ const getConnect = () => el("a", { class: "button", href: CONNECT, target: "_bla
 const connectLine = (o) => o.connect.linked || o.connect.closed || o.clients.filter((c) => !c.own).length < 2 ? null : el("section", {},
   el("p", {}, "Should your teams look into your clients' accounts, such as Notion or email? Ringkeeper Connect does that, and keeps each client apart. It's optional: the public web doesn't need it."),
   el("div", { class: "buttons" }, getConnect(), el("button", { class: "quiet", onclick: act(() => api("edit/close-connect", {})) }, "Don't show this again")));
+/** What it may ask for. One that was ticked as a change and only looks now is no longer among them. */
+const stillAsks = (t, a) => a.asks.filter((n) => !t.offers.some((o) => o.name === n && !o.changes));
+
 /** What the user sees who chooses the client's tools while there are none. */
 function noToolsYet(t, connect) {
   if (t.links.length) return el("p", {}, "Ringkeeper Connect has nothing for " + t.client.name + " that can be offered here. Connect an account for this client there first.");
@@ -1716,7 +1719,7 @@ function toolsForm(t, a, connect) {
       // One that was ticked by itself before stays the only one, until the user says otherwise.
       has: (o) => had ? !had.off.includes(o.name) : !one.length || one.includes(o.name) };
   });
-  const missing = a.asks.filter((x) => !all.some((o) => o.name === x && o.changes)).map((x, n) => ({ name: x, field: "g" + n }));
+  const missing = stillAsks(t, a).filter((x) => !all.some((o) => o.name === x)).map((x, n) => ({ name: x, field: "g" + n }));
   const hidden = Math.max(0, ...t.links.map((l) => l.left.keys || 0));
   const web = a.tools.includes("web"), some = accounts.length + missing.length > 0;
   const kinds = [{ value: "none", text: "Nothing: only what is in the job" }, ...(a.role === "lead" ? [] : [{ value: "web", text: "The web" }]), { value: "client", text: "The client's tools" }];
