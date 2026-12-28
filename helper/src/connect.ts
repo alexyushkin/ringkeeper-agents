@@ -10,6 +10,7 @@ import type { Ending, Job, ToolLink, ToolReport } from "../../home/src/shared/ty
 import { NotionPages, heldAbout, heldFields } from "./notion.ts";
 import { googles, holdsAddress, kindOf, opensAddresses, quietAddresses, reads } from "./reads.ts";
 import { whoseIn, whoseNames } from "./match.ts";
+import { onlyStores } from "./stored.ts";
 import { NotReached, TOOL_NAME, ToolSays } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -405,13 +406,13 @@ function readList(l: Look, as: string, said: string): void {
     const mine = tools.filter((t) => t.id === id);
     const google = googles(mine[0].from, id, mine.map((t) => t.about));
     for (const t of mine) {
-      const kind = kindOf({ name: t.action, about: t.whole, input: t.input, marks: t.marks, connect: t.connect });
+      const says = { name: t.action, about: t.whole, input: t.input, marks: t.marks, connect: t.connect }, kind = kindOf(says);
       const changes = kind !== "look", held = changes ? [] : heldFields(t.action);
       // Of Google's only its own tools, and only to read: a change there could send or share something.
       const own = t.googles && !changes && !opensAddresses(t.input);
       if (kind === "never") l.left.keys = (l.left.keys ?? 0) + 1;
       else if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")}. ${t.whole}`))) l.left.google++;
-      else if (opensAddresses(t.input, held)) l.left.web++;
+      else if (opensAddresses(t.input, held) && !onlyStores(says)) l.left.web++;
       else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, unsure: changes && reads(t.action), google: own, input: shapeOf(t.input), quiet: changes ? [] : quietAddresses(t.input, held) });
     }
   }

@@ -60,7 +60,7 @@ export const claudePage = () => shell("For your AI app", `<main class="narrow"><
 
 export const homePage = () =>
   shell("Ringkeeper Agents", `<header><a href="#/">${mark(36)}Ringkeeper Agents</a><button id="out" class="quiet">Sign out</button></header>
-<button id="top" hidden aria-label="Back to the top of the page">↑ Top</button>
+<div id="jump"><button id="top" hidden aria-label="Back to the top of the page">↑ Top</button><button id="down" hidden aria-label="Down to the bottom of the page">↓ Bottom</button></div>
 <p id="problem" class="problem" role="alert" hidden></p><main id="main" aria-live="polite"><p>Loading…</p></main>`, true);
 
 // The colors are Ringkeeper Connect's, which come from the Ringkeeper logo: alexyushkin/ringkeeper-connect,
@@ -72,7 +72,7 @@ export const APP_CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
 html{scroll-padding:4.5rem 0 5rem}header{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem 1rem;border-bottom:1px solid var(--line);background:var(--card)}
-#top{position:fixed;right:1rem;bottom:1rem;z-index:2;background:var(--card);box-shadow:0 2px 10px #0005}#top:not([hidden])~main{padding-bottom:5rem}
+#jump{position:fixed;right:1rem;bottom:1rem;z-index:2;display:flex;gap:.5rem}#jump button{background:var(--card);box-shadow:0 2px 10px #0005}#jump~main{padding-bottom:5rem}
 .start{overflow:hidden;max-height:4.5rem;-webkit-mask-image:linear-gradient(#000 55%,#0000);mask-image:linear-gradient(#000 55%,#0000)}.all{padding-left:0}.start.more{max-height:15rem;-webkit-mask-image:linear-gradient(#000 80%,#0000);mask-image:linear-gradient(#000 80%,#0000)}
 header a{display:flex;align-items:center;gap:.6rem;font-weight:600;color:inherit;text-decoration:none}
 header img,.logo img{border-radius:0}.logo{display:block}.logo .small{display:none}
@@ -103,7 +103,7 @@ button.main{background:var(--main);border-color:var(--main);color:var(--card);fo
 button.quiet{border-color:transparent;color:var(--soft)}
 button:disabled{opacity:.5;cursor:default}
 a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
-.soft{color:var(--soft);font-size:.9rem}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.soft{color:var(--soft);font-size:.9rem}.pages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25rem;margin-top:.75rem}.pages button{min-width:2.25rem;padding-left:.3rem;padding-right:.3rem}.pages [aria-current]{border-color:var(--main);color:var(--main);font-weight:700}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
 .tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit,.tag.changing,.tag.approved,.tag.started{color:var(--warn)}.tag.stuck,.tag.asking,.tag.user,.tag.back,.tag.asked,.tag.unsure,.tag.failed{color:var(--bad)}.tag.checking{color:var(--main)}
 .problem{background:var(--card);border:1px solid var(--bad);border-left-width:5px;border-radius:8px;padding:.6rem .8rem;margin:1rem}
 .narrow .problem{margin:0 0 1rem}
@@ -1079,8 +1079,25 @@ function rowItem(l, r) {
       el("button", { class: "quiet", "aria-label": "Delete the row " + name, onclick: ask("Delete the row \u201c" + name + "\u201d? It can't be undone, and your team won't add it again.", () => send("remove-row", {})) }, "Delete"))));
 }
 
+/** The first page, the last one, and those around this one. null: some are left out there. One alone is never left out. */
+const pageNumbers = (at, of, near) => {
+  const all = [];
+  for (let n = 1; n <= of; n++) if (n === 1 || n === of || Math.abs(n - at) <= near) {
+    const before = all.at(-1) || 0;
+    if (n - before === 2) all.push(n - 1);
+    else if (n - before > 2) all.push(null);
+    all.push(n);
+  }
+  return all;
+};
+function pager(at, of, go) {
+  if (of < 2) return null;
+  const to = (n, text, label) => el("button", { disabled: n < 1 || n > of, "aria-label": label, "aria-current": n === at ? "page" : null, onclick: () => { if (n !== at) return go(n); } }, text);
+  return el("nav", { class: "pages", "aria-label": "Pages" }, to(at - 1, "‹", "Previous page"), pageNumbers(at, of, window.innerWidth < 600 ? 1 : 2).map((n) => n ? to(n, String(n), "Page " + n + " of " + of) : el("span", { class: "soft" }, "…")), to(at + 1, "›", "Next page"));
+}
+
 function listPage(l) {
-  const back = "#/team/" + l.team.id, at = back + "/list/" + l.id, pagesOf = Math.max(1, Math.ceil(l.matching / 50));
+  const back = "#/team/" + l.team.id, at = back + "/list/" + l.id;
   moved(l.pairs.map(pairKey));
   const go = (more) => async () => { Object.assign(rowsLook, more()); await show(); };
   const typing = document.activeElement && document.activeElement.id === "rows-has", typed = typing ? document.activeElement.value : rowsLook.has;
@@ -1093,10 +1110,10 @@ function listPage(l) {
     el("section", {}, el("h1", {}, l.name), el("p", { class: "soft" }, "List of " + l.team.name + ", for " + l.team.client + " · " + plural(l.rows, "row") + (l.client ? " · holds the client's data, so members who read the web never see its rows" : "")),
       el("div", { class: "buttons" }, button(at + "/row/new", "Add a row"), button(at + "/change", "Change the list"), l.rows ? el("a", { class: "button", href: "/api/teams/" + l.team.id + "/lists/" + l.id + "/file", download: "" }, "Save as a table (CSV)") : null, button(back, "Back to the team"))),
     l.pairs.length ? el("section", {}, el("h2", {}, "Needs you (" + l.pairs.length + ")"), l.pairs.map((p) => pairBox(p))) : "",
-    el("section", {}, el("h2", {}, "Rows"),
+    el("section", { id: "rows" }, el("h2", {}, "Rows"),
       l.rows ? [el("label", { for: "rows-has" }, "Find"), box, el("label", { for: "rows-only" }, "Show"), which] : null,
       l.shown.length ? el("ul", {}, l.shown.map((r) => rowItem(l, r))) : el("p", {}, l.rows ? "Nothing fits." : "None yet. Ask the team to find something for this list, or add a row yourself."),
-      pagesOf > 1 ? el("div", { class: "row" }, el("button", { disabled: l.page === 1, onclick: go(() => ({ page: l.page - 1 })) }, "Newer"), el("span", { class: "soft" }, "Page " + l.page + " of " + pagesOf), el("button", { disabled: l.page === pagesOf, onclick: go(() => ({ page: l.page + 1 })) }, "Older")) : null));
+      pager(l.page, l.pages, async (page) => { await go(() => ({ page }))(); const top = document.getElementById("rows"); if (top) top.scrollIntoView(); })));
   if (typing) box.focus();
 }
 
@@ -2018,11 +2035,7 @@ function restoredPage(r) {
 }
 
 /** The list of work, a page at a time. The heading comes back into view, because the pages aren't equally long. */
-function pages(w) {
-  if (w.page === 1 && !w.more) return null;
-  const go = (to) => async () => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); };
-  return el("div", { class: "row" }, el("button", { disabled: w.page === 1, onclick: go(w.page - 1) }, "Newer"), el("span", { class: "soft" }, "Page " + w.page), el("button", { disabled: !w.more, onclick: go(w.page + 1) }, "Older"));
-}
+const pages = (w) => pager(w.page, w.pages, async (to) => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); });
 
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
@@ -2115,8 +2128,8 @@ function pageFor(hash) {
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
   return { load: async () => {
     const at = workAt, [o, updates] = await Promise.all([api("overview?work=" + at), api("updates")]);
-    // The last one on this page was deleted. Two loads can find that out at the same time, and go back only one page.
-    if (at > 1 && !o.runs.length) { workAt = at - 1; return pageFor(hash).load(); }
+    // The last one on this page was deleted, so it is the page before now.
+    if (workAt === at) workAt = o.work.page;
     return { ...o, updates };
   }, draw: homeView };
 }
@@ -2148,9 +2161,14 @@ function connect() {
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
 window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; window.scrollTo(0, 0); show(); });
-const toTop = document.getElementById("top");
-window.addEventListener("scroll", () => { toTop.hidden = window.scrollY < 300; }, { passive: true });
+const toTop = document.getElementById("top"), toBottom = document.getElementById("down"), whole = document.documentElement;
+// Each one only while there is a good way to go in its direction, also after the page got longer or shorter.
+const jumps = () => { toTop.hidden = window.scrollY < 300; toBottom.hidden = whole.scrollHeight - window.innerHeight - window.scrollY < 300; };
+window.addEventListener("scroll", jumps, { passive: true });
+window.addEventListener("resize", jumps);
+new ResizeObserver(jumps).observe(main);
 toTop.addEventListener("click", () => window.scrollTo(0, 0));
+toBottom.addEventListener("click", () => window.scrollTo(0, whole.scrollHeight));
 document.getElementById("out").addEventListener("click", act(async () => {
   // Somebody who signs out here doesn't want alerts here either.
   if (kept()) await alertsOff(kept()).catch(() => {});

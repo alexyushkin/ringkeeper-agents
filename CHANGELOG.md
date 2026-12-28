@@ -2,6 +2,15 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.28
+
+- **Actions that only save a web address can be asked for.** Tools that take a web address are left out, because one that opens it could carry a client's data away. That also hid four actions that only write an address down as the source of a fact: `submit_prospect`, `enrich_prospect`, `save_research_brief` and `stage_outreach_draft`. If a client has them, you can now switch each one on for a member. Every single use still waits for your approval, with every address shown.
+- **`get_prospect` counts as looking.** It was taken for a change because of the words "duplicate candidates". Where an agent already has that account, it stays off until you switch it on.
+- **Page numbers.** Below the list of work and below a team's list you see the first page, the last one and those around where you are, with arrows for the one before and after. A team's list shows 20 rows at a time instead of 50.
+- **A button down.** On long pages, **↓ Bottom** next to **↑ Top** takes you to the end, for example to the version and the update button on the first page.
+
+Update both your home and the app on your computers.
+
 ## 0.1.27
 
 - **Files with a request.** The paperclip in **What should the team do?** adds up to 10 files and pictures to one request: PDF, Word, Excel, text, Markdown, CSV and photos. You can also drop them on the box or paste a picture. Other work never sees them, and they are deleted together with the work. You find them on the work's page.

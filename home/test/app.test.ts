@@ -358,6 +358,18 @@ describe("the page", () => {
     assert.equal(finds("zzz"), "new");
   });
 
+  test("long lists show the first page, the last one and those around this one", () => {
+    const from = page.APP_JS.indexOf("const pageNumbers = "), to = page.APP_JS.indexOf("function pager(");
+    const numbers = new Function(page.APP_JS.slice(from, to) + "return pageNumbers;")() as (at: number, of: number, near: number) => (number | null)[];
+    const shown = (at: number, of: number, near = 2) => numbers(at, of, near).map((n) => n ?? "…").join(" ");
+    assert.equal(shown(25, 50), "1 … 23 24 25 26 27 … 50");
+    assert.equal(shown(1, 50), "1 2 3 … 50");
+    assert.equal(shown(50, 50), "1 … 48 49 50");
+    assert.equal(shown(5, 9), "1 2 3 4 5 6 7 8 9", "a gap of one page is that page");
+    assert.equal(shown(25, 50, 1), "1 … 24 25 26 … 50");
+    assert.equal(shown(2, 2), "1 2");
+  });
+
   test("every link to a new name says whether it is the team's or the client's", () => {
     for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename or delete client"', '"Delete team"']) assert.ok(page.APP_JS.includes(t), t);
     // A team is renamed on its own page only, not in the list of teams as well.

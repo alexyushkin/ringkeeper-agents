@@ -313,7 +313,7 @@ export interface Overview {
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
   /** Which page of the work this is, the newest first, and whether an older one follows. open: how many aren't over, on all pages. */
-  work: { page: number; more: boolean; open: number };
+  work: { page: number; pages: number; open: number };
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
     /** Its clients in Ringkeeper Connect. */
     links: { client: string; as: string; tools: number; problem: string }[] }[];
@@ -458,6 +458,8 @@ export class Core {
   private signals = { look: false, news: false };
   /** Since when no computer that could do a waiting job is on. */
   private alone: number | null = null;
+  /** How much work there is, up to the newest one counted. */
+  private counted: { last: number; n: number } | null = null;
 
   constructor(sql: Sql, now: () => number, tx: <T>(fn: () => T) => T, hold = HOLD, key: (run: number) => Uint8Array | undefined = () => undefined, toldAfter = WAITS_FOR_COMPUTER) {
     this.google = new Google(sql, now, key);
@@ -1245,6 +1247,7 @@ export class Core {
       this.sql("UPDATE arrivals SET details = '' WHERE run_id = ?", id);
       this.teams.runDeleted(id);
       this.sql("UPDATE runs SET status = 'deleted', request = '', note = '', answer = NULL WHERE id = ?", id);
+      this.counted = null;
       this.signals.news = true;
       return { id };
     });
@@ -2788,14 +2791,23 @@ export class Core {
 
   // ---------- What the pages show ----------
 
+  /** All the work there is. Counting it each time would use up the day's free limit, so only what is new is counted. */
+  private countWork(): number {
+    const before = this.counted ?? { last: 0, n: 0 };
+    const [r] = this.sql("SELECT COUNT(*) AS n, MAX(id) AS last FROM runs WHERE id > ? AND status <> 'deleted'", before.last);
+    this.counted = { last: Number(r.last ?? before.last), n: before.n + Number(r.n) };
+    return this.counted.n;
+  }
+
   overview(online: number[] = [], page = 1): Overview {
-    const now = this.now(), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), 10_000) : 1;
+    const now = this.now();
     const filling = this.restoring();
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, more: false, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [], connect: { linked: false, closed: true } };
+    if (filling) this.counted = null;
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, pages: 1, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [], connect: { linked: false, closed: true } };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
-    // One more than is shown says whether there is another page, without counting all the work there ever was.
-    const found = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.status <> 'deleted' ORDER BY r.id DESC LIMIT ? OFFSET ?", WORK_SHOWN + 1, (at - 1) * WORK_SHOWN);
+    const pages = Math.max(1, Math.ceil(this.countWork() / WORK_SHOWN)), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), pages) : 1;
+    const found = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.status <> 'deleted' ORDER BY r.id DESC LIMIT ? OFFSET ?", WORK_SHOWN, (at - 1) * WORK_SHOWN);
     return {
       now, restoring: null, needs, ais: this.teams.ais(),
       clients: this.sql("SELECT * FROM clients WHERE removed = 0 ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
@@ -2803,8 +2815,8 @@ export class Core {
         id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
       })),
-      work: { page: at, more: found.length > WORK_SHOWN, open: Number(this.sql("SELECT COUNT(*) AS n FROM (SELECT run_id FROM tasks WHERE status IN ('waiting', 'working') UNION SELECT run_id FROM tasks WHERE status IN ('asking', 'changing'))")[0].n) },
-      runs: found.slice(0, WORK_SHOWN).map((r) => {
+      work: { page: at, pages, open: Number(this.sql("SELECT COUNT(*) AS n FROM (SELECT run_id FROM tasks WHERE status IN ('waiting', 'working') UNION SELECT run_id FROM tasks WHERE status IN ('asking', 'changing'))")[0].n) },
+      runs: found.map((r) => {
         const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? ORDER BY id", r.id);
         const mine = jobs.filter((j) => j.kind === "member");
         const states = mine.length ? this.sql("SELECT state, COUNT(*) AS n FROM progress WHERE state <> 'back' AND task_id IN (SELECT id FROM tasks WHERE run_id = ?) GROUP BY state", r.id) : [];
