@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.34
+
+- **5, 10 or 20 works on a page: the choice shows now.** In 0.1.33 it only showed while more than five pieces of work were going on.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.33
 
 - **A shorter list of work.** The first page shows 5 pieces of work instead of 10. Under the list you can choose 5, 10 or 20, and each phone or computer remembers its own choice.
