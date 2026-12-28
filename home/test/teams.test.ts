@@ -73,8 +73,6 @@ describe("clients and teams", () => {
     assert.equal(core.teamPage(team)!.client.name, "Harbor Bakery and Caf\u00e9");
     edit("save-document", { team, kind: "note", title: "Opening times", text: "Mondays closed" });
     edit("save-list", { team, name: "Flour", columns: [{ name: "Name" }], by: 0, kind: "name", country: "US", client: false });
-    refused("remove-client", { id: 1 }, /own work/);
-
     const run = core.ask(team, "Find flour", "a-made-up-request").id;
     refused("remove-client", { id }, /still working\. Stop its work first/);
     assert.ok(core.teamPage(team), "nothing is half deleted");
@@ -94,6 +92,26 @@ describe("clients and teams", () => {
     assert.notEqual(again, id);
     edit("remove-client", { id: again });
     assert.ok(!core.overview().clients.some((c) => c.id === again));
+  });
+
+  test("the place a home comes with can be deleted too, also as the last one, and the user can make one again", () => {
+    const team = bakery();
+    refused("add-team", { name: "T", newClient: "Me", own: true }, /already a place for your own work: My own work/);
+    edit("remove-client", { id: 1 });
+    assert.deepEqual(core.overview().clients.map((c) => [c.name, c.own]), [["Harbor Bakery", false]]);
+    edit("remove-client", { id: core.teamPage(team)!.client.id });
+    core = home.core = home.reopen();
+    assert.deepEqual([core.overview().clients, core.overview().teams, core.clientNames().clients], [[], [], []], "it doesn't come back by itself");
+
+    const mine = edit("add-team", { name: "Reports", newClient: "My company", own: true });
+    const other = edit("add-team", { name: "Orders", newClient: "Pine Street Dental", own: false });
+    assert.deepEqual(core.overview().clients.map((c) => [c.name, c.own]), [["My company", true], ["Pine Street Dental", false]]);
+    refused("save-client", { name: "Me too", own: true }, /already a place for your own work: My company/);
+    // What only does the user's own work is offered there, and still never to a client.
+    const offered = (id: number) => core.teamPage(id)!.ais.some((a) => a.ai === "MiniMax");
+    core.addPairing("Laptop A");
+    core.pair("Laptop A", "key-a", "Laptop A", ["Claude", "MiniMax"]);
+    assert.deepEqual([offered(mine), offered(other)], [true, false]);
   });
 
   test("a home from before clients could be deleted keeps all of them", () => {

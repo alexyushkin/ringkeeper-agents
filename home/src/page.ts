@@ -862,7 +862,7 @@ function teamList(o) {
       return el("details", { class: "client", open, ontoggle: (e) => { if (e.target.open !== open || folds.has(c.id)) folds.set(c.id, e.target.open); } },
         el("summary", {}, el("h3", {}, c.name), el("span", { class: "soft" }, mine.length ? plural(mine.length, "team") : "No team yet")),
         el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("a", { href: "#/team/" + t.id }, t.name), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
-        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": (c.own ? "Rename the client " : "Rename or delete the client ") + c.name }, c.own ? "Rename client" : "Rename or delete client"))));
+        el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": "Rename or delete the client " + c.name }, "Rename or delete client"))));
     }),
     el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
 }
@@ -1420,12 +1420,16 @@ function form(title, back, saveText, fields, save, more) {
 
 /** Which client the user pressed "Add a team" under. */
 let addFor = null;
-const teamFor = (o) => addFor === "new" || o.clients.some((c) => c.id === addFor) ? addFor : o.clients[0].id;
+const teamFor = (o) => addFor === "new" || o.clients.some((c) => c.id === addFor) ? addFor : o.clients.length ? o.clients[0].id : "new";
+/** Asked only while there is no place for the user's own work, because there is at most one. */
+const OWN_LABEL = "This is my own work, not a client's", OWN_HINT = "Some AIs, such as MiniMax, only do your own work, never a client's.";
+const noOwn = (o) => !o.clients.some((c) => c.own);
 const clientFields = (o) => [
   { name: "client", find: true, label: "Which client or project is it for?", hint: "A team works for one client or project, and that can't be changed later.", value: String(teamFor(o)), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
   { name: "newClient", label: "The new client's name", max: 60, optional: true, after: "client", when: (i) => i.client.value === "new" },
+  ...(noOwn(o) ? [{ name: "own", type: "checkbox", label: OWN_LABEL, hint: OWN_HINT, after: "client", when: (i) => i.client.value === "new" }] : []),
 ];
-const forClient = (v) => v.client === "new" ? { newClient: v.newClient } : { client: Number(v.client) };
+const forClient = (v) => v.client === "new" ? { newClient: v.newClient, own: v.own === true } : { client: Number(v.client) };
 const emptyTeamForm = (o) => form("New team", "#/new-team", "Make the team", [
   { name: "name", label: "Team name", max: 60 },
   ...clientFields(o),
@@ -1447,14 +1451,15 @@ function newTeamPage(o, ready) {
   const box = el("textarea", { id: "described", maxlength: 10000, placeholder: "For example: every Monday, look at the prices of three garden shops and tell me what changed" });
   box.value = thought.request;
   box.addEventListener("input", () => { thought.request = box.value; });
-  const fresh = el("input", { id: "fresh", maxlength: 60 }), freshLine = el("div", { hidden: true }, el("label", { for: "fresh" }, "The new client's name"), fresh);
+  const fresh = el("input", { id: "fresh", maxlength: 60 }), mine = el("input", { id: "mine", type: "checkbox" });
+  const freshLine = el("div", { hidden: true }, el("label", { for: "fresh" }, "The new client's name"), fresh, noOwn(o) ? [el("label", { class: "check", for: "mine" }, mine, OWN_LABEL), el("p", { class: "hint" }, OWN_HINT)] : null);
   const who = el("select", { id: "for", onchange: () => { addFor = who.value === "new" ? "new" : Number(who.value); freshLine.hidden = who.value !== "new"; } }, o.clients.map((c) => el("option", { value: c.id }, c.name)), el("option", { value: "new" }, "A new client…"));
   who.value = String(teamFor(o));
   freshLine.hidden = who.value !== "new";
   const go = el("button", { class: "main", onclick: async () => {
     if (go.disabled) return;
     go.disabled = true;
-    try { say(""); const r = await api("new-team", { request: box.value, ...forClient({ client: who.value, newClient: fresh.value }), once: thought.once }); thought = { request: "", once: newOnce() }; location.hash = "#/work/" + r.id; }
+    try { say(""); const r = await api("new-team", { request: box.value, ...forClient({ client: who.value, newClient: fresh.value, own: mine.checked }), once: thought.once }); thought = { request: "", once: newOnce() }; location.hash = "#/work/" + r.id; }
     catch (e) { say(e.message); window.scrollTo(0, 0); }
     go.disabled = false;
   } }, "Propose a team");
@@ -1577,8 +1582,8 @@ function clientForm(o, id) {
   const c = o.clients.find((x) => x.id === id);
   if (!c) throw new Error("That client isn't here any more.");
   const n = o.teams.filter((t) => t.clientId === id).length;
-  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client or project", max: 60, value: c.name, hint: c.own ? "Your home came with this one for your own work, so it can't be deleted. A client can have a place of its own: press New client or project on the first page." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
-    c.own ? [] : [el("section", {}, el("h2", {}, "Delete this client or project"), el("p", {}, (n ? "This also deletes its " + plural(n, "team") + ", with " + (n > 1 ? "their" : "its") + " schedules, notes, files and lists. " : "") + "Finished work stays in your home, and you can delete that work by itself."),
+  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client or project", max: 60, value: c.name, hint: c.own ? "This one is for your own work. Some AIs, such as MiniMax, only work here. If you delete it, you can make one again with New client or project." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
+    [el("section", {}, el("h2", {}, "Delete this client or project"), el("p", {}, (n ? "This also deletes its " + plural(n, "team") + ", with " + (n > 1 ? "their" : "its") + " schedules, notes, files and lists. " : "") + "Finished work stays in your home, and you can delete that work by itself."),
       el("div", { class: "buttons" }, el("button", { onclick: ask("Delete " + c.name + (n ? " and its " + plural(n, "team") : "") + "? That can't be undone.", async () => { await api("edit/remove-client", { id }); location.hash = "#/"; }) }, "Delete " + c.name)))]);
 }
 
