@@ -14,9 +14,13 @@ export const PROJECT_TABLES = [
     team_id INTEGER NOT NULL, needs TEXT NOT NULL DEFAULT '[]', by_reviewer INTEGER NOT NULL DEFAULT 0, run_id INTEGER, accepted_at INTEGER, accepted_by TEXT,
     note TEXT NOT NULL DEFAULT '', heard TEXT NOT NULL DEFAULT '[]', removed INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS steps_by_run ON steps (run_id) WHERE run_id IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS steps_of_project ON steps (project_id)`,
+  // Most steps there ever were are accepted, or their project was deleted.
+  `CREATE INDEX IF NOT EXISTS steps_open ON steps (project_id) WHERE accepted_at IS NULL AND removed = 0`,
   // Each time a step was started: what came along, and out of which works.
   `CREATE TABLE IF NOT EXISTS step_tries (step_id INTEGER NOT NULL, n INTEGER NOT NULL, run_id INTEGER NOT NULL, details TEXT NOT NULL, from_runs TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (step_id, n)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS tries_by_run ON step_tries (run_id)`,
 ];
 
 const MAX_PROJECTS = 50, MAX_STEPS = 40;
@@ -30,8 +34,8 @@ export const withoutMade = (details: string): string => { const s = upTo(details
 /** For a reviewer: not what was made or said the time before, so it judges only what is in front of it. */
 export const withoutBefore = (details: string): string => upTo(details, AGAIN);
 
-/** The works that nothing new is given out for, because the user paused the project or their team in it. */
-export const HELD = "SELECT s.run_id FROM steps s JOIN projects p ON p.id = s.project_id WHERE s.run_id IS NOT NULL AND (p.paused = 1 OR s.team_id IN (SELECT value FROM json_each(p.held)))";
+/** For a query: whether nothing new is given out for this work, because the user paused the project or their team in it. */
+export const held = (run: string): string => `EXISTS (SELECT 1 FROM steps s JOIN projects p ON p.id = s.project_id WHERE s.run_id = ${run} AND (p.paused = 1 OR s.team_id IN (SELECT value FROM json_each(p.held))))`;
 
 /** accepted: it counts. check: the user looks at it. asks: its work needs the user. early: its work stopped before the end.
  * waits: for another step. next: it starts once the project goes on. */
@@ -335,7 +339,7 @@ export class Projects {
 
   /** Before anything new is given out: a project that used up its budget pauses. */
   checkBudgets(): void {
-    for (const p of this.sql("SELECT * FROM projects WHERE paused = 0 AND removed = 0 AND id IN (SELECT s.project_id FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.status = 'working')")) this.overBudget(p);
+    for (const p of this.sql("SELECT * FROM projects WHERE paused = 0 AND removed = 0 AND id IN (SELECT s.project_id FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.status = 'working') ORDER BY id")) this.overBudget(p);
   }
 
   private overBudget(p: Row): boolean {
@@ -349,7 +353,8 @@ export class Projects {
   /** Starts every step whose turn it is. Run after anything that can make one ready, in the same transaction, so a step is
    * never started twice and never forgotten. */
   go(): void {
-    for (const p of this.sql("SELECT * FROM projects WHERE paused = 0 AND removed = 0 ORDER BY id")) {
+    // One with nothing left to start is left alone, so finished projects cost nothing.
+    for (const p of this.sql("SELECT * FROM projects WHERE paused = 0 AND removed = 0 AND id IN (SELECT project_id FROM steps WHERE accepted_at IS NULL AND removed = 0 AND run_id IS NULL) ORDER BY id")) {
       const all = this.steps(p.id), held = ids(p.held);
       const due = all.filter((s) => s.run_id === null && s.accepted_at === null && !held.includes(Number(s.team_id)) && this.hasTeam(s) && ids(s.needs).every((n) => all.find((x) => x.id === n)?.accepted_at != null) && !this.locked(all, s).length);
       if (!due.length || this.overBudget(p)) continue;
@@ -482,7 +487,7 @@ export class Projects {
   /** The steps the user has to look at. What a step's work asks stands on its own already. */
   open(): { at: number; run: number; team: string; client: string; project: { id: number; name: string }; step: { id: number; title: string }; early: boolean; holds: string }[] {
     return this.sql(`SELECT s.*, p.name, c.name AS client, t.name AS team, r.status AS became, r.ended_at FROM steps s JOIN projects p ON p.id = s.project_id JOIN clients c ON c.id = p.client_id JOIN teams t ON t.id = s.team_id JOIN runs r ON r.id = s.run_id
-      WHERE s.removed = 0 AND p.removed = 0 AND s.accepted_at IS NULL AND r.status IN ('done', 'limit', 'stuck', 'stopped') ORDER BY r.ended_at`).map((s) => {
+      WHERE s.removed = 0 AND p.removed = 0 AND s.accepted_at IS NULL AND r.status IN ('done', 'limit', 'stuck', 'stopped') ORDER BY r.ended_at, r.id`).map((s) => {
       const later = this.steps(s.project_id).filter((x) => ids(x.needs).includes(Number(s.id))).map((x) => String(x.title));
       return { at: Number(s.ended_at), run: Number(s.run_id), team: String(s.team), client: String(s.client), project: { id: Number(s.project_id), name: String(s.name) }, step: { id: Number(s.id), title: String(s.title) }, early: s.became !== "done",
         holds: later.length ? `${quoted(later)} ${later.length > 1 ? "wait" : "waits"} for this.` : "" };

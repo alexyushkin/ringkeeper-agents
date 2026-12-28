@@ -23,6 +23,7 @@ export const LIST_TABLES = [
   // Two rows with the same name that may be one thing. answer: empty until the user says "same" or "other".
   `CREATE TABLE IF NOT EXISTS list_pairs (team_id INTEGER NOT NULL, list_id INTEGER NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, answer TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
     PRIMARY KEY (team_id, list_id, a, b)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS pairs_open ON list_pairs (team_id, list_id) WHERE answer = ''`,
 ];
 
 const MAX_LISTS = 10;
