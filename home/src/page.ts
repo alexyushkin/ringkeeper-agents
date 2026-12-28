@@ -2169,8 +2169,10 @@ function restoredPage(r) {
 const pages = (w) => pager(w.page, w.pages, async (to) => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); });
 /** How many pieces of work are on a page. Each browser remembers its own choice, so a phone can show fewer than a computer. */
 let workShown = (() => { try { return Number(localStorage.getItem("work-shown")) || 5; } catch { return 5; } })();
+/** Only when it changes something: more works than the smallest page holds, finished ones too. here: how many this page has. */
+const choice = (of, here) => of > 1 || here > 5;
 /** Buttons and no drop-down, because this part of the page is drawn again every few seconds. */
-const perPage = (w) => w.open > 5 ? el("nav", { class: "pages", "aria-label": "Works on a page" }, el("span", { class: "soft" }, "On a page"), [5, 10, 20].map((n) => el("button", { "aria-label": "Show " + n + " on a page", "aria-current": n === workShown ? "true" : null, onclick: async () => {
+const perPage = (w, here) => choice(w.pages, here) ? el("nav", { class: "pages", "aria-label": "Works on a page" }, el("span", { class: "soft" }, "On a page"), [5, 10, 20].map((n) => el("button", { "aria-label": "Show " + n + " on a page", "aria-current": n === workShown ? "true" : null, onclick: async () => {
   if (n === workShown) return;
   // What was on top stays on the page.
   workAt = Math.floor((w.page - 1) * workShown / n) + 1;
@@ -2183,7 +2185,7 @@ const perPage = (w) => w.open > 5 ? el("nav", { class: "pages", "aria-label": "W
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
-  const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work), perPage(o.work));
+  const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work), perPage(o.work, o.runs.length));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
   const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length]), listed = JSON.stringify([o.projects, o.teams.length > 0]);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));

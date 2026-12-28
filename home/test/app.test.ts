@@ -346,6 +346,14 @@ describe("the page", () => {
     assert.deepEqual(said.split("\n").filter((l) => /error TS(2304|2552|2588|2451|2300|2448):/.test(l)), []);
   });
 
+  // It once counted only the work that goes on, so in a real home, where all was done, the choice never showed.
+  test("how many works are on a page can be chosen as soon as there are more than five, also when all are done", () => {
+    const line = page.APP_JS.split("\n").find((l) => l.startsWith("const choice = "))!;
+    const choice = new Function(`${line}; return choice;`)() as (pages: number, here: number) => boolean;
+    assert.deepEqual([choice(1, 0), choice(1, 5), choice(2, 5), choice(2, 1), choice(1, 6), choice(1, 20)], [false, false, true, true, true, true]);
+    assert.match(page.APP_JS, /perPage\(o\.work, o\.runs\.length\)/);
+  });
+
   test("projects that need the user or go on come first", () => {
     const line = page.APP_JS.split("\n").find((l) => l.startsWith("const soonest = "))!;
     const soonest = new Function(`${line}; return soonest;`)() as (p: { yours: number; state: string }) => number;
