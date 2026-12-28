@@ -104,7 +104,7 @@ With these choices:
 
    One is agreed already and comes after the pilot and lists: comparing and switching models, below.
 
-**Not now:** running code, permanent work folders, browser control, direct access to databases, or a dashboard. A wizard that designs whole teams stood here too, until the owner asked on December 27, 2026 for teams suggested by the user's own AI app (below). The box that proposes a team from a description has been there since M4. It stays as it is.
+**Not now:** running code, permanent work folders, browser control, direct access to databases. A dashboard stood here until the owner ordered projects on December 28, 2026 (below). A wizard that designs whole teams stood here too, until the owner asked on December 27, 2026 for teams suggested by the user's own AI app (below). The box that proposes a team from a description has been there since M4. It stays as it is.
 
 **No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
 
@@ -821,6 +821,24 @@ What follows from that:
 - **The page says where the data goes.** With a personal ChatGPT plan, OpenAI may train its models with it unless the user turned that off. The page says so before "Allow", and to tick only one's own work until then: what trains on data isn't for client work. The home can't see which plan it is, so it can't enforce this.
 - **The box is called "Give work from your AI app"** now, because two apps can be there.
 - **Not tried with the real ChatGPT.** The steps on the page come from OpenAI's help page. Whether other plans can connect isn't known.
+
+## Projects
+
+The owner's order of December 28, 2026: the project page and fixed rules that move it along come first, tested with made-up data. Then real teams try it. Only what they show to be missing goes into an agent that leads a project.
+
+- **A project belongs to one client**, and only that client's teams can have a step in it. It has a goal, a limit on questions to AIs and on minutes of work for all teams together, and up to 40 steps.
+- **A step is one team's ordinary piece of work.** So the team's own limits, checks and approvals, restarts, and going on at another computer all hold as before. How a step stands is read from its work and kept nowhere else.
+- **A step starts by itself once all steps it waits for are accepted.** The home does it, without an AI. Each time has a number of its own and is written in the same moment as the work it starts, so none starts twice.
+- **What changes for teams of one project**: a step gets the answers and results of the steps it waits for. Nothing else of those teams. It comes as information, without the names of who made it. A member who reads the web doesn't get it if the client's data may be in it. What was read from Google never leaves its work: the page says so, and the step waits.
+- **The user accepts a step**, unless the step says that the reviewer's OK is enough. Then it counts only if the reviewer passed every result as it is now, the answer kept the rules, and nothing outside was to be changed. A change outside waits for the user in every case.
+- **Sending back** works for a step and for each one before it. That step and all that was built on it are done again, with the user's words and the last version. The step that found the problem goes along too. A reviewer gets none of that. What stopped or was accepted before can't go on any more, but it stays to be read.
+- **A pause**, of the project or of one team in it, lets a computer finish the job it is at. Then nothing new is given out, no approved change is made, and the time doesn't count as waiting. Reaching the limit is such a pause. So a project can end a few questions over its limit.
+- **After restoring a home**, projects are paused, because the other home may have gone on.
+- **"Client or project" is called "Client" now**, because a project is something else.
+
+Left out on purpose: an agent that leads the project, a list shared between teams, pictures that go from step to step, and dates. A computer still works for one team at a time, so two teams work at once only with two computers.
+
+**Tested**: with made-up agents on two computers, a whole project with two teams at once, sending back, pausing, a limit, an approved change in a pause, a computer that went quiet, restarts, and a saved home. Once more with two real helper programs on Cloudflare's simulator, one of them killed in the middle. Not tried with real AIs yet.
 
 ## Who needs Ringkeeper Connect
 

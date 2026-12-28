@@ -15,7 +15,7 @@ Both are TypeScript and share types and rules. Keep the home's logic apart from 
 
 - Finished work is never lost or redone. No outside change runs twice. If a change may have gone through, nobody repeats it until it's been checked.
 - A team works for one client, or for the user's own work. The helper enforces that, never the AI. Being asked by the lead never adds access.
-- Teams never see each other's tasks, results, files, notes or memory, even on the same helper. Only the user shares a note or file, and only between teams of the same client.
+- Teams never see each other's tasks, results, files, notes or memory, even on the same helper. Only the user shares a note or file, and only between teams of the same client. In a project, a step also gets the accepted results of the steps it waits for.
 - Each job lists exactly what its member gets, and the home sends nothing else. The home builds a checker's job itself: never the maker's name, AI, notes or "checked" labels, or another checker's verdict.
 - Only the user makes a rule. A lesson an agent works out is a suggestion until the user accepts it. A lesson never changes connections, approvals, limits or what a checker may see, and never crosses clients.
 - A skill never adds access. A copied agent takes its instructions and skills, never memory, data or connections.

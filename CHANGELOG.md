@@ -2,6 +2,17 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.30
+
+- **Projects.** Several teams of one client can work toward one goal. You write the steps: which team, what to do, when it counts as done, and which steps it waits for. Your home starts each step by itself when the ones before it are accepted, and gives it their results. No AI is asked for that. Under **Projects** on the first page, press **New project**.
+- **You accept each step**, or let the reviewer's OK be enough for it. A change to anything outside still always waits for you.
+- **Send back** a step or one before it, and what was built on it is done again. Pause a project or one of its teams, change the order, and set one limit for all teams together.
+- **"Client or project" is called "Client" now**, because a project is something of its own.
+
+Not tried with real AIs yet. Start with a small project and a low limit.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.29
 
 - **The place your home came with can be deleted.** **My own work**, or whatever you called it, can now be deleted like any client, also when it is the last one. If you want a place for your own work again, tick **This is my own work, not a client's** when you add a new client or project.

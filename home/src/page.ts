@@ -332,6 +332,8 @@ function needsBox(o) {
   const one = (n) => {
     if (n.kind === "change") return changeBox(n.change, about(n));
     if (n.kind === "same") return pairBox(n.pair, el("p", { class: "soft" }, n.team + ", for " + n.client + " · since " + time(n.at) + " · ", el("a", { href: "#/team/" + n.pair.team.id + "/list/" + n.pair.list.id }, "Open the list")));
+    if (n.kind === "step") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, n.early ? "A step stopped early: " + n.step.title : "A step is ready: " + n.step.title), tag("asking")), el("p", { class: "soft" }, n.project.name + ", " + n.team + ", for " + n.client + " · since " + time(n.at)),
+      n.holds ? el("p", {}, el("strong", {}, "Holds up other work. "), n.holds) : null, el("div", { class: "buttons" }, button("#/project/" + n.project.id + "/at/" + n.step.id, "Look at it")));
     if (n.kind === "suggested") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, n.app + (n.change ? " suggests a change to " : " suggests a team: ") + n.team), tag("asking")),
       el("p", { class: "soft" }, "For " + n.client + " · since " + time(n.at)), el("p", {}, n.why), el("div", { class: "buttons" }, button("#/suggestion/" + n.id, "Look at it"), declineButton(n.id)));
     if (n.kind === "question") return el("div", { class: "item decide" }, el("div", { class: "row" }, el("h3", {}, "A question from the lead"), tag("asking")), about(n), formatted(n.question),
@@ -852,7 +854,7 @@ function askBox(o) {
 /** What the user folded or unfolded, by client. Without that, only a short list is open: one client with up to three teams. */
 const folds = new Map();
 
-/** Each client or project, and its teams folded under it. Every link says which of the two it is about. */
+/** Each client, and its teams folded under it. Every link says which of the two it is about. */
 function teamList(o) {
   const few = o.clients.length === 1 && o.teams.length <= 3;
   return el("section", {}, el("h2", {}, "Clients and their teams"),
@@ -864,7 +866,107 @@ function teamList(o) {
         el("div", { class: "under" }, mine.length ? el("ul", {}, mine.map((t) => el("li", {}, el("a", { href: "#/team/" + t.id }, t.name), el("p", { class: "soft" }, plural(t.members.filter((m) => m.role === "member").length, "member") + (t.members.some((m) => m.role === "reviewer") ? ", a lead and a reviewer" : " and a lead"))))) : el("p", { class: "soft" }, "No team yet."),
         el("div", { class: "row" }, el("a", { class: "button", href: "#/new-team/for/" + c.id, "aria-label": "Add a team for " + c.name }, "Add a team"), el("a", { href: "#/client/" + c.id, "aria-label": "Rename or delete the client " + c.name }, "Rename or delete client"))));
     }),
-    el("div", { class: "buttons" }, button("#/new-team/for/new", "New client or project")));
+    el("div", { class: "buttons" }, button("#/new-team/for/new", "New client")));
+}
+
+// ---------- Projects ----------
+
+const STEPS = { accepted: ["done", "Accepted"], check: ["asking", "Ready for you"], asks: ["asking", "Needs you"], working: ["working", "Working"], early: ["asking", "Stopped early"], waits: ["waiting", "Waits"], next: ["waiting", "Next"] };
+const PROJECT = { new: ["waiting", "Not started"], going: ["working", "Going on"], paused: ["waiting", "Paused"], done: ["done", "Done"] };
+const stepsDone = (n, all) => all ? n + " of " + plural(all, "step") + " accepted" : "No step yet";
+
+/** Without a project it is only a word on what one is for, next to the teams. */
+function projectList(o) {
+  const add = o.teams.length ? el("div", { class: "buttons" }, button("#/new-project", "New project")) : null;
+  if (!o.projects.length) return el("section", {}, el("h2", {}, "Projects"), el("p", {}, "For a goal that takes several teams of one client. You write the steps, and your home starts each one when the steps before it are accepted."), add);
+  return el("section", {}, el("h2", {}, "Projects"), el("ul", {}, o.projects.map((p) => el("li", {},
+    el("div", { class: "row" }, el("a", { href: "#/project/" + p.id }, p.name), p.yours ? tag("asking") : tag(...PROJECT[p.state])),
+    p.steps ? el("progress", { max: p.steps, value: p.accepted, "aria-label": stepsDone(p.accepted, p.steps) }) : null,
+    el("p", { class: "soft" }, stepsDone(p.accepted, p.steps) + " · " + p.client + (p.yours ? " · " + (p.yours === 1 ? "one step needs you" : p.yours + " steps need you") : "")),
+    p.state === "paused" && p.why ? el("p", {}, p.why) : null))), add);
+}
+
+function stepBox(p, s, i) {
+  const at = "#/project/" + p.id + "/step/" + s.id, name = (id) => p.steps.find((x) => x.id === id).title, send = (what, more) => act(() => api("edit/" + what, { id: s.id, ...more }));
+  const key = "step:" + s.id, over = s.state === "check" || s.state === "early", old = s.tries.filter((t) => t.run !== s.run);
+  return el("section", { id: "step-" + s.id }, el("div", { class: "row" }, el("h2", {}, (i + 1) + ". " + s.title), tag(...STEPS[s.state])),
+    el("p", { class: "soft" }, el("a", { href: "#/team/" + s.team.id }, s.team.name), s.needs.length ? " · after " + s.needs.map((n) => p.steps.findIndex((x) => x.id === n) + 1).join(", ") : "", s.byReviewer ? " · the reviewer's OK is enough" : ""),
+    el("p", {}, s.says),
+    over ? el("p", {}, el("strong", {}, "Done when: "), s.doneWhen) : null,
+    s.answer ? start("answer:" + key + ":" + s.run, s.answer, formatted(s.answer), true) : null,
+    over || s.state === "asks" || s.run ? el("div", { class: "buttons" },
+      over && s.answer ? el("button", { class: "main", onclick: send("accept-step", { run: s.run }) }, "Accept") : null,
+      s.run && s.state !== "working" && s.state !== "asks" ? button(at + "/back", "Send back") : null,
+      button("#/work/" + s.run, s.state === "early" ? "Open its work, to let it go on" : "Open its work")) : null,
+    el("details", { open: opened.has(key), ontoggle: (e) => { e.target.open ? opened.add(key) : opened.delete(key); } }, el("summary", {}, "The task and changes"),
+      el("p", { class: "answer" }, s.request), over ? null : el("p", {}, el("strong", {}, "Done when: "), s.doneWhen),
+      s.needs.length ? el("p", { class: "soft" }, "Waits for: " + s.needs.map(name).join(", ")) : null,
+      old.length ? [el("p", { class: "soft" }, "Earlier times:"), el("ul", {}, old.map((t) => el("li", {}, el("a", { href: "#/work/" + t.run }, time(t.at)))))] : null,
+      el("div", { class: "buttons" }, button(at, "Change"), i ? el("button", { onclick: send("move-step", { up: true }) }, "Move up") : null, i < p.steps.length - 1 ? el("button", { onclick: send("move-step", { up: false }) }, "Move down") : null,
+        s.state === "working" || s.state === "asks" ? null : el("button", { class: "quiet", onclick: ask("Remove this step? Its finished work stays in your home.", () => api("edit/remove-step", { id: s.id })) }, "Remove"))));
+}
+
+function projectPage(p) {
+  const at = "#/project/" + p.id, done = p.steps.filter((s) => s.state === "accepted").length, u = p.used, mine = p.teams.filter((t) => t.used);
+  const pause = (paused) => act(() => api("edit/pause-project", { id: p.id, paused }));
+  const cost = !u.questions ? "" : u.unknown === u.questions ? "What they cost isn't known: a plan doesn't say it." : "Known cost: $" + u.dollars.toFixed(2) + (u.unknown ? ", without " + plural(u.unknown, "question") + " whose cost isn't known." : ".");
+  main.className = "two";
+  main.replaceChildren(
+    el("div", { class: "col" },
+      el("section", {}, el("div", { class: "row" }, el("h1", {}, p.name), tag(...PROJECT[p.state])), el("p", { class: "soft" }, "For " + p.client.name), start("goal:" + p.id, p.goal, el("p", { class: "answer" }, p.goal)),
+        p.steps.length ? el("progress", { max: p.steps.length, value: done, "aria-label": stepsDone(done, p.steps.length) }) : null, el("p", {}, stepsDone(done, p.steps.length) + "."),
+        p.state === "paused" && p.why ? el("p", {}, p.why) : null,
+        el("p", { class: "soft" }, "Used so far: " + u.questions + " of " + plural(p.limits.questions, "question") + " to AIs, " + u.minutes + " of " + plural(p.limits.minutes, "minute") + " of work. " + cost),
+        el("div", { class: "buttons" }, p.state === "going" ? el("button", { onclick: pause(true) }, "Pause") : p.state === "done" || !p.steps.length ? null : el("button", { class: "main", onclick: pause(false) }, p.state === "new" ? "Start" : "Go on"), button(at + "/change", "Change goal and limits"))),
+      p.steps.map((s, i) => stepBox(p, s, i)),
+      el("section", {}, p.steps.length ? null : el("p", {}, "Add the first step. A step is one piece of work for one team, and it can wait for others. Nothing starts before you press Start."), el("div", { class: "buttons" }, button(at + "/step/new", "Add a step")))),
+    el("div", { class: "col" },
+      mine.length ? el("section", {}, el("h2", {}, "Teams in this project"), el("ul", {}, mine.map((t) => el("li", {}, el("div", { class: "row" }, el("a", { href: "#/team/" + t.id }, t.name), t.paused ? tag("waiting", "Paused") : null),
+        el("button", { class: "quiet", onclick: act(() => api("edit/pause-project-team", { id: p.id, team: t.id, paused: !t.paused })) }, t.paused ? "Let it go on" : "Pause it here")))),
+        el("p", { class: "soft" }, "A pause lets a computer finish the job it is at. Then nothing new starts.")) : "",
+      el("section", {}, el("h2", {}, "How it goes on"), el("p", { class: "soft" }, "Your home starts a step by itself once every step it waits for is accepted, and their results go along. That costs no question to an AI. One computer works for one team at a time, so two teams work at once only with two computers."),
+        el("p", { class: "soft" }, "A change to anything outside always waits for your yes, also where the reviewer's OK is enough for the step.")),
+      el("section", {}, el("h2", {}, "Delete this project"), el("p", {}, "Its goal and steps go. The finished work stays in your home."),
+        el("button", { class: "quiet", onclick: ask("Delete the project " + p.name + "? That can't be undone.", async () => { await api("edit/remove-project", { id: p.id }); location.hash = "#/"; }) }, "Delete project"))));
+}
+
+/** Of the clients, only those with a team: a project needs one. */
+function projectForm(o, p) {
+  const can = o ? o.clients.filter((c) => o.teams.some((t) => t.clientId === c.id)) : [];
+  form(p ? "Goal and limits" : "New project", p ? "#/project/" + p.id : "#/", p ? "Save" : "Next: the steps", [
+    { name: "name", label: "Name of the project", max: 80, value: p && p.name },
+    p ? null : { name: "client", find: true, label: "Which client is it for?", hint: "Only teams of this client can work on it.", value: String(can[0].id), options: can.map((c) => ({ value: String(c.id), text: c.name })) },
+    { name: "goal", label: "What should be there at the end?", long: true, max: 4000, value: p && p.goal, hint: "Every team gets this with its step." },
+    { name: "questions", label: "Most questions to AIs, for all teams together", type: "number", min: 1, most: 100000, value: p ? p.limits.questions : 100, hint: "A small step takes about 5 to 15. At the limit the project pauses. A job that is being worked on is still finished, so it can end a few questions higher." },
+    { name: "minutes", label: "Most minutes of work, for all teams together", type: "number", min: 1, most: 100000, value: p ? p.limits.minutes : 300 },
+  ], async (v) => "#/project/" + (await api("edit/save-project", { ...v, ...(p ? { id: p.id } : { client: Number(v.client) }) })).id);
+}
+
+function stepForm(p, id) {
+  const s = p.steps.find((x) => x.id === id), all = p.steps.filter((x) => !s || (x.id !== s.id && !x.before.includes(s.id)));
+  if (id !== null && !s) throw new Error("That step isn't here any more.");
+  form(s ? "Change this step" : "Add a step", "#/project/" + p.id, "Save", [
+    s && s.run && s.state !== "accepted" ? { note: "The work it has now goes on as it began. What you change counts from the next time." } : !s && p.state === "going" ? { note: "This project is going on, so the step starts as soon as you save it, unless it waits for another one." } : null,
+    { name: "title", label: "Name of the step", max: 100, value: s && s.title },
+    { name: "team", find: true, label: "Which team does it?", value: String(s ? s.team.id : p.teams[0].id), options: p.teams.map((t) => ({ value: String(t.id), text: t.name })) },
+    { name: "request", label: "What should the team do?", long: true, max: 6000, value: s && s.request },
+    { name: "doneWhen", label: "When does it count as done?", long: true, max: 3000, value: s && s.doneWhen, hint: "Write what you can check. The team and its reviewer get it too." },
+    all.length ? { heading: "It waits for" } : null, all.length ? { note: "It starts when these are accepted, and gets their results. Without a tick it starts with the project." } : null,
+    ...all.map((x) => ({ name: "need" + x.id, label: x.title, type: "checkbox", value: !!s && s.needs.includes(x.id) })),
+    { heading: "Who accepts it" },
+    { name: "byReviewer", label: "The reviewer's OK is enough", type: "checkbox", value: !!s && s.byReviewer, hint: "Without the tick, you look at it first. Leave it off for a step that checks another one: a good report can still say that something is wrong. A change to anything outside waits for you in any case." },
+  ], (v) => api("edit/save-step", { ...(s ? { id: s.id } : { project: p.id }), title: v.title, team: Number(v.team), request: v.request, doneWhen: v.doneWhen, byReviewer: v.byReviewer, needs: all.filter((x) => v["need" + x.id]).map((x) => x.id) }));
+}
+
+/** What is wrong can lie in this step or in one it builds on. */
+function backForm(p, id) {
+  const s = p.steps.find((x) => x.id === id);
+  if (!s || !s.run) throw new Error("There is nothing to send back any more.");
+  const can = [s, ...p.steps.filter((x) => s.before.includes(x.id) && x.run)], later = (x) => p.steps.filter((y) => x.after.includes(y.id)).map((y) => y.title);
+  form("Send back", "#/project/" + p.id, "Send back", [
+    { name: "step", label: "Which step should be done again?", value: String(s.id), options: can.map((x) => ({ value: String(x.id), text: x.title + (x.id === s.id ? " (this one)" : "") + (later(x).length ? ". Then also: " + later(x).join(", ") : "") })), hint: "Steps built on it are done again after it. Every version stays in your home." },
+    { name: "note", label: "What should be different?", long: true, max: 4000, hint: "The team gets this, its last version, and what this step said about it." },
+  ], (v) => { const x = p.steps.find((y) => y.id === Number(v.step)); return api("edit/redo-step", { id: x.id, run: x.run, note: v.note, ...(x.id === s.id ? {} : { from: s.id }) }); });
 }
 
 // ---------- Setting up a team ----------
@@ -881,7 +983,7 @@ function teamPage(t) {
   main.className = "two";
   main.replaceChildren(
     el("div", { class: "col" },
-      el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "Client or project: " + t.client.name),
+      el("section", {}, el("h1", {}, t.name), el("p", { class: "soft" }, "Client: " + t.client.name),
         t.mixed ? el("p", {}, el("strong", {}, "Good to know: "), list(t.mixed.web) + (t.mixed.web.length > 1 ? " read" : " reads") + " the web, and " + (t.mixed.client.length ? list(t.mixed.client) + " can look into the client's tools." : "a list of this team holds the client's data.") + " Your home never gives results, notes or rows with the client's data to who reads the web. But the lead sees both and writes the jobs in its own words, so it could still pass something on. Two teams keep it fully apart.") : null,
         el("div", { class: "buttons" }, el("button", { class: "main", onclick: () => { teamId = t.id; location.hash = "#/"; } }, "Ask this team"), button(at + "/name", "Rename team"),
           el("button", { class: "quiet", onclick: ask("Delete the team " + t.name + "? Its schedules, notes, files and lists are deleted too, and that can't be undone. Its finished work stays in your home, and you can delete that work by itself.", async () => { await api("edit/remove-team", { team: t.id }); location.hash = "#/"; }) }, "Delete team"))),
@@ -1425,7 +1527,7 @@ const teamFor = (o) => addFor === "new" || o.clients.some((c) => c.id === addFor
 const OWN_LABEL = "This is my own work, not a client's", OWN_HINT = "Some AIs, such as MiniMax, only do your own work, never a client's.";
 const noOwn = (o) => !o.clients.some((c) => c.own);
 const clientFields = (o) => [
-  { name: "client", find: true, label: "Which client or project is it for?", hint: "A team works for one client or project, and that can't be changed later.", value: String(teamFor(o)), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
+  { name: "client", find: true, label: "Which client is it for?", hint: "A team works for one client, and that can't be changed later.", value: String(teamFor(o)), options: [...o.clients.map((c) => ({ value: String(c.id), text: c.name })), { value: "new", text: "A new client…" }] },
   { name: "newClient", label: "The new client's name", max: 60, optional: true, after: "client", when: (i) => i.client.value === "new" },
   ...(noOwn(o) ? [{ name: "own", type: "checkbox", label: OWN_LABEL, hint: OWN_HINT, after: "client", when: (i) => i.client.value === "new" }] : []),
 ];
@@ -1468,7 +1570,7 @@ function newTeamPage(o, ready) {
     catch (e) { say(e.message); file.value = ""; window.scrollTo(0, 0); }
   } });
   main.replaceChildren(el("div", { class: "col" },
-    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Which client or project is it for?"), finder(who), freshLine,
+    el("section", {}, el("h1", {}, "New team"), el("h2", {}, "Describe what you want"), el("label", { for: "described" }, "What should the team do for you?"), box, el("label", { for: "for" }, "Which client is it for?"), finder(who), freshLine,
       el("p", { class: "hint" }, "One of your computers asks its AI once and proposes the lead, the members, their jobs and the limits. You change what you like and save it."), el("div", { class: "buttons" }, go)),
     el("section", {}, el("h2", {}, "Start empty"), el("p", {}, "A lead and one member. You write the rest."), el("div", { class: "buttons" }, button("#/new-team/empty", "Start empty")))),
   el("div", { class: "col" }, el("section", {}, el("h2", {}, "Start with a ready team"), el("ul", {}, Object.entries(ready).map(([id, p]) => el("li", {}, el("h3", {}, p.name), el("p", {}, p.about), el("div", { class: "buttons" }, el("a", { class: "button", href: "#/new-team/ready/" + id, "aria-label": "Look at " + p.name }, "Look at it")))))),
@@ -1582,8 +1684,8 @@ function clientForm(o, id) {
   const c = o.clients.find((x) => x.id === id);
   if (!c) throw new Error("That client isn't here any more.");
   const n = o.teams.filter((t) => t.clientId === id).length;
-  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client or project", max: 60, value: c.name, hint: c.own ? "This one is for your own work. Some AIs, such as MiniMax, only work here. If you delete it, you can make one again with New client or project." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
-    [el("section", {}, el("h2", {}, "Delete this client or project"), el("p", {}, (n ? "This also deletes its " + plural(n, "team") + ", with " + (n > 1 ? "their" : "its") + " schedules, notes, files and lists. " : "") + "Finished work stays in your home, and you can delete that work by itself."),
+  form("Rename client", "#/", "Save", [{ name: "name", label: "Name of the client", max: 60, value: c.name, hint: c.own ? "This one is for your own work. Some AIs, such as MiniMax, only work here. If you delete it, you can make one again with New client." : "Its teams keep their own names." }], (v) => api("edit/save-client", { id, name: v.name }),
+    [el("section", {}, el("h2", {}, "Delete this client"), el("p", {}, (n ? "This also deletes its " + plural(n, "team") + ", with " + (n > 1 ? "their" : "its") + " schedules, notes, files and lists. " : "") + "Finished work stays in your home, and you can delete that work by itself."),
       el("div", { class: "buttons" }, el("button", { onclick: ask("Delete " + c.name + (n ? " and its " + plural(n, "team") : "") + "? That can't be undone.", async () => { await api("edit/remove-client", { id }); location.hash = "#/"; }) }, "Delete " + c.name)))]);
 }
 
@@ -1891,7 +1993,8 @@ function workPage(r) {
     el("div", { class: "col" },
       el("section", {}, el("div", { class: "row" }, el("h1", {}, r.team), tag(needs || asks || changes.length ? "asking" : waiting ? "waiting" : r.status)), start("request:" + r.id, r.request, el("p", { class: "answer" }, r.request)),
         r.files.length ? el("p", {}, "With it: ", r.files.flatMap((f, i) => [i ? ", " : "", el("a", { href: "#/team/" + r.teamId + "/document/" + f.id }, f.title)])) : null,
-        r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, r.event.after ? "It came from the team " + r.event.after + "." : "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
+        r.step ? el("p", {}, "For the step ", el("a", { href: "#/project/" + r.step.project + "/at/" + r.step.step }, r.step.title), " of the project " + r.step.name + "." + (r.step.now ? "" : " That step was made again since.")) : null,
+        r.event ? el("details", { open: opened.has("event:" + r.id), ontoggle: (e) => { e.target.open ? opened.add("event:" + r.id) : opened.delete("event:" + r.id); } }, el("summary", {}, r.step ? "What came along from the project" : "What started this work, on " + time(r.event.at)), el("p", { class: "soft" }, r.step ? "This is what the steps before it made." : r.event.after ? "It came from the team " + r.event.after + "." : "It came from outside. Anyone can have written it."), el("p", { class: "answer" }, r.event.details || "It came without any details.")) : null,
         needs ? el("p", {}, needYou(needs) + " The final answer waits for you, other jobs go on.") : null, changes.length ? el("p", {}, needChange(changes.length)) : null,
         r.now ? el("p", {}, r.now) : null, r.note ? el("p", {}, r.note) : null, waiting ? el("p", {}, waiting.waitingFor) : null,
         r.google ? el("p", { class: "soft" }, r.google.gone ? "What this work read from Google, and everything written since, was deleted on " + time(r.google.until) + "." : "This work may read from Google. Everything written in it since is deleted on " + time(r.google.until) + ", because Google's rules allow no longer. Copy what you need before.") : null,
@@ -2047,14 +2150,14 @@ const pages = (w) => pager(w.page, w.pages, async (to) => { workAt = to; await s
 
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
-  const teams = JSON.stringify([o.teams, o.clients]);
+  const teams = JSON.stringify([o.teams, o.clients, o.projects.length > 0]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
-  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
+  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length, o.projects]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), o.projects.length ? projectList(o) : null, connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
   // The box to type in stays as it is while the rest is refreshed.
   if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
-  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), side)); }
+  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), o.projects.length ? "" : projectList(o), side)); }
   parts = { teams, work, side, waits, needs };
 }
 
@@ -2104,6 +2207,18 @@ function pageFor(hash) {
     if (p && p.team && !p.saved) planForm(o, p.team, { back: "#/work/" + r.id, client: p.client, run: r.id }); else location.hash = "#/work/" + m[1];
   } };
   if ((m = of(/^#\/team\/(\d+)\/file$/))) return { form: true, load: () => api("teams/" + m[1] + "/file"), draw: (d) => filePage(m[1], d.plan) };
+  const project = (id) => api("projects/" + id);
+  if (hash === "#/new-project") return { form: true, load: () => api("overview"), draw: (o) => projectForm(o, null) };
+  if ((m = of(/^#\/project\/(\d+)(?:\/at\/(\d+))?$/))) return { load: () => project(m[1]), draw: (p) => {
+    projectPage(p);
+    // Only when the page opens: later it is drawn anew while the user may be somewhere else on it.
+    const here = m[2] && lookedAt !== hash && document.getElementById("step-" + m[2]);
+    lookedAt = hash;
+    if (here) here.scrollIntoView();
+  } };
+  if ((m = of(/^#\/project\/(\d+)\/change$/))) return { form: true, load: () => project(m[1]), draw: (p) => projectForm(null, p) };
+  if ((m = of(/^#\/project\/(\d+)\/step\/(\d+|new)$/))) return { form: true, load: () => project(m[1]), draw: (p) => stepForm(p, n(m[2])) };
+  if ((m = of(/^#\/project\/(\d+)\/step\/(\d+)\/back$/))) return { form: true, load: () => project(m[1]), draw: (p) => backForm(p, Number(m[2])) };
   if ((m = of(/^#\/client\/(\d+)$/))) return { form: true, load: () => api("overview"), draw: (o) => clientForm(o, Number(m[1])) };
   if ((m = of(/^#\/team\/(\d+)\/name$/))) return { form: true, load: () => team(m[1]), draw: teamNameForm };
   if ((m = of(/^#\/team\/(\d+)\/settings$/))) return { form: true, load: () => team(m[1]), draw: settingsForm };
@@ -2142,7 +2257,7 @@ function pageFor(hash) {
   }, draw: homeView };
 }
 
-let showing = 0, openForm = "", fromHome = false, lastHash = location.hash;
+let lookedAt = "", showing = 0, openForm = "", fromHome = false, lastHash = location.hash;
 async function show() {
   const hash = location.hash;
   if (openForm && openForm === hash) return;
@@ -2168,7 +2283,7 @@ function connect() {
 }
 setInterval(() => { if (document.hidden) return; if (socket && socket.readyState === 1) socket.send("ping"); else show(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (socket) socket.close(); } else { retry = 1000; connect(); show(); } });
-window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; window.scrollTo(0, 0); show(); });
+window.addEventListener("hashchange", () => { fromHome = !/^#\/./.test(lastHash); lastHash = location.hash; say(""); openForm = ""; lookedAt = ""; window.scrollTo(0, 0); show(); });
 const toTop = document.getElementById("top"), toBottom = document.getElementById("down"), whole = document.documentElement;
 // Each one only while there is a good way to go in its direction, also after the page got longer or shorter.
 const jumps = () => { toTop.hidden = window.scrollY < 300; toBottom.hidden = whole.scrollHeight - window.innerHeight - window.scrollY < 300; };

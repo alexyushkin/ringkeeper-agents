@@ -17,6 +17,8 @@ import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
 import type { ListPage, Pair } from "./lists.ts";
 import { withoutAnswer } from "./starts.ts";
+import { HELD, PROJECT_TABLES, Projects, withoutBefore, withoutMade } from "./projects.ts";
+import type { ProjectLine, ProjectPage, Works } from "./projects.ts";
 import { noValue, readListPlan } from "./shared/rows.ts";
 import type { ListPlan } from "./shared/rows.ts";
 import type { Arrived } from "./starts.ts";
@@ -111,7 +113,7 @@ const TABLES = [
     code_hash TEXT, code_until INTEGER, key_hash TEXT, ais TEXT NOT NULL DEFAULT '[]',
     paired_at INTEGER, seen_at INTEGER, resting_until INTEGER, trouble TEXT NOT NULL DEFAULT '{}', rests TEXT NOT NULL DEFAULT '{}', knows TEXT NOT NULL DEFAULT '[]',
     models TEXT NOT NULL DEFAULT '{}')`,
-  // A client or project. The user's own work is one too, so every team has exactly one.
+  // A client. The user's own work is one too, so every team has exactly one.
   `CREATE TABLE IF NOT EXISTS clients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS teams (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL, name TEXT NOT NULL, limits TEXT NOT NULL,
     removed INTEGER NOT NULL DEFAULT 0, ais TEXT)`,
@@ -165,6 +167,7 @@ const TABLES = [
   ...ALERT_TABLES,
   ...CLAUDE_TABLES,
   ...SUGGESTION_TABLES,
+  ...PROJECT_TABLES,
 ];
 
 /** From version 1: time was one end time for the whole run, and trouble with an AI wasn't kept. */
@@ -250,6 +253,8 @@ export type Need = {
   | { kind: "result"; job: number; title: string; item: ShownItem }
   /** Two rows of a list that may be the same thing. It belongs to no piece of work, so run is 0. */
   | { kind: "same"; pair: Pair }
+  /** A step of a project is through and waits for the user's OK, or its work stopped early. */
+  | { kind: "step"; project: { id: number; name: string }; step: { id: number; title: string }; early: boolean }
   /** The user's own AI app suggests a team, or a change to one. It belongs to no piece of work either. */
   | { kind: "suggested"; id: number; app: string; why: string; change: boolean }
 );
@@ -312,6 +317,7 @@ export interface Overview {
     waitingFor: string; /** What happens right now, in words, if no job of a member says it. */ now: string;
     /** How many results wait for the user's decision, and whether the lead waits for an answer. */
     needsYou: number; asksYou: boolean; /** How many changes wait for the user. */ changes: number }[];
+  projects: ProjectLine[];
   /** Which page of the work this is, the newest first, and whether an older one follows. open: how many aren't over, on all pages. */
   work: { page: number; pages: number; open: number };
   helpers: { id: number; name: string; ais: string[]; online: boolean; seenAt: number | null; doing: string; problem: string;
@@ -380,6 +386,8 @@ export interface RunPage {
   urgent: boolean;
   /** What came with the event that started it, if one did. */
   event: { details: string; at: number; after: string | null } | null;
+  /** The step of a project that it is for. */
+  step: ReturnType<Projects["of"]>;
   status: RunStatus;
   note: string;
   answer: string | null;
@@ -453,6 +461,7 @@ export class Core {
   private readonly saved: SavedHome;
   private readonly claude: FromClaude;
   private readonly suggestions: Suggestions;
+  private readonly projects: Projects;
   /** Runs with a job that may read from Google, and no key yet. */
   private readonly wanted = new Set<number>();
   private signals = { look: false, news: false };
@@ -474,6 +483,16 @@ export class Core {
     this.changes = new Changes(sql, now, this.google);
     this.alerts = new Alerts(sql, now);
     this.suggestions = new Suggestions(sql, now, this.teams);
+    this.projects = new Projects(sql, now, {
+      start: (team, request, once, how) => this.startRun(this.sql("SELECT * FROM teams WHERE id = ?", team)[0], request, once, how),
+      clock: (run) => { if (!this.sql("SELECT 1 FROM tasks WHERE run_id = ? AND status = 'working' LIMIT 1", run).length) this.count(run, "waited"); },
+      stop: (run, note) => this.endRun(this.sql("SELECT * FROM runs WHERE id = ?", run)[0], "stopped", note),
+      say: (run, text) => this.event(run, text),
+      made: (run) => this.madeIn(run), passed: (run) => this.allPassed(run),
+      openChange: (run) => this.sql("SELECT 1 FROM actions WHERE run_id = ? AND status IN ('started', 'unsure') LIMIT 1", run).length > 0,
+      shown: (run) => this.stepRun(run), hasReviewer: (team) => !!this.teams.reviewer(team),
+      alert: (key, p, body) => this.alerts.once(key, { title: p.name, body, to: `/#/project/${p.id}` }),
+    });
     this.claude = new FromClaude(sql, now, {
       // Its words are never looked through for a rule: only what the user says here can be one.
       start: (team, request, once, alone) => this.startRun(team, request, once, `Given through ${gaveIt(once)}.`, undefined, alone),
@@ -499,7 +518,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -1185,6 +1204,9 @@ export class Core {
   /** What work that ended early may use if it goes on: the team's limits once more. null: it can't. */
   private moreFor(run: Row): Limits | null {
     if (!["limit", "stuck", "stopped"].includes(String(run.status)) || this.proposal(run.id) || this.google.ever(run.id)?.gone_at) return null;
+    // A step that is accepted or made again goes on without this work.
+    const step = this.projects.of(run.id);
+    if (step && (step.accepted || !step.now)) return null;
     const team = this.sql("SELECT * FROM teams WHERE id = ? AND removed = 0", run.team_id)[0];
     return team ? limitsOf(team) : null;
   }
@@ -1231,6 +1253,8 @@ export class Core {
       const run = this.sql("SELECT status FROM runs WHERE id = ? AND status <> 'deleted'", id)[0];
       if (!run) throw new Problem("This work was deleted already. Reload the page.");
       if (run.status === "working") throw new Problem("This work is still going on. Open it and stop it first, then delete it.");
+      const step = this.projects.of(id);
+      if (step?.now) throw new Problem(`This is the work of the step "${step.title}" in the project "${step.name}", so the project still needs it. Send that step back or delete the project first.`);
       const open = this.sql("SELECT status FROM actions WHERE run_id = ? AND status IN ('asked', 'approved', 'started', 'unsure')", id);
       if (open.some((a) => a.status === "started")) throw new Problem("A change from this work is being made right now. Wait until it's known whether it worked, then delete it.");
       if (open.length) throw new Problem("Nobody knows yet whether a change from this work was made. Open the work and say whether it happened, then delete it.");
@@ -1246,6 +1270,7 @@ export class Core {
       // What came with the event that started it. That it came stays, so the same one doesn't start it again.
       this.sql("UPDATE arrivals SET details = '' WHERE run_id = ?", id);
       this.teams.runDeleted(id);
+      this.projects.runDeleted(id);
       this.sql("UPDATE runs SET status = 'deleted', request = '', note = '', answer = NULL WHERE id = ?", id);
       this.counted = null;
       this.signals.news = true;
@@ -1266,7 +1291,8 @@ export class Core {
   }
 
   private startedBy(run: Row): string {
-    const e = this.teams.starts.eventOf(run.once);
+    const e = this.teams.starts.eventOf(run.once), step = this.projects.of(run.id);
+    if (step) return `for the project ${step.name}`;
     const app = gaveIt(String(run.once));
     if (app) return `through ${app}`;
     return !e ? "" : e.after === null ? "by an event" : `after ${e.after}`;
@@ -1310,11 +1336,18 @@ export class Core {
         this.set("connect closed", "1");
         return { id: 0 };
       }
+      const needed = what === "remove-team" ? this.projects.needsTeam(Number(sent.team)) : null;
+      if (needed) throw new Problem(`The project "${needed}" has a step for this team that isn't accepted yet. Give that step to another team, or delete the project first.`);
+      const mine = this.projects.edit(what, sent);
+      if (mine) {
+        this.signals = { look: true, news: true };
+        return mine;
+      }
       const done = what === "save-claude" ? this.claude.save(sent) : what === "remove-claude" ? this.claude.remove(sent.id)
         : what === "make-team" && sent.suggestion !== undefined ? this.suggestions.makeTeam(sent) : what === "save-suggestion" ? this.suggestions.saveChange(sent) : what === "decline-suggestion" ? this.suggestions.decline(sent.id) : this.teams.edit(what, sent);
       if (what === "remove-team") this.suggestions.teamRemoved(done.id);
       // The next new client can get the same number, and must not find anything of this one.
-      if (what === "remove-client") { this.suggestions.clientRemoved(done.id); this.claude.clientRemoved(done.id); }
+      if (what === "remove-client") { this.suggestions.clientRemoved(done.id); this.claude.clientRemoved(done.id); this.projects.clientRemoved(done.id); }
       // Jobs keep what they were given, so helpers have nothing new to look at. Only these can let waiting work go on: where it
       // may go, what it may use, and which AI does it.
       this.signals = { look: ["save-tie", "save-tools", "save-team", "save-agent", "save-suggestion"].includes(what), news: true };
@@ -1456,9 +1489,10 @@ export class Core {
       if (t.kind === "lead") for (const q of this.sql("SELECT n FROM questions WHERE run_id = ? AND task_id = ? AND answer IS NULL", t.run_id, t.id)) add(t.run_id, "question", String(q.n));
       else for (const p of this.sql("SELECT n, version FROM progress WHERE task_id = ? AND state = 'user' ORDER BY n", t.id)) add(t.run_id, "result", `${t.id}/${p.n}/${p.version}`);
     }
+    const steps = this.projects.open().filter((s) => !s.early).map((s): Open => ({ key: `step:${s.run}`, ids: ["1"], title: s.project.name, body: `The step "${s.step.title}" is ready for you to accept.`, to: `/#/project/${s.project.id}`, at: this.now() }));
     const lists = new Map<string, Pair[]>();
     for (const p of this.teams.lists.pairs()) lists.set(`${p.team.id}/${p.list.id}`, [...(lists.get(`${p.team.id}/${p.list.id}`) ?? []), p]);
-    return [...[...found].map(([key, f]) => ({ key, ids: f.ids, title: this.teamOf(f.run), body: ASKS[f.kind](f.ids.length), to: `/#/work/${f.run}`, at: this.now() })),
+    return [...[...found].map(([key, f]) => ({ key, ids: f.ids, title: this.teamOf(f.run), body: ASKS[f.kind](f.ids.length), to: `/#/work/${f.run}`, at: this.now() })), ...steps,
       ...[...lists].map(([id, all]) => ({ key: `same:${id}`, ids: all.map((p) => `${p.a.id}/${p.b.id}`), title: all[0].team.name, body: ASKS.same(all.length), to: `/#/team/${all[0].team.id}/list/${all[0].list.id}`, at: this.now() }))];
   }
 
@@ -1567,7 +1601,7 @@ export class Core {
           `SELECT t.*, r.limits, r.team_id FROM tasks t JOIN runs r ON r.id = t.run_id WHERE t.status = 'waiting'
            AND NOT (t.helper_id IS ? AND t.id IN (SELECT value FROM json_each(?))) ORDER BY t.id`,
           helperId, JSON.stringify(holding),
-        ).toSorted((x, y) => Number(theirTurn(y)) - Number(theirTurn(x))).find((w) => (!mine.length || w.team_id === mine[0].team_id || theirTurn(w)) && ready(w));
+        ).map(this.inOrder()).toSorted((x, y) => Number(theirTurn(y)) - Number(theirTurn(x))).find((w) => (!mine.length || w.team_id === mine[0].team_id || theirTurn(w)) && ready(w));
       if (!t || (mine.length && t.team_id !== mine[0].team_id)) return { status: "nothing" };
       if (turn?.team !== t.team_id) this.set("turns", JSON.stringify({ ...turns, [helperId]: { team: Number(t.team_id), since: now } }));
       const { way, outs } = wayFor(t)!;
@@ -1608,7 +1642,23 @@ export class Core {
   }
 
   private canStart(t: Row): boolean {
-    return !this.waitsFor(t).length && !this.fullUp(t, limitsOf(t).atOnce);
+    return !this.heldUp(t.run_id) && !this.waitsFor(t).length && !this.fullUp(t, limitsOf(t).atOnce);
+  }
+
+  /** The user paused this work's project, or its team in it. */
+  private heldUp(run: Value): boolean {
+    return this.sql(`SELECT 1 WHERE ? IN (${HELD})`, run).length > 0;
+  }
+
+  /** Within a project, the step that stands higher goes first. Everything else keeps its place. */
+  private inOrder(): (t: Row, i: number, all: Row[]) => Row {
+    const places = this.projects.places(), sorted = new Map<number, Row[]>();
+    return (t, _, all) => {
+      const at = places.get(Number(t.run_id));
+      if (!at) return t;
+      if (!sorted.has(at.project)) sorted.set(at.project, all.filter((x) => places.get(Number(x.run_id))?.project === at.project).toSorted((a, b) => places.get(Number(a.run_id))!.place - places.get(Number(b.run_id))!.place || Number(a.id) - Number(b.id)));
+      return sorted.get(at.project)!.shift()!;
+    };
   }
 
   /** Stores one finished item. Sent twice, it is stored once. From a helper that lost the job, it is refused. */
@@ -1908,7 +1958,7 @@ export class Core {
   /** Whether a computer may make this change now. */
   private mayMake(a: Row, helperId: number): boolean {
     const t = this.task(a.task_id)!;
-    return a.status === "approved" && this.runGoesOn(a.run_id) && this.teams.jobTools(Number(t.agent_id), t.gets, "asks").includes(String(a.tool))
+    return a.status === "approved" && this.runGoesOn(a.run_id) && !this.heldUp(a.run_id) && this.teams.jobTools(Number(t.agent_id), t.gets, "asks").includes(String(a.tool))
       && !!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => x.changes && x.name === a.tool) && allowed(this.tiesOf(t, [String(a.tool)]), helperId) && !this.changes.locked(a);
   }
 
@@ -2117,8 +2167,8 @@ export class Core {
 
   /** Whether another team's answer came along that can hold the client's data. */
   private clientEvent(run: Value): boolean {
-    const e = this.teams.starts.eventOf(this.sql("SELECT once FROM runs WHERE id = ?", run)[0]?.once);
-    return !!e && e.from !== null && this.clientRun(e.from);
+    const once = this.sql("SELECT once FROM runs WHERE id = ?", run)[0]?.once, e = this.teams.starts.eventOf(once);
+    return e ? e.from !== null && this.clientRun(e.from) : !!this.projects.cameWith(once)?.from.some((r) => this.clientRun(r));
   }
 
   /** All of a job's results together, as they are now. */
@@ -2570,7 +2620,7 @@ export class Core {
     const r = this.sql(
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
-         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS}) AND ending IS NULL
+         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS}) AND id NOT IN (${HELD}) AND ending IS NULL
          UNION ALL SELECT MIN(others_until) FROM tasks WHERE status = 'waiting' AND others_until > ?
          UNION ALL SELECT MIN(resting_until) FROM helpers WHERE status = 'paired' AND resting_until > ?)`,
       this.now(), this.now(),
@@ -2597,7 +2647,7 @@ export class Core {
       this.event(Number(a.run_id), `Your approval wasn't used within 24 hours, so it no longer counts. ${changeName(a)}.`, { task: Number(a.task_id) });
       this.goOn(a);
     }
-    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND status = 'working' AND ending IS NULL AND ${WAITS_UNTIL} <= ?`, now)) {
+    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND id NOT IN (${HELD}) AND status = 'working' AND ending IS NULL AND ${WAITS_UNTIL} <= ?`, now)) {
       const { waitingDays } = limitsOf(run);
       this.endRun(run, "limit", `This waited ${waitingDays} ${waitingDays === 1 ? "day" : "days"} in total, which is its limit, and stopped. Everything finished is kept.`);
     }
@@ -2620,6 +2670,8 @@ export class Core {
       `Started by its schedule.${missed ? " This one also makes up for the times that were missed before." : ""}`));
     if (started) this.signals.news = true;
     this.startEvents();
+    this.projects.checkBudgets();
+    this.projects.go();
   }
 
   /** Keeps which AIs of a computer rest, without those whose rest is over, and when to look again. */
@@ -2630,6 +2682,8 @@ export class Core {
 
   /** Counts the time since the last count, as work or as waiting. */
   private count(runId: Value, as: "worked" | "waited"): void {
+    // A pause is no waiting.
+    if (as === "waited" && this.heldUp(runId)) return void this.sql("UPDATE runs SET counted_to = ? WHERE id = ?", this.now(), runId);
     this.sql(`UPDATE runs SET ${as} = ${as} + MAX(? - counted_to, 0), counted_to = ? WHERE id = ?`, this.now(), this.now(), runId);
   }
 
@@ -2759,7 +2813,7 @@ export class Core {
 
   private needsNew(t: Row): ("events" | "models" | "effort" | "pictures" | "painters" | "lists")[] {
     const paints = this.paints(t), ways = paints ? painterWay(this.agentOf(t), this.teams.connected()) : waysOf(this.agentOf(t), this.teams.connected());
-    return [...(this.hasLists(t) ? ["lists" as const] : []), ...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(paints && ways.every((w) => w.ai !== PAINTER) ? ["painters" as const] : []), ...(/^event:/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
+    return [...(this.hasLists(t) ? ["lists" as const] : []), ...(paints || this.madeOf(t).length ? ["pictures" as const] : []), ...(paints && ways.every((w) => w.ai !== PAINTER) ? ["painters" as const] : []), ...(/^(?:event|step):/.test(String(this.sql("SELECT once FROM runs WHERE id = ?", t.run_id)[0].once)) ? ["events" as const] : []), ...(ways.some((w) => w.model) ? ["models" as const] : []), ...(ways.some((w) => w.exact) ? ["effort" as const] : [])];
   }
 
   /** Whether a job has to do with a list. */
@@ -2803,7 +2857,7 @@ export class Core {
     const now = this.now();
     const filling = this.restoring();
     if (filling) this.counted = null;
-    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], runs: [], work: { page: 1, pages: 1, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [], connect: { linked: false, closed: true } };
+    if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], projects: [], runs: [], work: { page: 1, pages: 1, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [], connect: { linked: false, closed: true } };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
     const pages = Math.max(1, Math.ceil(this.countWork() / WORK_SHOWN)), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), pages) : 1;
@@ -2815,6 +2869,7 @@ export class Core {
         id: Number(t.id), name: String(t.name), client: String(t.client), clientId: Number(t.client_id), limits: limitsOf(t),
         members: this.sql("SELECT name, role FROM agents WHERE team_id = ? AND current = 1 ORDER BY id", t.id).map((a) => ({ name: String(a.name), role: String(a.role) })),
       })),
+      projects: this.projects.lines(),
       work: { page: at, pages, open: Number(this.sql("SELECT COUNT(*) AS n FROM (SELECT run_id FROM tasks WHERE status IN ('waiting', 'working') UNION SELECT run_id FROM tasks WHERE status IN ('asking', 'changing'))")[0].n) },
       runs: found.map((r) => {
         const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? ORDER BY id", r.id);
@@ -2876,6 +2931,7 @@ export class Core {
         all.push({ kind: "result", at: Number(at ?? item.savedAt), ...about(t.run_id), holds: this.holdsUp(t), job: Number(t.id), title: String(t.title), item });
       }
     }
+    for (const { at, run, team, client, holds, project, step, early } of this.projects.open()) all.push({ kind: "step", at, run, team, client, request: "", holds, project, step, early });
     for (const pair of this.teams.lists.pairs()) all.push({ kind: "same", at: pair.at, run: 0, team: pair.team.name, client: pair.client, request: "", holds: "", pair });
     for (const { id, app, at, why, client, team, change } of this.suggestions.open()) all.push({ kind: "suggested", at, run: 0, team, client, request: "", holds: "", id, app, why, change });
     return all.toSorted((a, b) => a.at - b.at);
@@ -2914,6 +2970,10 @@ export class Core {
     return `${l.found_by} looked with "${where}" and can't tell for sure. ${l.found ? "The closest it found is below." : "Nothing there looks like this change."}${again}`;
   }
 
+  projectPage(id: number): ProjectPage | null {
+    return this.projects.page(id);
+  }
+
   runPage(id: number, online: number[] = []): RunPage | null {
     const r = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.id = ? AND r.status <> 'deleted'", id)[0];
     if (!r) return null;
@@ -2925,8 +2985,8 @@ export class Core {
     const proposal = this.proposal(id);
     const edited = num(this.sql("SELECT MAX(saved_at) AS at FROM progress WHERE helper_id IS NULL AND task_id IN (SELECT id FROM tasks WHERE run_id = ?)", id)[0].at);
     return {
-      worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy ? 0 : since),
-      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), files: this.teams.documents.ofRun(Number(r.team_id), id), urgent: !!r.urgent, event: this.teams.starts.eventOf(r.once), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
+      worked: Number(r.worked) + (busy ? since : 0), waited: Number(r.waited) + (busy || this.heldUp(id) ? 0 : since), step: this.projects.of(id),
+      id, team: String(r.team), teamId: Number(r.team_id), learned: this.teams.learned(id), request: String(r.request), files: this.teams.documents.ofRun(Number(r.team_id), id), urgent: !!r.urgent, event: this.eventOf(id), status: r.status as RunStatus, note: String(r.note), answer: r.answer as string | null,
       limits: limitsOf(r), more: this.moreFor(r), jobsUsed: this.jobsUsed(id), startedAt: Number(r.started_at), endedAt: num(r.ended_at), cost: null, now: nowWords(this.sql("SELECT kind, status, title FROM tasks WHERE run_id = ?", id)),
       proposal: proposal ? { client: this.clientOf(id), team: proposal.data === null || proposal.list_of !== null ? null : readPlan(JSON.parse(String(proposal.data))), list: this.listProposed(proposal), saved: num(this.sql("SELECT id FROM teams WHERE id = ? AND removed = 0", proposal.team_id)[0]?.id ?? null) } : null,
       questions: this.sql("SELECT * FROM questions WHERE run_id = ? ORDER BY n", id).map((q) => ({ n: Number(q.n), question: String(q.question), answer: q.answer as string | null, at: Number(q.asked_at) })),
@@ -3022,6 +3082,7 @@ export class Core {
   }
 
   private waitsForComputer(t: Row, online: number[]): string | [string, Cause] {
+    if (this.heldUp(t.run_id)) return "Paused, because its project or its team in the project is paused. It goes on when you let it.";
     if (t.status === "changing") return this.waitingForChange(t, online);
     const first = this.waitsFor(t).map((w) => `"${w.title}"`);
     if (first.length) return `Starts when ${and(first)} ${first.length > 1 ? "are" : "is"} finished.`;
@@ -3272,7 +3333,45 @@ export class Core {
     // Stopped by the user is no news to the user.
     if (to === "stuck" || to === "limit") this.alerts.once(`end:${run.id}`, { title: this.teamOf(run.id), body: to === "stuck" ? "Stopped because of a problem. It needs you." : "Reached its limit and stopped.", to: `/#/work/${run.id}` });
     this.signals = { look: true, news: true };
-    if (to === "done") this.startNext(run);
+    if (to === "done") {
+      this.startNext(run);
+      this.projects.runEnded(Number(run.id));
+    }
+  }
+
+  // ---------- Steps of projects ----------
+
+  /** What a step made, for the steps that build on it. Nobody who made it is named. */
+  private madeIn(run: number): { answer: string; items: { title: string; text: string; sources: string[] }[] } | null {
+    const r = this.sql("SELECT * FROM runs WHERE id = ? AND status <> 'deleted'", run)[0];
+    // What was written from Google stays with that work: its key and its 30 days hold for nothing else.
+    if (!r || this.google.ever(run)) return null;
+    const names = this.sql("SELECT DISTINCT name FROM agents WHERE team_id = ? AND role <> 'lead'", r.team_id).map((a) => String(a.name));
+    const unnamed = (s: string) => names.reduce(without, s);
+    return {
+      answer: unnamed(String(r.answer ?? "")),
+      items: this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member' ORDER BY id", run).flatMap((t) => this.itemsOf(t).done).map((d) => ({
+        title: unnamed(d.title), text: unnamed(d.text) + (d.picture ? "\n\n(It has a picture, which isn't given here.)" : ""), sources: [...new Set(d.sources.map((s) => s.url || unnamed(s.title)))],
+      })),
+    };
+  }
+
+  /** Whether the reviewer passed every result as it is now, and nothing outside was to be changed. */
+  private allPassed(run: number): boolean {
+    const jobs = this.sql("SELECT * FROM tasks WHERE run_id = ? AND kind = 'member'", run), r = this.sql("SELECT note FROM runs WHERE id = ?", run)[0];
+    return jobs.length > 0 && !r.note && !this.sql("SELECT 1 FROM actions WHERE run_id = ? LIMIT 1", run).length && jobs.every((t) => {
+      const all = [...this.newest(t).values()];
+      return t.status === "done" && all.length === Number(t.items) && all.every((p) => p.state === "ok" && this.sql("SELECT 1 FROM checks WHERE task_id = ? AND n = ? AND version = ? AND by_whom = 'reviewer' AND verdict = 'ok' LIMIT 1", t.id, p.n, p.version).length > 0);
+    });
+  }
+
+  private stepRun(run: number): ReturnType<Works["shown"]> {
+    const r = this.sql("SELECT status, note, answer FROM runs WHERE id = ?", run)[0], jobs = this.sql("SELECT * FROM tasks WHERE run_id = ?", run), mine = jobs.filter((t) => t.kind === "member");
+    const states = mine.flatMap((t) => [...this.newest(t).values()].map((p) => p.state));
+    return {
+      status: String(r.status), note: String(r.note), answer: r.answer as string | null, asks: r.status === "working" && jobs.some((t) => t.status === "asking") || this.sql("SELECT 1 FROM actions WHERE run_id = ? AND status = 'unsure' LIMIT 1", run).length > 0,
+      done: states.filter((s) => s === "new" || s === "ok").length, items: mine.reduce((n, t) => n + Number(t.items), 0) - states.filter((s) => s === "dropped").length,
+    };
   }
 
   private closeJobs(run: Value): void {
@@ -3421,8 +3520,10 @@ export class Core {
     });
   }
 
-  private eventOf(run: Value): { details: string } | null {
-    return this.teams.starts.eventOf(this.sql("SELECT once FROM runs WHERE id = ?", run)[0]?.once);
+  /** What came along with a run: with the event that started it, or from the steps before it in a project. */
+  private eventOf(run: Value): { details: string; at: number; after: string | null; from: number | number[] | null } | null {
+    const once = this.sql("SELECT once FROM runs WHERE id = ?", run)[0]?.once;
+    return this.teams.starts.eventOf(once) ?? ((s) => s && { details: s.details, at: s.at, after: null, from: s.from })(this.projects.cameWith(once));
   }
 
   /** The reviewer's job. It is built from the job, the results and the team rules alone. Nothing about who made them is read. */
@@ -3468,7 +3569,8 @@ export class Core {
     const e = this.eventOf(run.id), team = Number(run.team_id);
     // What a reviewer writes goes to the maker, so it gets no more than the maker may have.
     const web = this.webJob(t.kind === "review" ? this.task(t.checks)! : t);
-    const event = e ? { event: web && this.clientEvent(run.id) ? withoutAnswer(e.details) : e.details } : {};
+    const cut = !e ? "" : web && this.clientEvent(run.id) ? withoutMade(withoutAnswer(e.details)) : e.details;
+    const event = e ? { event: t.kind === "review" ? withoutBefore(cut) : cut } : {};
     if (t.kind === "review") return { ...this.reviewJob(t, run), ...wrongAnswer(t), ...event, ...google };
     const lead = t.kind === "lead", longest = this.teams.writing(team, t.gets).length, ending = lead ? this.endingOf(run.id) : null, reviewed = this.teams.reviewer(team);
     const { done, left } = this.itemsOf(t);
