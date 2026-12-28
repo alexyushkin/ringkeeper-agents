@@ -346,6 +346,13 @@ describe("the page", () => {
     assert.deepEqual(said.split("\n").filter((l) => /error TS(2304|2552|2588|2451|2300|2448):/.test(l)), []);
   });
 
+  test("projects that need the user or go on come first", () => {
+    const line = page.APP_JS.split("\n").find((l) => l.startsWith("const soonest = "))!;
+    const soonest = new Function(`${line}; return soonest;`)() as (p: { yours: number; state: string }) => number;
+    const all = [{ yours: 0, state: "done" }, { yours: 0, state: "new" }, { yours: 0, state: "going" }, { yours: 1, state: "paused" }, { yours: 0, state: "paused" }];
+    assert.deepEqual(all.toSorted((a, b) => soonest(a) - soonest(b)).map((p) => (p.yours ? "yours" : p.state)), ["yours", "going", "paused", "new", "done"]);
+  });
+
   test("Ask a team: one box finds a team by its own name and by its client's", () => {
     const from = page.APP_JS.indexOf("const plainLetters = "), to = page.APP_JS.indexOf("/** A drop-down to type in");
     const matching = new Function(page.APP_JS.slice(from, to) + "return matching;")() as (all: { value: string; text: string; more: string }[], typed: string) => { value: string }[];

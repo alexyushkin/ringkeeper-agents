@@ -875,15 +875,28 @@ const STEPS = { accepted: ["done", "Accepted"], check: ["asking", "Ready for you
 const PROJECT = { new: ["waiting", "Not started"], going: ["working", "Going on"], paused: ["waiting", "Paused"], done: ["done", "Done"] };
 const stepsDone = (n, all) => all ? n + " of " + plural(all, "step") + " accepted" : "No step yet";
 
-/** Without a project it is only a word on what one is for, next to the teams. */
+/** How many projects the first page lists. The others are found by typing. */
+const LISTED = 5;
+/** Those that need the user or go on come first. The home sends the newest first, and that order stays among equals. */
+const soonest = (p) => p.yours ? 0 : ["going", "paused", "new", "done"].indexOf(p.state) + 1;
+
+/** All projects in a field to type in. The one that is picked opens. */
+function projectPick(projects) {
+  const pick = el("select", { id: "project", onchange: () => { location.hash = "#/project/" + pick.value; } }, projects.map((p) => el("option", { value: p.id, "data-more": p.client }, p.name)));
+  pick.selectedIndex = -1;
+  return [el("label", { for: "project" }, "Find a project. Type a part of its name or its client's"), finder(pick)];
+}
+
+/** Without a project it is only a word on what one is for. */
 function projectList(o) {
   const add = o.teams.length ? el("div", { class: "buttons" }, button("#/new-project", "New project")) : null;
   if (!o.projects.length) return el("section", {}, el("h2", {}, "Projects"), el("p", {}, "For a goal that takes several teams of one client. You write the steps, and your home starts each one when the steps before it are accepted."), add);
-  return el("section", {}, el("h2", {}, "Projects"), el("ul", {}, o.projects.map((p) => el("li", {},
+  const sorted = o.projects.toSorted((a, b) => soonest(a) - soonest(b)), more = sorted.length > LISTED;
+  return el("section", {}, el("h2", {}, "Projects"), more ? projectPick(sorted) : null, el("ul", {}, sorted.slice(0, LISTED).map((p) => el("li", {},
     el("div", { class: "row" }, el("a", { href: "#/project/" + p.id }, p.name), p.yours ? tag("asking") : tag(...PROJECT[p.state])),
     p.steps ? el("progress", { max: p.steps, value: p.accepted, "aria-label": stepsDone(p.accepted, p.steps) }) : null,
     el("p", { class: "soft" }, stepsDone(p.accepted, p.steps) + " · " + p.client + (p.yours ? " · " + (p.yours === 1 ? "one step needs you" : p.yours + " steps need you") : "")),
-    p.state === "paused" && p.why ? el("p", {}, p.why) : null))), add);
+    p.state === "paused" && p.why ? el("p", {}, p.why) : null))), more ? el("p", { class: "soft" }, LISTED + " of " + sorted.length + " projects are shown. Find the others by name above.") : null, add);
 }
 
 /** What goes on without a step that never started. */
@@ -2157,15 +2170,17 @@ const pages = (w) => pager(w.page, w.pages, async (to) => { workAt = to; await s
 
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
-  const teams = JSON.stringify([o.teams, o.clients, o.projects.length > 0]);
+  const teams = JSON.stringify([o.teams, o.clients]);
   const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
-  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length, o.projects]);
-  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), o.projects.length ? projectList(o) : null, connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
-  // The box to type in stays as it is while the rest is refreshed.
-  if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); }
-  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), work), el("div", { class: "col" }, teamList(o), o.projects.length ? "" : projectList(o), side)); }
-  parts = { teams, work, side, waits, needs };
+  const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length]), listed = JSON.stringify([o.projects, o.teams.length > 0]);
+  const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
+  // Nobody loses what they are typing, neither in the search for a project nor in the box for a request.
+  const keep = parts && parts.projects.isConnected && (parts.listed === listed || (document.activeElement.tagName === "INPUT" && parts.projects.contains(document.activeElement)));
+  const projects = keep ? parts.projects : projectList(o);
+  if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); if (projects !== parts.projects) parts.projects.replaceWith(projects); }
+  else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), projects, work), el("div", { class: "col" }, teamList(o), side)); }
+  parts = { teams, work, side, waits, needs, projects, listed: keep ? parts.listed : listed };
 }
 
 /** Which page the address asks for. form: it isn't redrawn while it is open. */

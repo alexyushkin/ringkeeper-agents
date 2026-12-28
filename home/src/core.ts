@@ -3579,7 +3579,9 @@ export class Core {
     const filling = lead ? undefined : this.teams.filled(t.gets), fills = filling && this.teams.lists.fill(team, filling, `${t.title} ${t.instructions} ${run.request}`, web && this.teams.lists.get(team, filling.id)?.client === true);
     // The user may have closed the list since the job was made.
     if (filling && !web && this.teams.lists.get(team, filling.id)?.client) this.hasClient(t);
-    const lists = this.teams.lists.told(this.teams.lists.all(team).filter((l) => (lead ? !this.proposal(run.id) : this.teams.looks(t.gets).includes(l.id)) && !(web && l.client)));
+    const lists = this.teams.lists.told(this.teams.lists.all(team).filter((l) => (lead ? !this.proposal(run.id) : this.teams.looks(t.gets).includes(l.id)) && !(web && l.client)),
+      // Without them a real lead named companies from the list as finds for later. Before the first job nobody needs them.
+      lead && this.jobsUsed(Number(run.id)) > 0);
     const asked = lead ? this.sql("SELECT question, answer FROM questions WHERE run_id = ? AND answer IS NOT NULL ORDER BY n", run.id).map((q) => ({ question: String(q.question), answer: String(q.answer) })) : [];
     return {
       ...(lead ? { feedback: this.feedback(run.id), asked, asksLeft: ending || limitsOf(run).alone ? 0 : MAX_ASKS - this.asksUsed(run.id), ...(limitsOf(run).alone ? { alone: true as const } : {}), ...(ending ? { ending: { why: ending.note, missing: this.missing(run.id) } } : {}), shelf: this.teams.documents.shelf(Number(run.team_id), this.teams.reads(t.gets)) }

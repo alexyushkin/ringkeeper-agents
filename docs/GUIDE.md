@@ -107,8 +107,8 @@ From top to bottom. Some parts only show when there is something in them.
 | **A line about Ringkeeper Connect** | Only with a second client and no Connect linked. **Don't show this again** closes it for good |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
 | **What your teams learned** | New rules from your own words, with what they change and **Undo**, and suggestions to accept or not. Nothing here holds work up |
-| **Projects** | Each project with how many steps are accepted, and whether one needs you. **New project** |
 | **Ask a team** | The box for a new request. Click the team and type a part of its name or its client's to find another one. It can be marked as urgent. The microphone in the box turns up to two minutes of speech into text in the box, through your own Cloudflare account, which keeps no recording. The home uses at most 30 minutes a day of what Cloudflare gives for free |
+| **Projects** | Up to five projects: first those that need you or go on, with how many steps are accepted. With more than five, type a part of a name or a client's to open any of them. **New project** |
 | **Work** | All work, 10 at a time, the newest first, with how far it is. The numbers below turn the pages |
 | **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename or delete client**, **New client**. A team is renamed and deleted on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |
@@ -306,7 +306,7 @@ A list is a table a team keeps from one piece of work to the next, such as a bak
 
 **News about a row.** A newer source replaces an older one, and the old value stays under **Earlier values**, where you can take it back. If the new source is older or has no date, the row stays as it is and shows both. What you typed or checked is never replaced.
 
-**Looking into it.** Agents ask for the rows they need by any column, and only for lists on their job.
+**Looking into it.** Agents ask for the rows they need by any column, and only for lists on their job. For its answer, the lead also gets the names in the list, the newest 200, but never those of a list with the client's own data.
 
 **The client's own data.** Tick **It can hold the client's own data** if it may. Then members with the web never see its rows, though they can add to it. Once such a list had a row, you can't take the tick away: make a new list instead. If a team has both kinds of members, its page says what could still pass between them.
 
