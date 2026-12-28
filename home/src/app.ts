@@ -154,7 +154,10 @@ async function route(request: Request, settings: Settings, home: Home): Promise<
   if (at === "GET /api/live") return sameOrigin(request) ? home.live(request, "page") : problem("That didn't come from this page.", 403);
   if (request.method !== "GET" && !sameOrigin(request)) return problem("That didn't come from this page.", 403);
 
-  if (at === "GET /api/overview") return json({ ...(await call("overview", undefined, Number(new URL(request.url).searchParams.get("work") ?? 1))), hears: !!settings.hear });
+  if (at === "GET /api/overview") {
+    const asked = new URL(request.url).searchParams;
+    return json({ ...(await call("overview", undefined, Number(asked.get("work") ?? 1), Number(asked.get("show") ?? 0))), hears: !!settings.hear });
+  }
   if (at === "POST /api/hear") {
     if (Number(request.headers.get("Content-Length") ?? 0) > MAX_SOUND) return problem("That's too long. Speak for at most 2 minutes at a time.", 413);
     return json(await hear(await request.text(), settings.hear, (seconds) => call("heard", seconds)));

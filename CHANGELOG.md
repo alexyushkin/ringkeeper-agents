@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.33
+
+- **A shorter list of work.** The first page shows 5 pieces of work instead of 10. Under the list you can choose 5, 10 or 20, and each phone or computer remembers its own choice.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.32
 
 - **Projects stand between Ask a team and Work.** Those that need you or go on come first. With more than five, you find any of them by typing a part of its name or its client's.
