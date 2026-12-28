@@ -70,6 +70,9 @@ const ANY_CHANGE = new RegExp(`\\b(?:${CHANGES.replace(/\b(?:set|start|post|reco
 /** A later sentence such as "Then deletes it." One like "Make several calls" is advice, and "Changes nothing." is fine. */
 const DOES = new RegExp(`^(?:it |this(?: tool| action)? |then |also |afterwards,? )*(?:${CHANGES}|cop(?:ie)|appl(?:ie)|repl(?:ie)|modif(?:ie)|run|make)e?s\\b(?! nothing)`, "i");
 
+/** "Reads a company, its history, and duplicate candidates." There they are things it shows. */
+const DOUBLES = /\bduplicate (?=candidates\b)/gi;
+
 /** What a tool says about itself in words: the first sentence says what it does, the others can only add a change. */
 function wordsSay(about: string): Says {
   // An empty line and an example end a sentence too.
@@ -117,7 +120,9 @@ export interface Shown {
 export function kindOf(t: Shown): "look" | "change" | "never" {
   if (showsKeys(t)) return "never";
   if (runsCode(t.input) || turnsIntoChange(t.input)) return "change";
-  const says = [nameSays(t.name), wordsSay(t.about), marksSay(t.marks), connectSays(t.connect)];
+  const marks = marksSay(t.marks);
+  // Those words count as things only if the tool's own server marks it as one that just looks.
+  const says = [nameSays(t.name), wordsSay(marks === "look" ? t.about.replace(DOUBLES, "") : t.about), marks, connectSays(t.connect)];
   return !says.includes("change") && says.filter((s) => s === "look").length >= 2 ? "look" : "change";
 }
 
@@ -167,6 +172,14 @@ const ADDRESS = ["url", "urls", "uri", "uris", "href", "webhook", "callback"];
 /** It opens an address the AI chooses. That is the web, which an agent with a client's tools never gets: a page could
  * talk it into putting client data into the next address. held: fields that are checked in code before each question. */
 export const opensAddresses = (input: unknown, held: string[] = []) => shapes(input).some(([f, shape]) => named(f, ADDRESS) && !held.includes(f) && !noWords(shape));
+
+/** Where in the input those fields are, such as "sources.url". */
+export function addressPlaces(input: unknown, inside = "", deep = 0): string[] {
+  if (!input || typeof input !== "object" || deep > 12) return [];
+  if (Array.isArray(input)) return input.flatMap((v) => addressPlaces(v, inside, deep + 1));
+  return Object.entries(input).flatMap(([k, v]) => k !== "properties" || !v || typeof v !== "object" ? addressPlaces(v, inside, deep + 1)
+    : Object.entries(v).flatMap(([f, shape]) => [...(named(f, ADDRESS) && !noWords(shape) ? [inside + f] : []), ...addressPlaces(shape, `${inside}${f}.`, deep + 1)]));
+}
 
 /** Its name sounds like an ID, but it says that it takes an address too, such as "The ID or URL of the page". */
 export const quietAddresses = (input: unknown, held: string[] = []): string[] => [...new Set(shapes(input).filter(([f, shape]) => {
