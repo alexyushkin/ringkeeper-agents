@@ -8,7 +8,7 @@ The rule behind all of them: **everything about work belongs to exactly one team
 |---|---|---|
 | settings | Version, sign-in protection, the locked keys for the home's own work, their limits and what each has spent, the notes about AI models as they were last read, and which lines about them were closed | the home |
 | helpers | Each computer, its hashed key or pairing code, its AIs, the models they have, what is wrong with them, since when and when that is tried again, and which are out of capacity until when | the home |
-| clients | A client or project. The user's own work is one too | the home |
+| clients | A client. The user's own work is one too | the home |
 | teams | Name, limits and the AIs it may use. A client can have several teams | one client |
 | agents | One row per version of each agent: instructions, level, main AI and its backups in order, with the model and effort chosen for each, and whether it can make pictures. An agent keeps its number for good | one team |
 | runs | One request, its limits, time worked and waited, status and answer. While work that stopped early waits for its last answer, also why it stopped | one team |
@@ -66,10 +66,13 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | list_rows | One thing in it: the value that counts in each column, with its mark, source and dates. Of a deleted one, only what tells that it was there | one list | 0.1.18 |
 | list_values | What was in a column before, and what another source says | one row | 0.1.18 |
 | list_pairs | Two rows that may be the same thing, and what the user answered | one list | 0.1.18 |
+| projects | A goal for several teams of one client, its limits, and what is paused | one client | 0.1.30 |
+| steps | One step: its team, the task, when it counts as done, what it waits for, the work it has now, and who accepted it | one project | 0.1.30 |
+| step_tries | Each time a step was started, and what came along from the steps before it | one step | 0.1.30 |
 
 Saving a home to a file adds no table, and neither does the home's own work: to the tables it is one more computer, without a key of its own. How far restoring is, is one line in settings.
 
-That is 40, twenty-six more than in the step 0 report. "rules" takes the place of "memory". The new ones:
+That is 43, twenty-nine more than in the step 0 report. "rules" takes the place of "memory". The new ones:
 
 - **clients**, because several teams can belong to one client, and sharing depends on it. A name typed into each team could differ by a letter.
 - **skills**, because an agent has several, each with its own versions.

@@ -9,7 +9,7 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 17;
+export const DATA = 18;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
@@ -43,6 +43,9 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "list_values", key: ["team_id", "list_id", "row_id", "n"], rest: ["column_id", "what", "cell", "run_id", "at"] },
   { table: "list_rows", key: ["team_id", "list_id", "id"], rest: ["cells", "same_key", "name_key", "reviewed", "into_row", "removed", "run_id", "version", "changed_at"], few: 50 },
   { table: "lists", key: ["team_id", "id"], rest: ["name", "columns", "by_column", "kind", "country", "client", "removed", "version", "made_at"] },
+  { table: "step_tries", key: ["step_id", "n"], rest: ["run_id", "details", "from_runs", "note", "at"], few: 10 },
+  { table: "steps", key: ["id"], rest: ["project_id", "place", "title", "request", "done_when", "team_id", "needs", "by_reviewer", "run_id", "accepted_at", "accepted_by", "note", "heard", "removed"], few: 20 },
+  { table: "projects", key: ["id"], rest: ["client_id", "name", "goal", "minutes", "questions", "held", "removed", "made_at", "started_at"] },
   { table: "schedules", key: ["id"], rest: ["team_id", "request", "picked", "last_run", "skipped", "made_at"] },
   { table: "arrivals", key: ["start_id", "n"], rest: ["mark", "details", "at", "run_id", "began_at"], few: 20 },
   // Without the link's key: the old home's link must not start work here too.
@@ -65,11 +68,12 @@ const SET: Record<string, (now: number, r: Row) => Row> = {
   helpers: () => ({ status: "removed" }),
   schedules: () => ({ next_at: null }),
   starts: () => ({ paused: 1, key_hash: null }),
+  projects: () => ({ paused: 1, why: "This home was restored from a file. The other home may have gone on with this project, so look at its steps before you let it go on." }),
   google: (now, r) => ({ key: "", dropped: 1, gone_at: r.gone_at ?? now }),
 };
 /** These hold lists or fields. A broken one would stop the whole home from opening. */
 const PARSED = new Set(["runs.limits", "teams.limits", "tasks.failed_on", "tasks.gets", "tasks.waits_for", "progress.item", "results.data", "actions.details", "looks.input", "proposals.data",
-  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden", "agent_accounts.off", "accounts.actions", "accounts.news", "agents.backups", "teams.ais", "lists.columns", "list_rows.cells", "list_values.cell"]);
+  "rules.code", "schedules.picked", "agent_tools.tools", "agent_asks.tools", "ties.helpers", "uses.hidden", "agent_accounts.off", "accounts.actions", "accounts.news", "agents.backups", "teams.ais", "lists.columns", "list_rows.cells", "list_values.cell", "projects.held", "steps.needs", "steps.heard", "step_tries.from_runs"]);
 
 /** About how much goes into one part. */
 const PART = 400_000;
@@ -167,6 +171,9 @@ export class SavedHome {
     for (const t of ["rules", "documents", "list_rows", "list_values"]) this.raw(`UPDATE ${t} SET run_id = NULL WHERE run_id NOT IN (SELECT id FROM runs)`);
     // What still waited in line: the other home may have begun it since.
     this.raw("DELETE FROM arrivals WHERE run_id IS NULL OR run_id NOT IN (SELECT id FROM runs) OR start_id NOT IN (SELECT id FROM starts)");
+    // A step whose work began, or was accepted, while the file was being saved is as it was before.
+    this.raw(`DELETE FROM ${gone("step_tries", "run_id", "runs")}`);
+    this.raw("UPDATE steps SET run_id = NULL, accepted_at = NULL, accepted_by = NULL WHERE run_id NOT IN (SELECT id FROM runs)");
     this.raw("UPDATE schedules SET last_run = NULL WHERE last_run NOT IN (SELECT id FROM runs)");
   }
 }

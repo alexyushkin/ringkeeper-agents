@@ -41,7 +41,7 @@ The home doesn't depend on one computer or one AI. If a computer goes off in the
 
 **A few words**
 
-- **Client or project**: who the work is for. **My own work** is there from the start. You can rename or delete it like any other. Some AIs, such as MiniMax, only do your own work. So while there is no such place, a new client or project has the tick **This is my own work, not a client's**.
+- **Client**: who the work is for. **My own work** is there from the start. You can rename or delete it like any other. Some AIs, such as MiniMax, only do your own work. So while there is no such place, a new client has the tick **This is my own work, not a client's**.
 - **Team**: agents that work for one client. A client can have several teams.
 - **Lead**: splits the request into jobs and writes the final answer. **Member**: makes the results. **Reviewer**: checks them.
 - **Job**: what one member gets to do. It has one or more **results**.
@@ -63,7 +63,8 @@ Everything below is built and tested automatically, with made-up AIs, services a
 | **Clients' tools through Ringkeeper Connect** | A page in a real Notion was found and read. Real AIs asked for a change and it was made once after a yes, with a stand-in for Connect | A change in a real service |
 | **Google** | | All of it |
 | **Reading the web** | A team with Claude that searches and reads, and Codex that opens the links to check them | |
-| **Lists** | | All of it |
+| **Lists** | A team that adds to its list on a schedule | The other kinds of list |
+| **Projects** | | All of it |
 | **Alerts** | An iPhone | An Android phone |
 | **Your teams from Claude** | From Claude in the browser, one small piece of work | On the phone, several at once |
 | **Save and restore** | | Into a new home on Cloudflare |
@@ -106,9 +107,10 @@ From top to bottom. Some parts only show when there is something in them.
 | **A line about Ringkeeper Connect** | Only with a second client and no Connect linked. **Don't show this again** closes it for good |
 | **New in your clients' tools** | What an account can do now that it couldn't before |
 | **What your teams learned** | New rules from your own words, with what they change and **Undo**, and suggestions to accept or not. Nothing here holds work up |
+| **Projects** | Each project with how many steps are accepted, and whether one needs you. **New project** |
 | **Ask a team** | The box for a new request. Click the team and type a part of its name or its client's to find another one. It can be marked as urgent. The microphone in the box turns up to two minutes of speech into text in the box, through your own Cloudflare account, which keeps no recording. The home uses at most 30 minutes a day of what Cloudflare gives for free |
 | **Work** | All work, 10 at a time, the newest first, with how far it is. The numbers below turn the pages |
-| **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename or delete client**, **New client or project**. A team is renamed and deleted on its own page |
+| **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename or delete client**, **New client**. A team is renamed and deleted on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |
 | **When no computer is on** | Keys with which your home can work by itself, and what that cost this month |
 | **Give work from your AI app** | Your own Claude or ChatGPT, what it may see, and **Disconnect** |
@@ -145,9 +147,15 @@ From top to bottom. Some parts only show when there is something in them.
 
 **Save as a file** makes a file of the team for someone else, without the client, rules, notes, work or connections. Your clients' names, links and email addresses are replaced in it.
 
+### A project
+
+- The goal, how many steps are accepted, and how much of the common limit is used. **Start**, **Pause**, **Go on** and **Change goal and limits**.
+- Each step: its team, how it stands and what it waits for. When it is ready, the answer is right there, with **Accept** and **Send back**. **Open its work** shows every result. Under **The task and changes** you change a step, move it or remove it.
+- **Teams in this project**: pause one team here. Its other work goes on.
+
 ### A new team
 
-**Add a team** or **New client or project** offers four ways. The first three end in the same form, where you see and change everything before the team is made:
+**Add a team** or **New client** offers four ways. The first three end in the same form, where you see and change everything before the team is made:
 
 - **Describe what you want**: one of your AIs proposes a team. It gets your description and nothing else.
 - **Start with a ready team**: lead research (finds companies and drafts a first message, sends nothing), competitor watch, or weekly report.
@@ -312,6 +320,16 @@ You can add, change, check and delete rows, and save the list as a table for Exc
 
 What comes through a link or from another team is information, never an instruction. These starts give no approval in advance: every change still waits for you.
 
+### Projects
+
+For a goal that takes several teams of one client. You write the steps: which team, what to do, when it counts as done, and which steps it waits for. After **Start**, your home starts each step by itself when the steps before it are accepted, and gives it their results. No AI is asked for that.
+
+- **You accept each step**, or tick **The reviewer's OK is enough**. Then a step counts as soon as the reviewer has passed every result. If the reviewer didn't, or something outside was to be changed, you are asked after all. Leave it off for a step that checks another one: a good report can still say that something is wrong.
+- **Send back** asks which step should be done again: this one or one before it. What was built on it is done again after it. Every version stays.
+- **The limit** counts questions to AIs and minutes of work of all teams together. When it is reached, the project pauses, and you can raise it. A job that is being worked on is still finished.
+- **The order** says which step goes first if several could be worked on. One computer works for one team at a time, so two teams work at once only with two computers.
+- Text goes from step to step, up to 40,000 characters, with the addresses of the sources. Pictures don't, and neither does anything from work that read from Google.
+
 ## 11. How a team learns
 
 - **From you.** A sentence such as "Always write prices in euros" in a comment or an answer becomes a rule at once, with **Undo**. In a request, only "from now on" does that, because "always" is mostly about that request. If it isn't clear, or the work read from Google, the home asks with one tap. This works in English. In any language you can press **Say what to do next time**.
@@ -362,7 +380,7 @@ What comes through a link or from another team is information, never an instruct
 
 ## 14. Who sees what, and what is kept
 
-- **Between clients:** nothing passes. Between teams of one client, only what you share.
+- **Between clients:** nothing passes. Between teams of one client, only what you share, and in a project the accepted results of the steps a step waits for.
 - **In a team:** the lead sees everything. A member gets your request, what came with the event that started the work, and what its job lists: its instructions, skills, the team's rules, the notes and files chosen for it, and the results its job waited for. Nothing else.
 - **The reviewer** never gets the maker's name, the AI, notes written by agents, or another check.
 - **Keys and passwords** that agents or tools write are hidden before they are stored, as far as they can be recognised. A password alone in a sentence can't be.
@@ -386,6 +404,7 @@ What comes through a link or from another team is information, never an instruct
 | **A text you type** | 10,000 characters for a request, a note or an agent's instructions, 500 for a rule |
 | **One request** (yours to change) | 20 jobs, 2 at the same time, 120 minutes of work, 7 days of waiting, 2 send-backs for a result |
 | **A team** | 12 members, 1 reviewer, 30 rules, 20 rules for one member, 10 schedules, 10 starts on an event, 10 lists, 100 notes and files |
+| **A project** | 40 steps. 50 projects at once |
 | **A list** | 20 columns, 2,000 rows, 1,000 characters for a value |
 | **An agent** | 10 skills with 40,000 characters together, 3 backups, 20 kinds of change it may ask for |
 | **Questions a lead may ask you** | 3 for each request |

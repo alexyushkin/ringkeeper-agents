@@ -110,11 +110,21 @@ Borrow:
 
 Added by the owner on December 24, 2026.
 
-- A client or project can have several teams. Teams never see each other's tasks, results, files, notes or memory. The user can share chosen notes or files between teams of the same client, never across clients.
+- A client can have several teams. Teams never see each other's tasks, results, files, notes or memory. The one exception is a project, below. The user can share chosen notes or files between teams of the same client, never across clients.
 - Inside a team, each agent keeps only its own connections. What each one sees is in the next section.
 - Each agent has its own skills: reusable written instructions, versioned like its main instructions and usable on any supported AI. A skill never adds access.
 - Copying an agent to another team copies its instructions and skills, never its memory, data or connections.
 - Include this in the M1 table design, build it in M2, and add tests that one team can't read another's data, including when both run on the same helper.
+
+### Projects with several teams
+
+Added by the owner on December 28, 2026.
+
+- A project has several teams of one client working toward one goal, with steps, what each step waits for, when it counts as done, how far it is, and one budget for all.
+- The home moves steps along by fixed rules. A step gets the accepted results of the steps it waits for, and nothing else of the other teams.
+- The user accepts a step, or allows that the reviewer's OK is enough for it. A change outside always needs the user.
+- The user can send a step back, change the order, and pause the project or a team in it.
+- An agent that leads a project comes only after real teams have tried this.
 
 ### What each agent sees, and learning
 
