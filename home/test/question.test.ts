@@ -17,6 +17,13 @@ test("a member and the lead are told how long a text may be, with room to spare"
   assert.match(question(lead), /split it by part or by question into several results/);
 });
 
+// A real request listed nine things. The lead gave each to a job of its own, and three of the first eight members did all nine.
+test("a member and the reviewer hear that the rest of the request is for other jobs", () => {
+  assert.match(question(member), /Do only your job: the lead gives the rest to other jobs/);
+  assert.match(question(review), /never send a result back because that is missing/);
+  assert.doesNotMatch(question(lead), /for other jobs|to other jobs/);
+});
+
 // A real team allowed 12,000 characters. Its member also heard 15,000, wrote about 13,600 three times, and the user had to decide.
 test("the user's own limit for a text takes the place of the usual one", () => {
   for (const b of [{ ...member, longest: 12_000 }, { ...lead, longest: 12_000 }]) assert.match(question(b), /at most 12,000 characters, so aim for about 9,600/);

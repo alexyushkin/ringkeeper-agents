@@ -306,7 +306,7 @@ A list is a table a team keeps from one piece of work to the next, such as a bak
 
 **News about a row.** A newer source replaces an older one, and the old value stays under **Earlier values**, where you can take it back. If the new source is older or has no date, the row stays as it is and shows both. What you typed or checked is never replaced.
 
-**Looking into it.** Agents ask for the rows they need by any column, and only for lists on their job.
+**Looking into it.** Agents ask for the rows they need by any column, and only for lists on their job. For its answer, the lead also gets the names in the list, the newest 200, but never those of a list with the client's own data.
 
 **The client's own data.** Tick **It can hold the client's own data** if it may. Then members with the web never see its rows, though they can add to it. Once such a list had a row, you can't take the tick away: make a new list instead. If a team has both kinds of members, its page says what could still pass between them.
 

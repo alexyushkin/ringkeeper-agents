@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.32
+
+- **The lead knows what is in your list.** When it wrote its answer, it could name a company as a find for later that was in the team's list already. Now it gets the names in the list and says that it is there. Of a list with the client's own data it still gets no names.
+- **Members keep to their own job.** With a request that lists several things, some members did the whole list instead of their part. Now each one hears that the rest is for other jobs, and the reviewer sends nothing back for that.
+
+Update both your home and the app on your computers.
+
 ## 0.1.31
 
 - **Cancel a step that hasn't started.** Each step of a project that hasn't started has its own button now, **Cancel this step**. Before, it was hidden under **The task and changes**, and it didn't work when another step waited for that one. Now the steps after it go on without it.

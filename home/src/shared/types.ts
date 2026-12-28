@@ -64,6 +64,8 @@ export interface JobList {
   by: string;
   /** It can hold the client's own data, so no member with the web gets any of it. */
   client?: true;
+  /** For the lead's answer: the first column of each row, the newest first. Never of a list with the client's data. */
+  names?: string[];
 }
 
 /** The list whose rows a job makes: one for each result. */

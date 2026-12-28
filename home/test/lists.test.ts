@@ -528,6 +528,26 @@ describe("the lead's answer", () => {
     assert.equal(lead.lists![0].rows, 2);
   });
 
+  // A real lead named four companies as finds for later that had been in the list for days: only the member had been told.
+  test("it knows what is in the list already, but not of a list with the client's data", () => {
+    const orders = addList({ name: "Orders", client: true });
+    core.edit("save-row", { team, list: orders, cells: { 1: "Secret Mill" } });
+    core.edit("save-row", { team, list, cells: { 1: "Old Mill", 2: "old-mill.example" } });
+    ask();
+    const plan = next()!;
+    assert.ok(plan.lists!.every((l) => l.names === undefined), "nobody needs them before the first job");
+    give(plan, { member: "Mia", title: "Find mills", list });
+    const j = next()!;
+    save(j, found({ Name: "Rye House", Website: "rye-house.example" }));
+    finish(j);
+    const answer = next()!;
+    assert.deepEqual(answer.lists!.map((l) => l.names), [["Rye House", "Old Mill"], undefined]);
+    const asked = question(briefFor(answer));
+    assert.match(asked, /Never call one of these a find for later/);
+    assert.match(asked, /Old Mill/);
+    assert.doesNotMatch(asked, /Secret Mill|the newest only/);
+  });
+
   // A real lead wrote "phone not found" for five companies whose phones were in the list.
   test("it gets the values of each row, and hears which are assumed or weren't found", () => {
     const j = job({ items: 1 });

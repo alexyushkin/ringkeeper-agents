@@ -167,9 +167,13 @@ export class Lists {
     return r && listOf(r);
   }
 
-  /** What an agent is told about the lists it may ask. */
-  told(lists: List[]): JobList[] {
-    return lists.map((l) => ({ n: l.id, name: l.name, columns: l.columns.map((c) => c.name), rows: this.count(l), by: nameOf(l, l.by), ...(l.client ? { client: true as const } : {}) }));
+  /** What an agent is told about the lists it may ask. names: also what is in those without the client's data. */
+  told(lists: List[], names = false): JobList[] {
+    return lists.map((l) => ({ ...(names && !l.client ? { names: this.names(l) } : {}), n: l.id, name: l.name, columns: l.columns.map((c) => c.name), rows: this.count(l), by: nameOf(l, l.by), ...(l.client ? { client: true as const } : {}) }));
+  }
+
+  private names(l: List): string[] {
+    return this.live(l).toReversed().map((r) => cellsOf(r)[l.columns[0].id]).filter(has).slice(0, MAX_ALREADY).map((c) => c.text.slice(0, 200));
   }
 
   filling = (l: List): Filling => ({ id: l.id, columns: l.columns.map((c) => [c.id, c.name]) });
