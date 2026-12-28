@@ -2853,15 +2853,17 @@ export class Core {
     return this.counted.n;
   }
 
-  overview(online: number[] = [], page = 1): Overview {
+  /** size: how many pieces of work are on a page. Anything but one of the choices counts as the first. */
+  overview(online: number[] = [], page = 1, size: number = WORK_SHOWN[0]): Overview {
     const now = this.now();
     const filling = this.restoring();
     if (filling) this.counted = null;
     if (filling) return { now, restoring: { done: filling.next, parts: filling.parts, savedAt: filling.savedAt }, needs: [], ais: [], clients: [], teams: [], projects: [], runs: [], work: { page: 1, pages: 1, open: 0 }, helpers: [], own: null, ownAis: [], phones: [], claude: [], learned: [], accounts: [], connect: { linked: false, closed: true } };
     const helpers = this.sql("SELECT * FROM helpers WHERE status = 'paired' ORDER BY id").filter((h) => Number(h.id) !== this.own()?.id);
     const needs = this.needs();
-    const pages = Math.max(1, Math.ceil(this.countWork() / WORK_SHOWN)), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), pages) : 1;
-    const found = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.status <> 'deleted' ORDER BY r.id DESC LIMIT ? OFFSET ?", WORK_SHOWN, (at - 1) * WORK_SHOWN);
+    const show = WORK_SHOWN.find((n) => n === size) ?? WORK_SHOWN[0];
+    const pages = Math.max(1, Math.ceil(this.countWork() / show)), at = Number.isInteger(page) ? Math.min(Math.max(page, 1), pages) : 1;
+    const found = this.sql("SELECT r.*, t.name AS team FROM runs r JOIN teams t ON t.id = r.team_id WHERE r.status <> 'deleted' ORDER BY r.id DESC LIMIT ? OFFSET ?", show, (at - 1) * show);
     return {
       now, restoring: null, needs, ais: this.teams.ais(),
       clients: this.sql("SELECT * FROM clients WHERE removed = 0 ORDER BY own DESC, name").map((c) => ({ id: Number(c.id), name: String(c.name), own: !!c.own })),
@@ -3677,10 +3679,10 @@ const wrongAnswer = (t: Row): { wrong: string } | null => {
 };
 const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do === "answer";
 
-/** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
-/** So many pieces of work are on one page of the list. */
-export const WORK_SHOWN = 10;
+/** So many pieces of work can be on one page of the list. The first counts until the user chooses another. */
+export const WORK_SHOWN = [5, 10, 20];
 const WORK_OVER = "It wasn't made, because the work was over.";
+/** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";
 /** Work that waits for the last answer, and nobody is writing it. Followed by a comparison with its time. */
 const ENDS_ALONE = "status = 'working' AND ending IS NOT NULL AND id NOT IN (SELECT run_id FROM tasks WHERE status = 'working') AND json_extract(ending, '$.until')";

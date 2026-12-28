@@ -866,7 +866,7 @@ The first work given from Claude asked for five subject lines, and the lead made
 - **What stays:** rules and notes the team kept, without saying where they're from. Files the user saved earlier still hold the work.
 - **The numbers of the work and its jobs stay taken**, with nothing readable left in them. Otherwise the next work could get the same number, and a result that a computer sends late would end up in it.
 - **That a change was made stays known**, without its details, so the user is still told if the same one is asked for again. The change itself isn't undone.
-- **The list shows 10 at a time, the newest first.** Since 0.1.28 the numbers of the pages are below it. Counting all the work there ever was each time would use up the day's free limit in a home with a lot of it, so the home remembers the number and counts only what is new. A team's list shows 20 rows at a time.
+- **The list shows 5 at a time, the newest first, or 10 or 20 if the user chooses that.** The browser remembers the choice and not the home, so a phone can show fewer than a computer. Since 0.1.28 the numbers of the pages are below it. Counting all the work there ever was each time would use up the day's free limit in a home with a lot of it, so the home remembers the number and counts only what is new. A team's list shows 20 rows at a time.
 
 ## The real run of M2
 

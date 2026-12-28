@@ -11,6 +11,8 @@ import { PASSWORD, plainHome } from "./local-home.ts";
 import { testHome } from "./memory.ts";
 import type { TestHome } from "./memory.ts";
 
+const FIVE = WORK_SHOWN[0];
+
 const LIST = "airtable__list_orders", UPDATE = "airtable__update_order", MAIL = "mail__search_threads";
 /** Stands in every text of the work that is deleted. */
 const SECRET = "BLUEBERRY";
@@ -200,24 +202,27 @@ describe("deleting a piece of work", () => {
     assert.ok(core.runPage(w.run));
     assert.equal((await send("POST", path, { ...same, ...me }, "{}")).status, 200);
     assert.equal((await send("GET", `/api/runs/${w.run}`, me)).status, 404);
-    for (let i = 0; i < WORK_SHOWN + 1; i++) core.ask(team, `Number ${i}`, `page-by-page-${i}`);
+    for (let i = 0; i < FIVE + 1; i++) core.ask(team, `Number ${i}`, `page-by-page-${i}`);
     const page = async (query: string) => (await (await send("GET", `/api/overview${query}`, me)).json()) as Overview;
-    assert.deepEqual([(await page("")).runs.length, (await page("?work=2")).runs.map((r) => r.request)], [WORK_SHOWN, ["Number 0"]]);
+    assert.deepEqual([(await page("")).runs.length, (await page("?work=2")).runs.map((r) => r.request)], [FIVE, ["Number 0"]]);
     for (const odd of ["?work=-1", "?work=x", "?work=1.5", "?work=0"]) assert.equal((await page(odd)).work.page, 1, odd);
     assert.deepEqual((await page("?work=999999999")).runs.map((r) => r.request), ["Number 0"], "the last page there is");
+    // The user chooses how many are on a page. Anything else counts as the usual number.
+    assert.deepEqual([(await page("?show=10")).runs.length, (await page("?show=10")).work.pages], [FIVE + 1, 1]);
+    for (const odd of ["?show=1000000", "?show=0", "?show=x", "?show=-5"]) assert.equal((await page(odd)).runs.length, FIVE, odd);
   });
 });
 
 test("the list of work comes a page at a time, the newest first", () => {
-  const ids = Array.from({ length: WORK_SHOWN * 2 + 3 }, (_, i) => core.ask(team, `Number ${i}`, `number-${i}`.padEnd(12, "x")).id).toReversed();
+  const ids = Array.from({ length: FIVE * 2 + 3 }, (_, i) => core.ask(team, `Number ${i}`, `number-${i}`.padEnd(12, "x")).id).toReversed();
   const page = (n: number) => { const o = core.overview([], n); return [o.runs.map((r) => r.id), o.work.page, o.work.pages, o.work.open]; };
-  assert.deepEqual(page(1), [ids.slice(0, WORK_SHOWN), 1, 3, ids.length]);
-  assert.deepEqual(page(2), [ids.slice(WORK_SHOWN, WORK_SHOWN * 2), 2, 3, ids.length]);
-  assert.deepEqual(page(3), [ids.slice(WORK_SHOWN * 2), 3, 3, ids.length]);
+  assert.deepEqual(page(1), [ids.slice(0, FIVE), 1, 3, ids.length]);
+  assert.deepEqual(page(2), [ids.slice(FIVE, FIVE * 2), 2, 3, ids.length]);
+  assert.deepEqual(page(3), [ids.slice(FIVE * 2), 3, 3, ids.length]);
   // One is gone from the first page, so the next one moves up.
   core.stop(ids[0]);
   core.deleteRun(ids[0]);
-  assert.deepEqual(page(1), [ids.slice(1, WORK_SHOWN + 1), 1, 3, ids.length - 1]);
+  assert.deepEqual(page(1), [ids.slice(1, FIVE + 1), 1, 3, ids.length - 1]);
   // The last page is empty now, so the one before is shown. New work is counted too.
   for (const id of ids.slice(1, 4)) { core.stop(id); core.deleteRun(id); }
   assert.deepEqual(page(3).slice(1), [2, 2, ids.length - 4]);
