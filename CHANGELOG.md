@@ -4,6 +4,7 @@ The section of a version is shown in your home when that version is ready, so it
 
 ## 0.1.32
 
+- **Projects stand between Ask a team and Work.** Those that need you or go on come first. With more than five, you find any of them by typing a part of its name or its client's.
 - **The lead knows what is in your list.** When it wrote its answer, it could name a company as a find for later that was in the team's list already. Now it gets the names in the list and says that it is there. Of a list with the client's own data it still gets no names.
 - **Members keep to their own job.** With a request that lists several things, some members did the whole list instead of their part. Now each one hears that the rest is for other jobs, and the reviewer sends nothing back for that.
 
