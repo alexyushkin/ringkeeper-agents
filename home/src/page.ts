@@ -103,7 +103,7 @@ button.main{background:var(--main);border-color:var(--main);color:var(--card);fo
 button.quiet{border-color:transparent;color:var(--soft)}
 button:disabled{opacity:.5;cursor:default}
 a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
-.soft{color:var(--soft);font-size:.9rem}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.soft{color:var(--soft);font-size:.9rem}.pages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25rem;margin-top:.75rem}.pages button{min-width:2.25rem;padding-left:.3rem;padding-right:.3rem}.pages [aria-current]{border-color:var(--main);color:var(--main);font-weight:700}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
 .tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit,.tag.changing,.tag.approved,.tag.started{color:var(--warn)}.tag.stuck,.tag.asking,.tag.user,.tag.back,.tag.asked,.tag.unsure,.tag.failed{color:var(--bad)}.tag.checking{color:var(--main)}
 .problem{background:var(--card);border:1px solid var(--bad);border-left-width:5px;border-radius:8px;padding:.6rem .8rem;margin:1rem}
 .narrow .problem{margin:0 0 1rem}
@@ -1079,8 +1079,25 @@ function rowItem(l, r) {
       el("button", { class: "quiet", "aria-label": "Delete the row " + name, onclick: ask("Delete the row \u201c" + name + "\u201d? It can't be undone, and your team won't add it again.", () => send("remove-row", {})) }, "Delete"))));
 }
 
+/** The first page, the last one, and those around this one. null: some are left out there. One alone is never left out. */
+const pageNumbers = (at, of, near) => {
+  const all = [];
+  for (let n = 1; n <= of; n++) if (n === 1 || n === of || Math.abs(n - at) <= near) {
+    const before = all.at(-1) || 0;
+    if (n - before === 2) all.push(n - 1);
+    else if (n - before > 2) all.push(null);
+    all.push(n);
+  }
+  return all;
+};
+function pager(at, of, go) {
+  if (of < 2) return null;
+  const to = (n, text, label) => el("button", { disabled: n < 1 || n > of, "aria-label": label, "aria-current": n === at ? "page" : null, onclick: () => { if (n !== at) return go(n); } }, text);
+  return el("nav", { class: "pages", "aria-label": "Pages" }, to(at - 1, "‹", "Previous page"), pageNumbers(at, of, window.innerWidth < 600 ? 1 : 2).map((n) => n ? to(n, String(n), "Page " + n + " of " + of) : el("span", { class: "soft" }, "…")), to(at + 1, "›", "Next page"));
+}
+
 function listPage(l) {
-  const back = "#/team/" + l.team.id, at = back + "/list/" + l.id, pagesOf = Math.max(1, Math.ceil(l.matching / 50));
+  const back = "#/team/" + l.team.id, at = back + "/list/" + l.id;
   moved(l.pairs.map(pairKey));
   const go = (more) => async () => { Object.assign(rowsLook, more()); await show(); };
   const typing = document.activeElement && document.activeElement.id === "rows-has", typed = typing ? document.activeElement.value : rowsLook.has;
@@ -1093,10 +1110,10 @@ function listPage(l) {
     el("section", {}, el("h1", {}, l.name), el("p", { class: "soft" }, "List of " + l.team.name + ", for " + l.team.client + " · " + plural(l.rows, "row") + (l.client ? " · holds the client's data, so members who read the web never see its rows" : "")),
       el("div", { class: "buttons" }, button(at + "/row/new", "Add a row"), button(at + "/change", "Change the list"), l.rows ? el("a", { class: "button", href: "/api/teams/" + l.team.id + "/lists/" + l.id + "/file", download: "" }, "Save as a table (CSV)") : null, button(back, "Back to the team"))),
     l.pairs.length ? el("section", {}, el("h2", {}, "Needs you (" + l.pairs.length + ")"), l.pairs.map((p) => pairBox(p))) : "",
-    el("section", {}, el("h2", {}, "Rows"),
+    el("section", { id: "rows" }, el("h2", {}, "Rows"),
       l.rows ? [el("label", { for: "rows-has" }, "Find"), box, el("label", { for: "rows-only" }, "Show"), which] : null,
       l.shown.length ? el("ul", {}, l.shown.map((r) => rowItem(l, r))) : el("p", {}, l.rows ? "Nothing fits." : "None yet. Ask the team to find something for this list, or add a row yourself."),
-      pagesOf > 1 ? el("div", { class: "row" }, el("button", { disabled: l.page === 1, onclick: go(() => ({ page: l.page - 1 })) }, "Newer"), el("span", { class: "soft" }, "Page " + l.page + " of " + pagesOf), el("button", { disabled: l.page === pagesOf, onclick: go(() => ({ page: l.page + 1 })) }, "Older")) : null));
+      pager(l.page, l.pages, async (page) => { await go(() => ({ page }))(); const top = document.getElementById("rows"); if (top) top.scrollIntoView(); })));
   if (typing) box.focus();
 }
 
@@ -2018,11 +2035,7 @@ function restoredPage(r) {
 }
 
 /** The list of work, a page at a time. The heading comes back into view, because the pages aren't equally long. */
-function pages(w) {
-  if (w.page === 1 && !w.more) return null;
-  const go = (to) => async () => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); };
-  return el("div", { class: "row" }, el("button", { disabled: w.page === 1, onclick: go(w.page - 1) }, "Newer"), el("span", { class: "soft" }, "Page " + w.page), el("button", { disabled: !w.more, onclick: go(w.page + 1) }, "Older"));
-}
+const pages = (w) => pager(w.page, w.pages, async (to) => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); });
 
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
@@ -2115,8 +2128,8 @@ function pageFor(hash) {
   if (hash === "#/updates") return { form: true, load: () => api("updates"), draw: updatesPage };
   return { load: async () => {
     const at = workAt, [o, updates] = await Promise.all([api("overview?work=" + at), api("updates")]);
-    // The last one on this page was deleted. Two loads can find that out at the same time, and go back only one page.
-    if (at > 1 && !o.runs.length) { workAt = at - 1; return pageFor(hash).load(); }
+    // The last one on this page was deleted, so it is the page before now.
+    if (workAt === at) workAt = o.work.page;
     return { ...o, updates };
   }, draw: homeView };
 }

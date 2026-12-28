@@ -542,6 +542,12 @@ describe("the lead's answer", () => {
   });
 });
 
+test("the list's page shows 20 rows at a time, and finding looks through all of them", () => {
+  for (let i = 1; i <= 45; i++) core.edit("save-row", { team, list, cells: { 1: `Mill ${i}`, 2: `mill-${i}.example` } });
+  const at = (look = {}) => { const p = page(look); return [p.shown.length, p.shown[0]?.cells[1].text, p.page, p.pages, p.matching]; };
+  assert.deepEqual([at(), at({ page: 3 }), at({ page: 9 }), at({ has: "mill 7" })], [[20, "Mill 45", 1, 3, 45], [5, "Mill 5", 3, 3, 45], [5, "Mill 5", 3, 3, 45], [1, "Mill 7", 1, 1, 1]]);
+});
+
 describe("agents ask for rows", () => {
   const q = (j: Job, where: { column: string; has: string }[], from?: number) => core.rows(helper, { job: j.id, handover: j.handover, list, where, from });
   test("by any column, and get only what fits, a page at a time", () => {

@@ -32,7 +32,7 @@ const MAX_KEPT = 60;
 /** With how many others of the same name a new row is compared by the user. */
 const MAX_PAIRS = 3;
 /** What the page shows at once, and what an agent gets at once. */
-export const ROWS_SHOWN = 50;
+export const ROWS_SHOWN = 20;
 const ROWS_ASKED = 50;
 const ROWS_TEXT = 20_000;
 
@@ -115,6 +115,7 @@ export interface ListPage extends ListLine {
   /** Those that fit what was looked for, the newest first, one page of them. */
   shown: ShownRow[];
   page: number;
+  pages: number;
   matching: number;
   counts: Record<Only, number>;
   pairs: Pair[];
@@ -444,7 +445,7 @@ export class Lists {
     const pages = Math.max(1, Math.ceil(fits.length / ROWS_SHOWN)), page = Math.min(pages, Math.max(1, Math.trunc(Number(look.page)) || 1));
     const { team: _, ...line } = l;
     return {
-      ...line, rows: rows.length, team: { id: team, name: String(t.name), client: String(t.client) }, countries: COUNTRIES, page, matching: fits.length, pairs,
+      ...line, rows: rows.length, team: { id: team, name: String(t.name), client: String(t.client) }, countries: COUNTRIES, page, pages, matching: fits.length, pairs,
       counts: Object.fromEntries((Object.keys(is) as Only[]).map((k) => [k, rows.filter(is[k]).length])) as Record<Only, number>,
       shown: fits.slice((page - 1) * ROWS_SHOWN, page * ROWS_SHOWN).map(({ r, cells }) => ({
         id: Number(r.id), version: Number(r.version), cells: Object.fromEntries(Object.entries(cells).filter(([c]) => l.columns.some((x) => String(x.id) === c)).map(([c, cell]) => [c, shownCell(cell)])), reviewed: !!r.reviewed, run: r.run_id === null ? null : Number(r.run_id), changedAt: Number(r.changed_at),

@@ -71,7 +71,7 @@ describe("deleting a piece of work", () => {
     core.deleteRun(w.run);
     assert.ok(core.takeSignals().news, "open pages are told");
     assert.ok(!stored().includes(SECRET));
-    assert.deepEqual([core.runPage(w.run), core.overview().runs, core.overview().work], [null, [], { page: 1, more: false, open: 0 }]);
+    assert.deepEqual([core.runPage(w.run), core.overview().runs, core.overview().work], [null, [], { page: 1, pages: 1, open: 0 }]);
     assert.equal(core.versions(w.run, w.job.id, 1)?.length ?? 0, 0);
     refused(/deleted already/, () => core.deleteRun(w.run));
     refused(/deleted already/, () => core.deleteRun(99));
@@ -204,18 +204,24 @@ describe("deleting a piece of work", () => {
     const page = async (query: string) => (await (await send("GET", `/api/overview${query}`, me)).json()) as Overview;
     assert.deepEqual([(await page("")).runs.length, (await page("?work=2")).runs.map((r) => r.request)], [WORK_SHOWN, ["Number 0"]]);
     for (const odd of ["?work=-1", "?work=x", "?work=1.5", "?work=0"]) assert.equal((await page(odd)).work.page, 1, odd);
-    assert.deepEqual((await page("?work=999999999")).runs, []);
+    assert.deepEqual((await page("?work=999999999")).runs.map((r) => r.request), ["Number 0"], "the last page there is");
   });
 });
 
 test("the list of work comes a page at a time, the newest first", () => {
   const ids = Array.from({ length: WORK_SHOWN * 2 + 3 }, (_, i) => core.ask(team, `Number ${i}`, `number-${i}`.padEnd(12, "x")).id).toReversed();
-  const page = (n: number) => { const o = core.overview([], n); return [o.runs.map((r) => r.id), o.work.page, o.work.more, o.work.open]; };
-  assert.deepEqual(page(1), [ids.slice(0, WORK_SHOWN), 1, true, ids.length]);
-  assert.deepEqual(page(2), [ids.slice(WORK_SHOWN, WORK_SHOWN * 2), 2, true, ids.length]);
-  assert.deepEqual(page(3), [ids.slice(WORK_SHOWN * 2), 3, false, ids.length]);
+  const page = (n: number) => { const o = core.overview([], n); return [o.runs.map((r) => r.id), o.work.page, o.work.pages, o.work.open]; };
+  assert.deepEqual(page(1), [ids.slice(0, WORK_SHOWN), 1, 3, ids.length]);
+  assert.deepEqual(page(2), [ids.slice(WORK_SHOWN, WORK_SHOWN * 2), 2, 3, ids.length]);
+  assert.deepEqual(page(3), [ids.slice(WORK_SHOWN * 2), 3, 3, ids.length]);
   // One is gone from the first page, so the next one moves up.
   core.stop(ids[0]);
   core.deleteRun(ids[0]);
-  assert.deepEqual(page(1), [ids.slice(1, WORK_SHOWN + 1), 1, true, ids.length - 1]);
+  assert.deepEqual(page(1), [ids.slice(1, WORK_SHOWN + 1), 1, 3, ids.length - 1]);
+  // The last page is empty now, so the one before is shown. New work is counted too.
+  for (const id of ids.slice(1, 4)) { core.stop(id); core.deleteRun(id); }
+  assert.deepEqual(page(3).slice(1), [2, 2, ids.length - 4]);
+  core.ask(team, "One more", "one-more-work");
+  core.ask(team, "And another", "another-work");
+  assert.deepEqual(page(3).slice(1), [3, 3, ids.length - 2]);
 });
