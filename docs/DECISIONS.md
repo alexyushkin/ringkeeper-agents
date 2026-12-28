@@ -866,7 +866,31 @@ The first work given from Claude asked for five subject lines, and the lead made
 - **What stays:** rules and notes the team kept, without saying where they're from. Files the user saved earlier still hold the work.
 - **The numbers of the work and its jobs stay taken**, with nothing readable left in them. Otherwise the next work could get the same number, and a result that a computer sends late would end up in it.
 - **That a change was made stays known**, without its details, so the user is still told if the same one is asked for again. The change itself isn't undone.
-- **The list shows 5 at a time, the newest first, or 10 or 20 if the user chooses that.** The browser remembers the choice and not the home, so a phone can show fewer than a computer. Since 0.1.28 the numbers of the pages are below it. Counting all the work there ever was each time would use up the day's free limit in a home with a lot of it, so the home remembers the number and counts only what is new. A team's list shows 20 rows at a time.
+- **The list shows 5 at a time, the newest first, or 10 or 20 if the user chooses that.** The browser remembers the choice and not the home, so a phone can show fewer than a computer. Since 0.1.28 the numbers of the pages are below it. Counting all the work there ever was each time would use up the day's free limit in a home with a lot of it, so the home remembers the number and counts only what is new. It sleeps between two looks, so since 0.1.35 it writes the number down after every 50 new ones. A team's list shows 20 rows at a time.
+
+## Rows read, since 0.1.35
+
+On December 28, 2026 a home with about 20 finished pieces of work nearly used up the 5 million rows a day that Cloudflare's free plan lets a whole account read. After every request the home looks for what is due next, and that read every job there ever was, several times over.
+
+Measured on Cloudflare's simulator with made-up data: 10 teams, 36 agents, and finished work with 10 jobs each. Nothing goes on in the first five lines.
+
+| Rows read | Before, 20 works | Before, 200 | Now, 20 | Now, 200 |
+|---|---|---|---|---|
+| What is due next, after every request | 850 | 8,410 | 25 | 25 |
+| Doing what is due | 922 | 8,851 | 31 | 31 |
+| The first page | 1,538 | 6,582 | 543 | 549 |
+| The page of one work | 405 | 963 | 308 | 326 |
+| Looking for alerts | 51 | 411 | 20 | 20 |
+| One new work with 6 results and a check, with the pages looked at after each result | 39,859 | 316,648 | 5,242 | 5,859 |
+
+That new work wrote 86 rows before and writes 92 now. The limit is 100,000 a day.
+
+- **One index for open jobs, by state and work.** The two before had a condition of their own, and SQLite uses such an index only for a query that says the same. They are gone: without them nothing reads more, and with them the same work would write 100 rows.
+- **Small indexes for the rest:** a team's current agents, work that goes on, the changes of a work, the steps of a project, steps that aren't accepted, the work of a step, and pairs of rows nobody has answered.
+- **They are made at every start if they aren't there**, like the tables, and use only columns every home has. So the data's version stays the same, and going back to an older home still works. The first start writes one row for each entry: about 300 with 20 works, 2,600 with 200.
+- **The order stays the same.** Where a new index could have changed it, the query now says its order.
+- **A test compares 20 with 200 finished works** on the simulator, for everything that runs often. It names the query that reads more.
+- **Left as it is:** the first page reads every step of the projects it shows, at most 40 each. The lead's jobs count the rows of the team's lists. A team's old rules are read with those in use, and starting work looks through all works for the same request. All of that grows slowly or happens rarely.
 
 ## The real run of M2
 

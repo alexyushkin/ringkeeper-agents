@@ -17,7 +17,7 @@ import type { SavedPart } from "./saved.ts";
 import { MAX_REQUEST } from "./schedules.ts";
 import type { ListPage, Pair } from "./lists.ts";
 import { withoutAnswer } from "./starts.ts";
-import { HELD, PROJECT_TABLES, Projects, withoutBefore, withoutMade } from "./projects.ts";
+import { PROJECT_TABLES, Projects, held, withoutBefore, withoutMade } from "./projects.ts";
 import type { ProjectLine, ProjectPage, Works } from "./projects.ts";
 import { noValue, readListPlan } from "./shared/rows.ts";
 import type { ListPlan } from "./shared/rows.ts";
@@ -122,10 +122,12 @@ const TABLES = [
     role TEXT NOT NULL, current INTEGER NOT NULL, instructions TEXT NOT NULL, main_ai TEXT NOT NULL, backup_ai TEXT,
     main_model TEXT NOT NULL DEFAULT '', backup_model TEXT NOT NULL DEFAULT '',
     main_effort TEXT NOT NULL DEFAULT '', level TEXT NOT NULL DEFAULT 'standard', backups TEXT NOT NULL DEFAULT '[]', pictures INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (id, version)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS agents_of_team ON agents (team_id) WHERE current = 1`,
   `CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, once TEXT NOT NULL, request TEXT NOT NULL,
     limits TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', answer TEXT, started_at INTEGER NOT NULL,
     ended_at INTEGER, worked INTEGER NOT NULL DEFAULT 0, waited INTEGER NOT NULL DEFAULT 0, counted_to INTEGER NOT NULL DEFAULT 0,
     urgent INTEGER NOT NULL DEFAULT 0, ending TEXT)`,
+  `CREATE INDEX IF NOT EXISTS runs_working ON runs (id) WHERE status = 'working'`,
   `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, agent_id INTEGER NOT NULL,
     agent_version INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, instructions TEXT NOT NULL,
     items INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', helper_id INTEGER, handover INTEGER NOT NULL DEFAULT 0,
@@ -134,9 +136,11 @@ const TABLES = [
     waits_for TEXT NOT NULL DEFAULT '[]', ai TEXT, checks INTEGER, model TEXT NOT NULL DEFAULT '', effort TEXT NOT NULL DEFAULT '',
     why TEXT NOT NULL DEFAULT '')`,
   `CREATE INDEX IF NOT EXISTS tasks_by_run ON tasks (run_id)`,
-  `CREATE INDEX IF NOT EXISTS tasks_open ON tasks (id) WHERE status IN ('waiting', 'working')`,
-  // The user is asked about these all the time, so they are found without reading every job there ever was.
-  `CREATE INDEX IF NOT EXISTS tasks_asking ON tasks (id) WHERE status IN ('asking', 'changing')`,
+  // Every request looks for open jobs, so they are found without reading every job there ever was. An index with a WHERE
+  // would only serve a query that says exactly the same, and these ask for different states.
+  `CREATE INDEX IF NOT EXISTS tasks_by_status ON tasks (status, run_id)`,
+  // It does what these two did. Each one costs written rows.
+  "DROP INDEX IF EXISTS tasks_open", "DROP INDEX IF EXISTS tasks_asking",
   `CREATE TABLE IF NOT EXISTS progress ${PROGRESS}`,
   // The picture of one version of a result, in parts: one row can't hold a big one. They come before the result does.
   `CREATE TABLE IF NOT EXISTS made (task_id INTEGER NOT NULL, n INTEGER NOT NULL, version INTEGER NOT NULL, part INTEGER NOT NULL,
@@ -810,7 +814,7 @@ export class Core {
     this.sql("DELETE FROM links WHERE helper_id = ?", id);
     this.forgetDue();
     this.event(0, `${h.name} ${what}.`, { helper: id });
-    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ?", id)) {
+    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? ORDER BY id", id)) {
       this.jobTo(t, "waiting", { note: `${h.name} ${what}. The job goes to the next computer.` });
       this.event(Number(t.run_id), `${h.name} ${what}, so "${t.title}" goes to another computer.`, { task: Number(t.id), helper: id });
     }
@@ -920,7 +924,7 @@ export class Core {
       if (Object.keys(left).length) {
         this.ownSet(own.id, left);
         this.event(0, `Your home has no ${ai} key any more.`, { helper: own.id });
-        for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? AND ai = ?", own.id, ai)) {
+        for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND helper_id = ? AND ai = ? ORDER BY id", own.id, ai)) {
           this.jobTo(t, "waiting", { note: `Your home has no ${ai} key any more. Another AI goes on.` });
           this.event(Number(t.run_id), `Your home has no ${ai} key any more, so another AI goes on with "${t.title}".`, { task: Number(t.id), helper: own.id });
         }
@@ -1050,7 +1054,7 @@ export class Core {
     const own = this.own(), h = this.ownRow();
     if (!own || !h) return null;
     const { questions, dollars, unknown } = this.ownUse();
-    const job = this.sql("SELECT title FROM tasks WHERE status = 'working' AND helper_id = ?", own.id)[0];
+    const job = this.sql("SELECT title FROM tasks WHERE status = 'working' AND helper_id = ? ORDER BY id", own.id)[0];
     const rests = !free(h, this.now()).length && usable(h).length;
     return {
       id: own.id, problem: this.problemOf(h), questions, dollars, unknown,
@@ -1272,7 +1276,7 @@ export class Core {
       this.teams.runDeleted(id);
       this.projects.runDeleted(id);
       this.sql("UPDATE runs SET status = 'deleted', request = '', note = '', answer = NULL WHERE id = ?", id);
-      this.counted = null;
+      this.countedOut(id);
       this.signals.news = true;
       return { id };
     });
@@ -1647,7 +1651,7 @@ export class Core {
 
   /** The user paused this work's project, or its team in it. */
   private heldUp(run: Value): boolean {
-    return this.sql(`SELECT 1 WHERE ? IN (${HELD})`, run).length > 0;
+    return this.sql(`SELECT 1 WHERE ${held("?")}`, run).length > 0;
   }
 
   /** Within a project, the step that stands higher goes first. Everything else keeps its place. */
@@ -2620,7 +2624,7 @@ export class Core {
     const r = this.sql(
       `SELECT MIN(at) AS at FROM (
          SELECT MIN(hold_until) AS at FROM tasks WHERE status = 'working'
-         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS}) AND id NOT IN (${HELD}) AND ending IS NULL
+         UNION ALL SELECT MIN(${WAITS_UNTIL}) FROM runs WHERE id IN (${WAITING_RUNS}) AND NOT ${held("runs.id")} AND ending IS NULL
          UNION ALL SELECT MIN(others_until) FROM tasks WHERE status = 'waiting' AND others_until > ?
          UNION ALL SELECT MIN(resting_until) FROM helpers WHERE status = 'paired' AND resting_until > ?)`,
       this.now(), this.now(),
@@ -2633,7 +2637,7 @@ export class Core {
   private expire(): void {
     const now = this.now();
     this.forgetDue();
-    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND hold_until <= ?", now)) {
+    for (const t of this.sql("SELECT * FROM tasks WHERE status = 'working' AND hold_until <= ? ORDER BY id", now)) {
       const name = this.helperName(num(t.helper_id));
       this.jobTo(t, "waiting", { note: `${name} went quiet. Any computer can carry on.` });
       this.event(Number(t.run_id), `${name} went quiet, so "${t.title}" can go to another computer.`, { task: Number(t.id), helper: num(t.helper_id) });
@@ -2647,13 +2651,13 @@ export class Core {
       this.event(Number(a.run_id), `Your approval wasn't used within 24 hours, so it no longer counts. ${changeName(a)}.`, { task: Number(a.task_id) });
       this.goOn(a);
     }
-    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND id NOT IN (${HELD}) AND status = 'working' AND ending IS NULL AND ${WAITS_UNTIL} <= ?`, now)) {
+    for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND NOT ${held("runs.id")} AND status = 'working' AND ending IS NULL AND ${WAITS_UNTIL} <= ? ORDER BY id`, now)) {
       const { waitingDays } = limitsOf(run);
       this.endRun(run, "limit", `This waited ${waitingDays} ${waitingDays === 1 ? "day" : "days"} in total, which is its limit, and stopped. Everything finished is kept.`);
     }
-    for (const run of this.sql(`SELECT * FROM runs WHERE ${ENDS_ALONE} <= ?`, now)) this.endRun(run, "limit", "");
+    for (const run of this.sql(`SELECT * FROM runs WHERE ${ENDS_ALONE} <= ? ORDER BY id`, now)) this.endRun(run, "limit", "");
     // Kept for another computer long enough: now any may take it.
-    for (const t of this.sql("SELECT id FROM tasks WHERE status = 'waiting' AND others_until <= ?", now)) {
+    for (const t of this.sql("SELECT id FROM tasks WHERE status = 'waiting' AND others_until <= ? ORDER BY id", now)) {
       this.sql("UPDATE tasks SET others_until = NULL WHERE id = ?", t.id);
       this.signals.look = true;
     }
@@ -2845,12 +2849,25 @@ export class Core {
 
   // ---------- What the pages show ----------
 
-  /** All the work there is. Counting it each time would use up the day's free limit, so only what is new is counted. */
+  /** All the work there is. Counting it each time would use up the day's free limit, so only what is new is counted. The
+   * home sleeps between two looks at the page, so now and then the number is written down. */
   private countWork(): number {
-    const before = this.counted ?? { last: 0, n: 0 };
+    const kept = this.keptCount(), before = this.counted ?? kept;
     const [r] = this.sql("SELECT COUNT(*) AS n, MAX(id) AS last FROM runs WHERE id > ? AND status <> 'deleted'", before.last);
     this.counted = { last: Number(r.last ?? before.last), n: before.n + Number(r.n) };
+    if (this.counted.n >= kept.n + COUNT_KEPT) this.set("counted", JSON.stringify(this.counted));
     return this.counted.n;
+  }
+
+  private keptCount(): { last: number; n: number } {
+    return JSON.parse(this.setting("counted") ?? '{"last":0,"n":0}') as { last: number; n: number };
+  }
+
+  /** This work was deleted, so it doesn't count any more. */
+  private countedOut(run: number): void {
+    const kept = this.keptCount();
+    if (run <= kept.last) this.set("counted", JSON.stringify({ last: kept.last, n: kept.n - 1 }));
+    this.counted = null;
   }
 
   /** size: how many pieces of work are on a page. Anything but one of the choices counts as the first. */
@@ -2923,7 +2940,7 @@ export class Core {
     for (const t of this.sql("SELECT * FROM tasks WHERE status IN ('asking', 'changing') ORDER BY id")) {
       if (t.status !== "asking") continue;
       if (t.kind === "lead") {
-        const q = this.sql("SELECT * FROM questions WHERE task_id = ? AND answer IS NULL", t.id)[0];
+        const q = this.sql("SELECT * FROM questions WHERE run_id = ? AND task_id = ? AND answer IS NULL", t.run_id, t.id)[0];
         if (q) all.push({ kind: "question", at: Number(q.asked_at), ...about(t.run_id), holds: "All of this work waits for your answer.", n: Number(q.n), question: String(q.question) });
         continue;
       }
@@ -3377,7 +3394,7 @@ export class Core {
   }
 
   private closeJobs(run: Value): void {
-    for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing')", run)) {
+    for (const t of this.sql("SELECT * FROM tasks WHERE run_id = ? AND status IN ('waiting', 'working', 'checking', 'asking', 'changing') ORDER BY id", run)) {
       this.jobTo(t, "stopped", {});
       // One that was started goes on to its end: whether it happened still matters.
     }
@@ -3681,6 +3698,8 @@ const isAnswer = (r: Row) => (JSON.parse(String(r.data)) as { do?: string }).do 
 
 /** So many pieces of work can be on one page of the list. The first counts until the user chooses another. */
 export const WORK_SHOWN = [5, 10, 20];
+/** After so many new pieces of work, their number is written down again. */
+const COUNT_KEPT = 50;
 const WORK_OVER = "It wasn't made, because the work was over.";
 /** Runs with open jobs that nobody is working on, also because the user has to decide, and when each has waited too long. */
 const WAITING_RUNS = "SELECT run_id FROM tasks WHERE status IN ('waiting', 'asking', 'changing') EXCEPT SELECT run_id FROM tasks WHERE status = 'working'";

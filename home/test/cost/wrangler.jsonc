@@ -1,0 +1,9 @@
+{
+  // Only for cost.test.ts, and only on Cloudflare's simulator.
+  "name": "ringkeeper-agents-cost",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "HOME", "class_name": "CountedHome" }] },
+  "exports": { "CountedHome": { "type": "durable-object", "storage": "sqlite" } },
+  "send_metrics": false
+}

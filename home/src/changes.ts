@@ -34,6 +34,7 @@ export const CHANGE_TABLES = [
     note TEXT NOT NULL DEFAULT '', said TEXT NOT NULL DEFAULT '', helper_id INTEGER, by_user INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
     asked_at INTEGER NOT NULL, approved_at INTEGER, hold_until INTEGER, ended_at INTEGER, mark TEXT NOT NULL DEFAULT '')`,
   `CREATE INDEX IF NOT EXISTS actions_by_task ON actions (task_id)`,
+  `CREATE INDEX IF NOT EXISTS actions_by_run ON actions (run_id)`,
   `CREATE INDEX IF NOT EXISTS actions_alike ON actions (client_id, tool)`,
   `CREATE INDEX IF NOT EXISTS actions_open ON actions (status) WHERE status IN ('asked', 'approved', 'started', 'unsure')`,
   // Where a change would show. before: whether it was there just before it was sent. next_at: when to look, 0 for now,
@@ -204,7 +205,8 @@ export class Changes {
 
   /** When something here is due. */
   nextWake(): number | null {
-    const [r] = this.sql("SELECT MIN(CASE status WHEN 'started' THEN hold_until ELSE approved_at + ? END) AS at FROM actions WHERE status IN ('approved', 'started')", APPROVAL_LASTS);
+    // It names all four, so the short list of open ones is used.
+    const [r] = this.sql("SELECT MIN(CASE status WHEN 'started' THEN hold_until WHEN 'approved' THEN approved_at + ? END) AS at FROM actions WHERE status IN ('asked', 'approved', 'started', 'unsure')", APPROVAL_LASTS);
     const [l] = this.sql("SELECT MIN(next_at) AS at FROM looks WHERE next_at > 0");
     const all = [r.at, l.at].filter((x) => x !== null).map(Number);
     return all.length ? Math.min(...all) : null;

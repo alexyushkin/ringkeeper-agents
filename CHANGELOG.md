@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.35
+
+- **Your home reads far less from its storage.** Cloudflare's free plan allows 5 million rows read a day, for everything in your account together. The home read through all its finished jobs at almost every step, so the more work you had, the faster that was used up. Now it goes straight to what is open. In a made-up home with 20 finished pieces of work, a step that read about 850 rows reads 25. With 200 it still reads 25.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.34
 
 - **5, 10 or 20 works on a page: the choice shows now.** In 0.1.33 it only showed while more than five pieces of work were going on.
