@@ -41,7 +41,7 @@ The home doesn't depend on one computer or one AI. If a computer goes off in the
 
 **A few words**
 
-- **Client or project**: who the work is for. **My own work** is there from the start.
+- **Client or project**: who the work is for. **My own work** is there from the start. You can rename or delete it like any other. Some AIs, such as MiniMax, only do your own work. So while there is no such place, a new client or project has the tick **This is my own work, not a client's**.
 - **Team**: agents that work for one client. A client can have several teams.
 - **Lead**: splits the request into jobs and writes the final answer. **Member**: makes the results. **Reviewer**: checks them.
 - **Job**: what one member gets to do. It has one or more **results**.

@@ -333,6 +333,11 @@ describe("while it is restored", () => {
     assert.equal(core.overview().teams.length, 2);
   });
 
+  test("a home without a place for the user's own work is saved and restored like any other", () => {
+    core.edit("remove-client", { id: 1 });
+    assert.deepEqual(restore(saved()).core.overview().clients.map((c) => [c.name, c.own]), [["Harbor Bakery", false]]);
+  });
+
   test("a file that is damaged, changed or something else is refused, and changes nothing", () => {
     const f = saved(), there = testHome();
     for (const head of [null, {}, { ...f.head, "ringkeeper-agents": "team" }, { ...f.head, id: "x" }]) assert.throws(() => there.core.restore({ do: "start", head, parts: 3 }), /isn't a file of a saved home/);

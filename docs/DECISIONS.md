@@ -220,6 +220,7 @@ What it will need is kept from now on, for each result: the model, the effort, t
 - **A change counts for jobs given out from then on.** A job already given out keeps its instructions, AI, skills and rules.
 - **A removed member only disappears from the pages.** Finished work stays.
 - **A deleted team or client takes its schedules, notes, files and lists along.** Finished work stays and can be deleted by itself. A client with such work stays behind it, out of sight, and its name is free again.
+- **The place a new home comes with is nothing special to look at.** It is called My own work, holds one team so the home can be used at once, and can be renamed or deleted like any client, since December 28, 2026. It doesn't come back by itself. Only one place at a time is for the user's own work, because some AIs may only do that. While there is none, a new client or project has a tick for it.
 - **A copied agent starts with any AI.** Its AI setting isn't copied, only its instructions and skills. A copied lead becomes a member.
 - **Copying to another client's team is allowed**, and the page says to look through the instructions first, because they may name the old client.
 - **A key typed into instructions, a skill or a rule is refused**, not hidden, so nobody relies on a text with a hole in it.

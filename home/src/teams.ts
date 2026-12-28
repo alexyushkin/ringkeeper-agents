@@ -647,7 +647,7 @@ export class Teams {
     switch (what) {
       case "save-client": return this.saveClient(sent);
       case "remove-client": return this.removeClient(sent);
-      case "add-team": return { id: this.addTeam(sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client), named(sent.name, "The team's name"), sent.reviewer === true) };
+      case "add-team": return { id: this.addTeam(sent.client === undefined ? this.saveClient({ name: sent.newClient, own: sent.own }).id : Number(sent.client), named(sent.name, "The team's name"), sent.reviewer === true) };
       case "make-team": return this.makeTeam(sent);
       case "save-team": return this.saveTeam(sent);
       case "remove-team": return this.removeTeam(sent);
@@ -700,14 +700,17 @@ export class Teams {
     const id = sent.id === undefined ? null : this.client(sent.id);
     const taken = this.sql("SELECT id, name FROM clients WHERE removed = 0").find((c) => same(c.name, name) && Number(c.id) !== id);
     if (taken) throw new Problem(`There is already a client called ${taken.name}.`);
-    if (id === null) return { id: Number(this.sql("INSERT INTO clients (name) VALUES (?) RETURNING id", name)[0].id) };
+    if (id === null) {
+      const mine = sent.own === true ? this.sql("SELECT name FROM clients WHERE own = 1 AND removed = 0")[0] : undefined;
+      if (mine) throw new Problem(`There is already a place for your own work: ${mine.name}.`);
+      return { id: Number(this.sql("INSERT INTO clients (name, own) VALUES (?, ?) RETURNING id", name, sent.own === true ? 1 : 0)[0].id) };
+    }
     this.sql("UPDATE clients SET name = ? WHERE id = ?", name, id);
     return { id };
   }
 
   private removeClient(sent: Sent): { id: number } {
     const id = this.client(sent.id);
-    if (Number(this.sql("SELECT own FROM clients WHERE id = ?", id)[0].own)) throw new Problem("Your own work can't be deleted.");
     for (const t of this.sql("SELECT id FROM teams WHERE client_id = ? AND removed = 0", id)) this.removeTeam({ team: Number(t.id) });
     this.sql("DELETE FROM links WHERE client_id = ?", id);
     this.sql("DELETE FROM ties WHERE what = 'connection' AND id = ?", id);
@@ -736,7 +739,7 @@ export class Teams {
     const p = sent.plan as Partial<TeamPlan> | undefined;
     if (!p || typeof p !== "object" || !p.lead || !Array.isArray(p.members)) throw new Problem("Something went wrong on this page. Reload it and try again.");
     if (!p.members.length) throw new Problem("A team needs at least one member besides the lead.");
-    const client = sent.client === undefined ? this.saveClient({ name: sent.newClient }).id : Number(sent.client);
+    const client = sent.client === undefined ? this.saveClient({ name: sent.newClient, own: sent.own }).id : Number(sent.client);
     const team = this.addTeam(client, named(p.name, "The team's name"), !!p.reviewer);
     this.saveTeam({ ...p.limits, team, name: p.name });
     const [lead, mia] = ["lead", "member"].map((role) => this.agents(team).find((a) => a.role === role)!);

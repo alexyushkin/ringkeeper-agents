@@ -581,7 +581,7 @@ export class Core {
   /** Everything is here. What was open stops: the other home may still be going on with it, and nothing may be done twice. */
   private endRestore(savedAt: number): Restored {
     this.saved.tidy();
-    if (!this.sql("SELECT 1 FROM clients WHERE own = 1").length || this.sql("SELECT 1 FROM teams WHERE client_id NOT IN (SELECT id FROM clients)").length) throw damaged();
+    if (this.sql("SELECT 1 FROM teams WHERE client_id NOT IN (SELECT id FROM clients)").length) throw damaged();
     this.changes.markAll();
     const open = this.sql("SELECT * FROM runs WHERE status = 'working'");
     const changes = this.sql("SELECT id, status FROM actions WHERE status IN ('planned', 'asked', 'approved')");
@@ -1111,7 +1111,7 @@ export class Core {
         this.sql("INSERT INTO proposals (run_id, list_of) VALUES (?, ?)", id, team);
         return { id };
       }
-      const client = sent.newClient === undefined ? sent.client : this.teams.edit("save-client", { name: sent.newClient }).id;
+      const client = sent.newClient === undefined ? sent.client : this.teams.edit("save-client", { name: sent.newClient, own: sent.own }).id;
       const id = this.startRun(this.teams.designer(client), goal, once, "You described a team.", "Propose a team");
       this.sql("INSERT INTO proposals (run_id) VALUES (?)", id);
       return { id };

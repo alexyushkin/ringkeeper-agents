@@ -358,6 +358,13 @@ describe("the page", () => {
     assert.equal(finds("zzz"), "new");
   });
 
+  test("what an agent may ask for leaves out what only looks now", () => {
+    const from = page.APP_JS.indexOf("const stillAsks = "), to = page.APP_JS.indexOf("/** What the user sees who chooses the client's tools");
+    const asks = new Function(page.APP_JS.slice(from, to) + "return stillAsks;")() as (t: object, a: object) => string[];
+    const offers = [{ name: "books__get_order" }, { name: "books__save_order", changes: true }];
+    assert.deepEqual(asks({ offers }, { asks: ["books__get_order", "books__save_order", "books__not_there_now"] }), ["books__save_order", "books__not_there_now"]);
+  });
+
   test("long lists show the first page, the last one and those around this one", () => {
     const from = page.APP_JS.indexOf("const pageNumbers = "), to = page.APP_JS.indexOf("function pager(");
     const numbers = new Function(page.APP_JS.slice(from, to) + "return pageNumbers;")() as (at: number, of: number, near: number) => (number | null)[];
@@ -371,7 +378,7 @@ describe("the page", () => {
   });
 
   test("every link to a new name says whether it is the team's or the client's", () => {
-    for (const t of ['"Rename client"', '"Rename team"', '"Rename the client "', '"Rename or delete client"', '"Delete team"']) assert.ok(page.APP_JS.includes(t), t);
+    for (const t of ['"Rename client"', '"Rename team"', '"Rename or delete the client "', '"Rename or delete client"', '"Delete team"']) assert.ok(page.APP_JS.includes(t), t);
     // A team is renamed on its own page only, not in the list of teams as well.
     assert.ok(!page.APP_JS.includes('"Rename the team "'));
     assert.ok(!page.APP_JS.includes('"Rename"'));

@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.29
+
+- **The place your home came with can be deleted.** **My own work**, or whatever you called it, can now be deleted like any client, also when it is the last one. If you want a place for your own work again, tick **This is my own work, not a client's** when you add a new client or project.
+- **What an agent may ask for is right after an update.** An action that only looks now is no longer listed as one that needs your approval.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.28
 
 - **Actions that only save a web address can be asked for.** Tools that take a web address are left out, because one that opens it could carry a client's data away. That also hid four actions that only write an address down as the source of a fact: `submit_prospect`, `enrich_prospect`, `save_research_brief` and `stage_outreach_draft`. If a client has them, you can now switch each one on for a member. Every single use still waits for your approval, with every address shown.
