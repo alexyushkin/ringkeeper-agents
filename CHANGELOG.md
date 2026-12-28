@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.31
+
+- **Cancel a step that hasn't started.** Each step of a project that hasn't started has its own button now, **Cancel this step**. Before, it was hidden under **The task and changes**, and it didn't work when another step waited for that one. Now the steps after it go on without it.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.30
 
 - **Projects.** Several teams of one client can work toward one goal. You write the steps: which team, what to do, when it counts as done, and which steps it waits for. Your home starts each step by itself when the ones before it are accepted, and gives it their results. No AI is asked for that. Under **Projects** on the first page, press **New project**.
