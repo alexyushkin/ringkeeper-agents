@@ -103,7 +103,7 @@ button.main{background:var(--main);border-color:var(--main);color:var(--card);fo
 button.quiet{border-color:transparent;color:var(--soft)}
 button:disabled{opacity:.5;cursor:default}
 a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
-.soft{color:var(--soft);font-size:.9rem}.pages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25rem;margin-top:.75rem}.pages button{min-width:2.25rem;padding-left:.3rem;padding-right:.3rem}.pages [aria-current]{border-color:var(--main);color:var(--main);font-weight:700}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.soft{color:var(--soft);font-size:.9rem}.pages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25rem;margin-top:.75rem}.pages button{min-width:2.25rem;padding-left:.3rem;padding-right:.3rem}.pages span{white-space:nowrap}.pages select{width:auto;margin:0 0 0 .25rem;padding:.3rem .2rem}@media(max-width:374px){.pages button{min-width:2rem}}.pages [aria-current]{border-color:var(--main);color:var(--main);font-weight:700}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
 .tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit,.tag.changing,.tag.approved,.tag.started{color:var(--warn)}.tag.stuck,.tag.asking,.tag.user,.tag.back,.tag.asked,.tag.unsure,.tag.failed{color:var(--bad)}.tag.checking{color:var(--main)}
 .problem{background:var(--card);border:1px solid var(--bad);border-left-width:5px;border-radius:8px;padding:.6rem .8rem;margin:1rem}
 .narrow .problem{margin:0 0 1rem}
@@ -1212,10 +1212,15 @@ const pageNumbers = (at, of, near) => {
   }
   return all;
 };
-function pager(at, of, go) {
-  if (of < 2) return null;
-  const to = (n, text, label) => el("button", { disabled: n < 1 || n > of, "aria-label": label, "aria-current": n === at ? "page" : null, onclick: () => { if (n !== at) return go(n); } }, text);
-  return el("nav", { class: "pages", "aria-label": "Pages" }, to(at - 1, "‹", "Previous page"), pageNumbers(at, of, window.innerWidth < 600 ? 1 : 2).map((n) => n ? to(n, String(n), "Page " + n + " of " + of) : el("span", { class: "soft" }, "…")), to(at + 1, "›", "Next page"));
+/** On a phone everything fits on one line: first, back, "2/9", next, last. more: what else stands in that line. */
+const narrow = () => window.innerWidth < 600;
+function pager(at, of, go, more) {
+  if (of < 2 && !more) return null;
+  const to = (n, text, label, off) => el("button", { disabled: off, "aria-label": label, "aria-current": !off && n === at ? "page" : null, onclick: () => { if (n !== at) return go(n); } }, text);
+  const back = to(at - 1, "‹", "Previous page", at <= 1), next = to(at + 1, "›", "Next page", at >= of);
+  const steps = of < 2 ? [] : narrow() ? [to(1, "«", "First page", at <= 1), back, el("span", { class: "soft", role: "img", "aria-label": "Page " + at + " of " + of }, at + "/" + of), next, to(of, "»", "Last page", at >= of)]
+    : [back, ...pageNumbers(at, of, 2).map((n) => n ? to(n, String(n), "Page " + n + " of " + of) : el("span", { class: "soft" }, "…")), next];
+  return el("nav", { class: "pages", "aria-label": "Pages" }, steps, more);
 }
 
 function listPage(l) {
@@ -2166,35 +2171,43 @@ function restoredPage(r) {
 }
 
 /** The list of work, a page at a time. The heading comes back into view, because the pages aren't equally long. */
-const pages = (w) => pager(w.page, w.pages, async (to) => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); });
+const pages = (w, here) => pager(w.page, w.pages, async (to) => { workAt = to; await show(); if (parts) parts.work.scrollIntoView(); }, perPage(w, here));
 /** How many pieces of work are on a page. Each browser remembers its own choice, so a phone can show fewer than a computer. */
 let workShown = (() => { try { return Number(localStorage.getItem("work-shown")) || 5; } catch { return 5; } })();
 /** Only when it changes something: more works than the smallest page holds, finished ones too. here: how many this page has. */
 const choice = (of, here) => of > 1 || here > 5;
-/** Buttons and no drop-down, because this part of the page is drawn again every few seconds. */
-const perPage = (w, here) => choice(w.pages, here) ? el("nav", { class: "pages", "aria-label": "Works on a page" }, el("span", { class: "soft" }, "On a page"), [5, 10, 20].map((n) => el("button", { "aria-label": "Show " + n + " on a page", "aria-current": n === workShown ? "true" : null, onclick: async () => {
-  if (n === workShown) return;
-  // What was on top stays on the page.
-  workAt = Math.floor((w.page - 1) * workShown / n) + 1;
-  workShown = n;
-  try { localStorage.setItem("work-shown", n); } catch {}
-  await show();
-  if (parts) parts.work.scrollIntoView();
-} }, String(n)))) : null;
+const perPage = (w, here) => {
+  if (!choice(w.pages, here)) return null;
+  const box = el("select", { "aria-label": "Works on a page" }, [5, 10, 20].map((n) => el("option", { value: n, selected: n === workShown }, n + " a page")));
+  box.addEventListener("change", async () => {
+    const n = Number(box.value);
+    // What was on top stays on the page.
+    workAt = Math.floor((w.page - 1) * workShown / n) + 1;
+    workShown = n;
+    try { localStorage.setItem("work-shown", n); } catch {}
+    await show();
+    if (parts) parts.work.scrollIntoView();
+  });
+  return box;
+};
 
 function homeView(o) {
   if (o.restoring) { parts = null; main.className = "form"; main.replaceChildren(el("section", {}, el("h1", {}, "This home is being restored"), el("p", {}, o.restoring.done + " of " + plural(o.restoring.parts, "part") + " are here."), el("div", { class: "buttons" }, button("#/home-file", "Go on")))); return; }
   const teams = JSON.stringify([o.teams, o.clients]);
-  const work = el("section", {}, el("h2", {}, "Work"), o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above."), pages(o.work), perPage(o.work, o.runs.length));
+  const works = o.runs.length ? el("ul", {}, o.runs.map(runRow)) : el("p", {}, "Nothing yet. Ask a team above.");
+  // Drawn again every few seconds while a team works. The line below the works stays, or it would close the drop-down in the user's hand.
+  const foot = JSON.stringify([o.work.page, o.work.pages, choice(o.work.pages, o.runs.length), workShown, narrow()]), stays = parts && parts.foot === foot && parts.work.isConnected;
+  if (stays) parts.works.replaceWith(works);
+  const work = stays ? parts.work : el("section", {}, el("h2", {}, "Work"), works, pages(o.work, o.runs.length));
   const side = el("div", { class: "col" }, computers(o), ownBox(o), claudeBox(o), alertsBox(o), homeBox(o.updates));
   const waits = JSON.stringify([o.needs, o.learned, o.updates, o.accounts, o.connect, o.clients.length]), listed = JSON.stringify([o.projects, o.teams.length > 0]);
   const needs = parts && parts.waits === waits && parts.needs.isConnected ? parts.needs : el("div", { class: "col" }, updateBox(o.updates), modelLineBox(o.updates.line), needsBox(o), connectLine(o), accountsBox(o.accounts), learnedBox(o.learned, "What your teams learned", true));
   // Nobody loses what they are typing, neither in the search for a project nor in the box for a request.
   const keep = parts && parts.projects.isConnected && (parts.listed === listed || (document.activeElement.tagName === "INPUT" && parts.projects.contains(document.activeElement)));
   const projects = keep ? parts.projects : projectList(o);
-  if (parts && parts.teams === teams && parts.work.isConnected) { parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); if (projects !== parts.projects) parts.projects.replaceWith(projects); }
+  if (parts && parts.teams === teams && parts.work.isConnected) { if (work !== parts.work) parts.work.replaceWith(work); parts.side.replaceWith(side); if (needs !== parts.needs) parts.needs.replaceWith(needs); if (projects !== parts.projects) parts.projects.replaceWith(projects); }
   else { main.className = "two"; main.replaceChildren(el("div", { class: "col" }, needs, askBox(o), projects, work), el("div", { class: "col" }, teamList(o), side)); }
-  parts = { teams, work, side, waits, needs, projects, listed: keep ? parts.listed : listed };
+  parts = { teams, work, works, foot, side, waits, needs, projects, listed: keep ? parts.listed : listed };
 }
 
 /** Which page the address asks for. form: it isn't redrawn while it is open. */

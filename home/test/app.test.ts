@@ -351,7 +351,8 @@ describe("the page", () => {
     const line = page.APP_JS.split("\n").find((l) => l.startsWith("const choice = "))!;
     const choice = new Function(`${line}; return choice;`)() as (pages: number, here: number) => boolean;
     assert.deepEqual([choice(1, 0), choice(1, 5), choice(2, 5), choice(2, 1), choice(1, 6), choice(1, 20)], [false, false, true, true, true, true]);
-    assert.match(page.APP_JS, /perPage\(o\.work, o\.runs\.length\)/);
+    assert.match(page.APP_JS, /pages\(o\.work, o\.runs\.length\)/);
+    assert.match(page.APP_JS, /perPage\(w, here\)\)/);
   });
 
   test("projects that need the user or go on come first", () => {
@@ -381,7 +382,7 @@ describe("the page", () => {
   });
 
   test("long lists show the first page, the last one and those around this one", () => {
-    const from = page.APP_JS.indexOf("const pageNumbers = "), to = page.APP_JS.indexOf("function pager(");
+    const from = page.APP_JS.indexOf("const pageNumbers = "), to = page.APP_JS.indexOf("/** On a phone everything fits on one line");
     const numbers = new Function(page.APP_JS.slice(from, to) + "return pageNumbers;")() as (at: number, of: number, near: number) => (number | null)[];
     const shown = (at: number, of: number, near = 2) => numbers(at, of, near).map((n) => n ?? "…").join(" ");
     assert.equal(shown(25, 50), "1 … 23 24 25 26 27 … 50");
@@ -390,6 +391,23 @@ describe("the page", () => {
     assert.equal(shown(5, 9), "1 2 3 4 5 6 7 8 9", "a gap of one page is that page");
     assert.equal(shown(25, 50, 1), "1 … 24 25 26 … 50");
     assert.equal(shown(2, 2), "1 2");
+  });
+
+  test("on a phone the pages are one line: first, back, where you are, next, last", async () => {
+    type El = { tag: string; at: Record<string, any>; kids: any[] };
+    const from = page.APP_JS.indexOf("const pageNumbers = "), to = page.APP_JS.indexOf("function listPage(");
+    const el = (tag: string, at: object, ...kids: unknown[]): El => ({ tag, at, kids: kids.flat().filter((k) => k != null) });
+    const pager = (width: number) => new Function("el", "window", page.APP_JS.slice(from, to) + "return pager;")(el, { innerWidth: width }) as (at: number, of: number, go: (n: number) => void, more?: unknown) => El | null;
+    const line = (width: number, at: number, of: number) => pager(width)(at, of, () => {})!.kids.map((k: El) => (k.at.disabled ? `(${k.kids[0]})` : k.kids[0])).join(" ");
+    assert.equal(line(390, 1, 5), "(«) (‹) 1/5 › »");
+    assert.equal(line(390, 3, 50), "« ‹ 3/50 › »");
+    assert.equal(line(390, 5, 5), "« ‹ 5/5 (›) (»)");
+    assert.equal(line(1200, 3, 5), "‹ 1 2 3 4 5 ›");
+    const went: number[] = [], all = pager(390)(3, 9, (n) => went.push(n))!.kids.filter((k: El) => k.tag === "button");
+    for (const b of all) await b.at.onclick();
+    assert.deepEqual(went, [1, 2, 4, 9]);
+    assert.equal(pager(390)(1, 1, () => {}), null);
+    assert.deepEqual(pager(390)(1, 1, () => {}, "how many")!.kids, ["how many"], "with one page only the choice of how many is left");
   });
 
   test("every link to a new name says whether it is the team's or the client's", () => {

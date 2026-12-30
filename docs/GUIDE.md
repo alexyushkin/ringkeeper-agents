@@ -109,7 +109,7 @@ From top to bottom. Some parts only show when there is something in them.
 | **What your teams learned** | New rules from your own words, with what they change and **Undo**, and suggestions to accept or not. Nothing here holds work up |
 | **Ask a team** | The box for a new request. Click the team and type a part of its name or its client's to find another one. It can be marked as urgent. The microphone in the box turns up to two minutes of speech into text in the box, through your own Cloudflare account, which keeps no recording. The home uses at most 30 minutes a day of what Cloudflare gives for free |
 | **Projects** | Up to five projects: first those that need you or go on, with how many steps are accepted. With more than five, type a part of a name or a client's to open any of them. **New project** |
-| **Work** | All work, 5 at a time, the newest first, with how far it is. The numbers below turn the pages, and **On a page** shows 10 or 20 instead. Each phone or computer remembers its own choice |
+| **Work** | All work, 5 at a time, the newest first, with how far it is. The buttons below turn the pages, on a phone also straight to the first and the last one. The list beside them shows 10 or 20 instead. Each phone or computer remembers its own choice |
 | **Clients and their teams** | Each client folds open to its teams. **Add a team**, **Rename or delete client**, **New client**. A team is renamed and deleted on its own page |
 | **Computers** | Each computer: online or not, its AIs, what it is doing, and what is wrong. **Add a computer**, **Try again**, **Remove** |
 | **When no computer is on** | Keys with which your home can work by itself, and what that cost this month |
