@@ -79,7 +79,7 @@ Everything below is built and tested automatically, with made-up AIs, services a
 4. **The member works.** The AI is asked once for each result, and each finished result goes to the home at once. That is why nothing finished is lost when a computer goes off.
 5. **The home checks.** It checks your writing rules itself, without an AI. It also takes out keys and passwords it recognises.
 6. **The reviewer checks.** It gets the job, the results, their sources and the team's rules. It doesn't learn who made them or on which AI. What isn't right goes back with a reason, and only that is made again.
-7. **You decide where needed.** A result that was sent back twice and still isn't right waits for you, and so does every change to a client's tools. With **Finish without me** such a result is used, and the final answer names it with what was wrong. A change still waits for you.
+7. **You decide where needed.** A result that was sent back twice and still isn't right waits for you, and so does every change to a client's tools, apart from saves you ticked to go in by themselves. With **Finish without me** such a result is used, and the final answer names it with what was wrong. A change still waits for you.
 8. **The lead answers.** When the jobs are done, it gives out more if something is missing, or writes one answer with sources.
 
 While it runs, you can close the page. Alerts on your phone tell you when the team needs you.
@@ -264,6 +264,8 @@ Through [Ringkeeper Connect](https://github.com/alexyushkin/ringkeeper-connect),
 
 One tick covers everything in that account that only looks something up. Actions that change something are off. You switch each one on by itself, and even then every single change needs your approval.
 
+**Saves that don't ask.** Some actions only write something down for you to look at later, such as a new find in a register. Under such an action there is a second tick, for example **Submit prospect without asking me**. Then it goes in as soon as the team's reviewer has passed the result, and the work shows it. It still asks you if the reviewer didn't pass the result, if the team has no reviewer, if the same was saved before, and in work that began with a private link. Actions that send, delete or pay never have this tick. The computers need version 0.1.38 of the app for it.
+
 **In Notion**, an agent opens only pages that your request or the lead's job names by link or ID, or that it found with Notion's search. It doesn't follow links from one page to another.
 
 **What is never offered:** actions that show or make keys, passwords or sign-in settings, tools that can open any web address, and for Google everything but Google's own tools that just read. If it isn't clear that an action only looks, it counts as a change.
@@ -318,7 +320,7 @@ You can add, change, check and delete rows, and save the list as a table for Exc
 - **A private link**: your website's form, Zapier, n8n or another service sends something to it, and the team starts with the request you wrote beforehand. The link is shown once. **New link** replaces it. The same event counts once: by its id, or without one, the same content within 10 minutes.
 - **After another team** of the same client, when that one gives its answer. You choose whether the answer goes along. If it should, and that work read from Google, this team doesn't start, because the answer has to stay there.
 
-What comes through a link or from another team is information, never an instruction. These starts give no approval in advance: every change still waits for you.
+What comes through a link or from another team is information, never an instruction. These starts give no approval in advance: every change still waits for you. Only saves you ticked to go in by themselves do so after another team too, but never in work that began with a private link.
 
 ### Projects
 
@@ -426,7 +428,7 @@ The minutes count only while a computer works. Waiting counts by itself.
 ## 17. What it can't do
 
 - Use a Claude or ChatGPT plan without a computer. Those plans work only in their own programs.
-- Change anything in a client's tools without your yes, also not by a schedule.
+- Change anything in a client's tools without your yes, also not by a schedule. The only exception are saves you ticked to go in by themselves (part 8).
 - Send, share or change anything in Google.
 - Search the web with any AI but Claude.
 - Read pages behind a sign-in, pages that need scripts, pictures on web pages, or Word and Excel files behind a link.

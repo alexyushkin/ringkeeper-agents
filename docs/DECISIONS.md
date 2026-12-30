@@ -72,7 +72,7 @@ With these choices:
 With these choices:
 
 - **Missed times are made up for by one start**, not one for each. If the work before isn't finished, that time is skipped, and the page says so.
-- **Scheduled work gets no approval in advance.** Every change still asks.
+- **Scheduled work gets no approval in advance.** Every change still asks, apart from the saves of December 30, 2026 (below).
 - **An alert names the team and what it needs, nothing more**, because it shows on a locked phone. Approving happens on the page, never in the alert.
 - **Clear words such as "always" or "from now on" make a comment a rule.** If it isn't clear, the home asks, with one tap to answer. No AI decides it.
 - **Work that read from Google suggests no lessons.** They would outlast the 30 days.
@@ -107,6 +107,14 @@ With these choices:
 **Not now:** running code, permanent work folders, browser control, direct access to databases. A dashboard stood here until the owner ordered projects on December 28, 2026 (below). A wizard that designs whole teams stood here too, until the owner asked on December 27, 2026 for teams suggested by the user's own AI app (below). The box that proposes a team from a description has been there since M4. It stays as it is.
 
 **No approvals in advance.** Every change in a client's tools waits for a yes of its own, on a schedule too.
+
+**Saves without a question, ordered by the owner on December 30, 2026.** This takes back a part of the line above. Work on a schedule found things every day, and each one waited for a tap before it reached the place where the owner looks at finds anyway. So a member's save can be ticked to go in by itself:
+
+- **Only saves on a fixed list in the helper** (`stored.ts`): each only writes something down for the user's own review, and somebody looked at it field by field. There are four now. Its own server also has to mark it as deleting nothing and reaching nothing outside. Sending, deleting, paying and approving can't be ticked. A new one is added when a real team needs it, one at a time.
+- **Off at first, for each member and each save.** No AI app, team file or saved home can switch it on. A copied agent doesn't have it.
+- **Only after the reviewer passed that very version.** Without a reviewer, with a result you accepted yourself, or with one that is used without the reviewer's OK, you are asked as before.
+- **You are also asked** if exactly the same was made or asked for before, if no computer could make it within 24 hours, if you took the tick away meanwhile, and in all work that began with a private link, also by way of another team: somebody else wrote what came through it.
+- **The rest stays as it was.** One computer makes it once, nobody repeats one that may have gone through, and every save shows in its work, with a note that you weren't asked.
 
 **Lists, as the owner decided them on December 26, 2026:**
 

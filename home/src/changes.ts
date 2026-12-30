@@ -29,10 +29,11 @@ export const BY = { computer: 0, user: 1, look: 2 } as const;
 export const CHANGE_TABLES = [
   // details: exactly what is sent, as JSON with sorted fields. Nothing ever updates it, only Google's rules delete it.
   // mark: the same for two changes that are exactly the same. It stays, so neither is ever made twice by mistake.
+  // alone: 1 where nobody was asked, because the user ticked that for this save.
   `CREATE TABLE IF NOT EXISTS actions (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, task_id INTEGER NOT NULL, n INTEGER NOT NULL,
     client_id INTEGER NOT NULL, tool TEXT NOT NULL, source TEXT NOT NULL, details TEXT NOT NULL, why TEXT NOT NULL, status TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '', said TEXT NOT NULL DEFAULT '', helper_id INTEGER, by_user INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
-    asked_at INTEGER NOT NULL, approved_at INTEGER, hold_until INTEGER, ended_at INTEGER, mark TEXT NOT NULL DEFAULT '')`,
+    asked_at INTEGER NOT NULL, approved_at INTEGER, hold_until INTEGER, ended_at INTEGER, mark TEXT NOT NULL DEFAULT '', alone INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS actions_by_task ON actions (task_id)`,
   `CREATE INDEX IF NOT EXISTS actions_by_run ON actions (run_id)`,
   `CREATE INDEX IF NOT EXISTS actions_alike ON actions (client_id, tool)`,
@@ -60,7 +61,7 @@ export function outcome(a: Row): string {
   switch (a.status as ChangeState) {
     case "planned": return "Not asked yet, because this result isn't finished being checked. It hasn't happened.";
     case "asked": return "Not decided yet. It hasn't happened.";
-    case "approved": return "Approved, but not made yet.";
+    case "approved": return a.alone ? "It needs no approval, and isn't made yet." : "Approved, but not made yet.";
     case "started": return "It is being made right now. It isn't known yet whether it worked.";
     case "unsure": return "It may have happened: no answer came back. Nobody repeats it until the user has looked.";
     case "done": return a.by_user === BY.user ? "It happened. The user looked and said so." : a.by_user === BY.look ? "It was made. No answer came back, so a computer looked, and found exactly this." : "It was made.";
@@ -117,18 +118,18 @@ export class Changes {
   }
 
   /** The only place a change's status changes. */
-  to(a: Row, to: ChangeState, set: { note?: string; said?: string; helper?: number; tries?: number; by?: number } = {}): void {
+  to(a: Row, to: ChangeState, set: { note?: string; said?: string; helper?: number; tries?: number; by?: number; alone?: true } = {}): void {
     const from = a.status as ChangeState;
     if (!CHANGE_CHANGES[from].includes(to)) throw new Error(`A change can't go from ${from} to ${to}.`);
     const now = this.now();
     const over = ["done", "failed", "declined", "dropped"].includes(to);
     const done = this.sql(
-      `UPDATE actions SET status = ?, note = ?, said = ?, helper_id = ?, tries = ?, by_user = ?, asked_at = ?, approved_at = ?, hold_until = ?, ended_at = ?
+      `UPDATE actions SET status = ?, note = ?, said = ?, helper_id = ?, tries = ?, by_user = ?, asked_at = ?, approved_at = ?, hold_until = ?, ended_at = ?, alone = ?
        WHERE id = ? AND status = ? RETURNING id`,
       to, this.google.lock(a.run_id, set.note ?? ""), this.google.lockLate(a.run_id, set.said ?? String(a.said)), set.helper ?? a.helper_id, set.tries ?? a.tries, set.by ?? BY.computer, to === "asked" || to === "unsure" ? now : a.asked_at,
       // Back from a computer that never sent it: the approval is as old as it was.
-      to === "asked" ? null : to === "approved" && from === "asked" ? now : a.approved_at,
-      to === "started" ? now + CHANGE_HOLD : null, over ? now : null, a.id, from,
+      to === "asked" ? null : to === "approved" && (from === "asked" || from === "planned") ? now : a.approved_at,
+      to === "started" ? now + CHANGE_HOLD : null, over ? now : null, set.alone ? 1 : to === "asked" || to === "planned" ? 0 : a.alone, a.id, from,
     );
     if (!done.length) throw new Error("The change changed at the same time.");
     this.sql("UPDATE looks SET next_at = ?, tries = 0 WHERE action_id = ?", to === "unsure" ? 0 : null, a.id);

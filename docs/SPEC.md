@@ -167,7 +167,7 @@ M5: the helper starts when the computer starts, restarts after a crash, and show
 
 - A team works for one client or for the user's own work, and can never reach another client's connections. The helper enforces this, not the AI. The AI must not be able to pass a different client's name and get through.
 - Each member gets only the connections it was given. Being asked by the lead never adds access.
-- Reading is allowed. Anything that changes a live service, spends money or reaches a person waits for approval. Only a button pressed by a signed-in person approves, never text. An approval covers that exact action. If the action changes, it needs a new one.
+- Reading is allowed. Anything that changes a live service, spends money or reaches a person waits for approval. Only a button pressed by a signed-in person approves, never text. An approval covers that exact action. If the action changes, it needs a new one. One exception, which the owner ordered on December 30, 2026: a save on the helper's fixed list, which only writes something down for the user's own review, goes in without a question where the user ticked that for this member, and only once the reviewer passed that version.
 - If a change may have gone through but the answer was lost, nobody repeats it, on any helper, until it's been checked.
 - Connection keys stay on the helper's computer. The home holds a key only if the user adds one for work that runs without a helper, encrypted, and never shown again.
 - A pairing code works once and expires. Each helper can be removed from the home, and stops at once.
@@ -234,7 +234,7 @@ M5. For everyone. A helper installer for Windows, then Mac, with no terminal. Th
 18. The notes about AI models: a broken or very large file, GitHub not reachable, text that gives orders, a link that isn't https, a model the app doesn't know, a note against the app's data rules, and a newer format. The last good notes stay, and nothing else changes.
 19. A suggested team or change that asks for more access than allowed, is for a client the app may not see, has orders hidden in its text, is sent twice, or is for a team changed since; and an app connected before suggestions existed. Nothing changes without the user, and nothing newer is lost.
 
-Pass rule: finished work is never lost or redone, no outside change runs twice, a team never reaches more than it was given, and only a person's button press approves anything.
+Pass rule: finished work is never lost or redone, no outside change runs twice, a team never reaches more than it was given, and only a person's button press approves anything, apart from the saves that the user ticked to go in without a question.
 
 ## Not now
 

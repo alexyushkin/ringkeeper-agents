@@ -24,9 +24,10 @@ export const JOB_CHANGES: Record<JobStatus, readonly JobStatus[]> = {
 /** planned: part of a result that hasn't passed yet. unsure: it may have gone through. dropped: nobody will make it. */
 export type ChangeState = "planned" | "asked" | "approved" | "started" | "unsure" | "done" | "failed" | "declined" | "dropped";
 
-/** Only the user's button leads from asked to approved, and only approved leads to started. */
+/** Only the user's button leads from asked to approved, and only approved leads to started. Straight from planned to
+ * approved goes only a save the user ticked to go in without a question, once the reviewer passed its result. */
 export const CHANGE_CHANGES: Record<ChangeState, readonly ChangeState[]> = {
-  planned: ["asked", "dropped"],
+  planned: ["asked", "approved", "dropped"],
   asked: ["approved", "declined", "dropped"],
   // To asked: nobody could use the approval in time.
   approved: ["started", "asked", "dropped"],

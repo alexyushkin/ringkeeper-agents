@@ -93,6 +93,8 @@ export const TEAM_TABLES = [
   `CREATE TABLE IF NOT EXISTS agent_tools (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
   // The same for what an agent may ask the user to change. Kept apart, so nothing ticked here is ever used without asking.
   `CREATE TABLE IF NOT EXISTS agent_asks (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
+  // Of those, the saves the user lets go in without a question. Apart from the others, and in no file.
+  `CREATE TABLE IF NOT EXISTS agent_saves (agent_id INTEGER PRIMARY KEY, tools TEXT NOT NULL)`,
   // The only computers for an agent's jobs, or for one connection of a client. No row: any computer. A computer that was
   // removed stays in its row, so removing it never opens the work to the others.
   `CREATE TABLE IF NOT EXISTS ties (what TEXT NOT NULL, id INTEGER NOT NULL, connection TEXT NOT NULL, helpers TEXT NOT NULL,
@@ -172,7 +174,7 @@ interface Gets {
 
 /** tools: what it looks up. asks: what it can only ask the user to change. */
 type Kind = "tools" | "asks";
-const TICKED = { tools: "agent_tools", asks: "agent_asks" } as const;
+const TICKED = { tools: "agent_tools", asks: "agent_asks", saves: "agent_saves" } as const;
 
 export interface ShownRule {
   id: number;
@@ -193,7 +195,7 @@ export interface TeamPage extends TeamDocuments {
   limits: Limits;
   agents: { id: number; name: string; role: string; version: number; instructions: string; mainAi: string; mainModel: string; mainEffort: Effort | ""; level: Level; backups: Backup[]; pictures: boolean; skills: string[];
     /** tools and asks: ticked one by one, or "web". accounts: ticked as a whole, less what is off. */
-    tools: string[]; asks: string[]; accounts: (Ticked & { name: string })[]; tied: TiedTo }[];
+    tools: string[]; asks: string[]; /** Of the asks, those that go in without a question. */ saves: string[]; accounts: (Ticked & { name: string })[]; tied: TiedTo }[];
   /** Which AIs may work for this team. by: the agents the user chose it for. data: where it sends what it works with. */
   ais: { ai: string; connected: boolean; paid: boolean; on: boolean; by: string[]; data: string }[];
   /** AIs on the user's computers that never work for a client. Empty for the user's own team. */
@@ -405,9 +407,17 @@ export class Teams {
   }
 
   /** What the user ticked one by one, or "web". */
-  private alone(agentId: number, kind: Kind): string[] {
+  private alone(agentId: number, kind: keyof typeof TICKED): string[] {
     const r = this.sql(`SELECT tools FROM ${TICKED[kind]} WHERE agent_id = ?`, agentId)[0];
     return r ? (JSON.parse(String(r.tools)) as string[]) : [];
+  }
+
+  /** Whether this change may go in without a question: the user ticked that, the agent may still ask for it, and what a
+   * computer said last still has it among those that only write something down. helper: only what this computer said. */
+  savesAlone(agentId: number, tool: string, helper?: number): boolean {
+    if (!this.alone(agentId, "saves").includes(tool) || !this.tools(agentId, "asks").includes(tool)) return false;
+    const has = this.links(this.clientOf(agentId)).filter((l) => helper === undefined || l.helper === helper).flatMap((l) => l.link.tools.filter((t) => t.name === tool));
+    return has.length > 0 && has.every((t) => t.changes && t.saves);
   }
 
   /** What was on a job's list. */
@@ -503,7 +513,7 @@ export class Teams {
     for (const l of all) {
       if (!l || typeof l !== "object" || !clients.has(l.client)) continue;
       const tools = (Array.isArray(l.tools) ? l.tools : []).filter((t) => t && typeof t.name === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.name)).slice(0, MAX_TOOLS_SHOWN)
-        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const, ...(t.unsure === true ? { unsure: true as const } : {}) } : {}), ...(t.google === true ? { google: true as const } : {}) }))
+        .map((t): ToolOffer => ({ name: t.name, from: told(t.from, 60), about: told(t.about, 200), ...(t.shared === true ? { shared: true as const } : {}), ...(t.changes === true ? { changes: true as const, ...(t.unsure === true ? { unsure: true as const } : {}), ...(t.saves === true ? { saves: true as const } : {}) } : {}), ...(t.google === true ? { google: true as const } : {}) }))
         // Google's are only for reading.
         .filter((t) => !(t.google && t.changes));
       const link: ToolLink = {
@@ -608,7 +618,7 @@ export class Teams {
       id, name: String(t.name), client: { id: Number(t.client_id), name: String(t.client) }, limits: limitsOf(t),
       agents: this.agents(id).map((a) => ({
         id: Number(a.id), name: String(a.name), role: String(a.role), version: Number(a.version), ...shownAi(a),
-        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.alone(Number(a.id), "tools"), asks: this.alone(Number(a.id), "asks"),
+        instructions: String(a.instructions).slice(0, 300), skills: this.skills(Number(a.id)).map((s) => String(s.title)), tools: this.alone(Number(a.id), "tools"), asks: this.alone(Number(a.id), "asks"), saves: this.alone(Number(a.id), "saves"),
         accounts: this.accounts.ticked(Number(a.id)).map((x) => ({ ...x, name: this.accounts.name(Number(t.client_id), x.account) })), tied: this.tiedTo(this.tie("agent", Number(a.id))),
       })),
       ais: this.teamAis(id), notHere: this.isOwn(id) ? [] : this.connected().filter((ai) => OWN_ONLY.includes(ai)), dataChecked: DATA_CHECKED, levels: { words: levelWords(this.ais()), checked: LEVELS_CHECKED }, models: this.models(),
@@ -1013,9 +1023,13 @@ export class Teams {
     const id = Number(a.id), client = Number(team.client_id);
     const ticked = (v: unknown): Ticked[] => (Array.isArray(v) ? (v as Partial<Ticked>[]).filter((x) => x && typeof x.account === "string").map((x) => ({ account: x.account!, off: names(x.off) })).toSorted((x, y) => (x.account < y.account ? -1 : 1)) : []);
     const had = this.accounts.ticked(id);
-    const now = { tools: this.alone(id, "tools"), asks: this.alone(id, "asks"), accounts: had };
-    // A page from before there were accounts says nothing about them, so they stay.
-    const all = (v: unknown) => ({ ...both(v), accounts: (v as Sent | undefined)?.accounts === undefined ? had : ticked((v as Sent).accounts) });
+    const saved = this.alone(id, "saves");
+    const now = { tools: this.alone(id, "tools"), asks: this.alone(id, "asks"), accounts: had, saves: saved };
+    // A page from before there were accounts, or saves without a question, says nothing about them, so they stay.
+    const all = (v: unknown) => {
+      const b = both(v), s = v as Sent | undefined;
+      return { ...b, accounts: s?.accounts === undefined ? had : ticked(s.accounts), saves: s?.saves === undefined ? saved.filter((n) => v !== sent || b.asks.includes(n)) : names(s.saves) };
+    };
     const want = all(sent);
     if (JSON.stringify(want) === JSON.stringify(now)) return { id: Number(a.id) };
     if (JSON.stringify(all(sent.before)) !== JSON.stringify(now)) throw new Problem(CHANGED);
@@ -1041,6 +1055,10 @@ export class Teams {
       if (want[kind].length) this.sql(`INSERT OR REPLACE INTO ${TICKED[kind]} (agent_id, tools) VALUES (?, ?)`, a.id, JSON.stringify(want[kind]));
       else this.sql(`DELETE FROM ${TICKED[kind]} WHERE agent_id = ?`, a.id);
     }
+    const may = new Set([...there.filter((o) => o.saves).map((o) => o.name), ...saved]);
+    if (want.saves.some((n) => !may.has(n) || !want.asks.includes(n))) throw new Problem("Only a save can go in without asking you. Reload the page.");
+    if (want.saves.length) this.sql("INSERT OR REPLACE INTO agent_saves (agent_id, tools) VALUES (?, ?)", a.id, JSON.stringify(want.saves));
+    else this.sql("DELETE FROM agent_saves WHERE agent_id = ?", a.id);
     this.accounts.tick(id, want.accounts);
     return { id: Number(a.id) };
   }
@@ -1322,7 +1340,10 @@ function offers(links: ReturnType<Teams["links"]>): (ToolOffer & { on: string[] 
   const all = new Map<string, ToolOffer & { on: string[] }>();
   for (const { computer, link } of links) for (const t of link.tools) {
     const known = all.get(t.name);
-    if (known) known.on.push(computer);
+    if (known) {
+      known.on.push(computer);
+      if (!t.saves) delete known.saves;
+    }
     else all.set(t.name, { ...t, on: [computer] });
   }
   return [...all.values()];

@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.38
+
+- **Saves can go in without asking you.** Some actions only write something down for you to look at later, such as a new find in a register. You can now tick such a save to go in by itself, once the team's reviewer has passed the result. So work on a schedule no longer waits for a tap. Open your team, press **What it can use** at the member, open **See what's included**, and tick **without asking me** under the save. It is off at first, and every save still shows in its work.
+- **It still asks you** if the reviewer didn't pass the result, if the team has no reviewer, if the same was saved before, and in work that began with a private link. Actions that send, delete or pay can't be ticked.
+
+Update your home first, and then the app on your computers. The tick shows once both are done.
+
 ## 0.1.37
 
 - **Results come back to the chat that asked for them.** When you let Claude Code give a team work, that session now looks about every ten minutes by itself, and goes on with the result when the work is over. Before, it only looked when you asked. Keep the session open. A chat without a timer waits about ten minutes and then asks you to write there. If the work waits for you, the chat says so and gives you the link.
