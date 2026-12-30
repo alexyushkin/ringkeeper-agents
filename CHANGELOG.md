@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.36
+
+- **The page buttons fit on one line on a phone.** They are now first page, back, where you are, next and last page. A small list beside them sets how many works to show: 5, 10 or 20. On a computer the page numbers stay, with the same small list. The rows of a team's list use the same page buttons.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.35
 
 - **Your home reads far less from its storage.** Cloudflare's free plan allows 5 million rows read a day, for everything in your account together. The home read through all its finished jobs at almost every step, so the more work you had, the faster that was used up. Now it goes straight to what is open. In a made-up home with 20 finished pieces of work, a step that read about 850 rows reads 25. With 200 it still reads 25.
