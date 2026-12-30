@@ -9,12 +9,12 @@ import { Problem } from "./shared/check.ts";
 export const HOME_FILE = 1;
 /** How the home's data is laid out. A file with a newer one can't be read here. A change that gives old rows a new meaning
  * has to bring the older files along, where Core.restore checks this. */
-export const DATA = 18;
+export const DATA = 19;
 /** The oldest file that can be read. Since then there were only new tables and columns, and a file without them is whole. */
 export const OLDEST_DATA = 7;
 
 /** Everything that goes into the file, and nothing else. Left out on purpose: settings, the keys of computers, phones and
- * what each computer can reach. A test compares this with the real tables, so a new column can't be forgotten.
+ * what each computer can reach, and which saves go in without a question: a file never switches that on. A test compares this with the real tables, so a new column can't be forgotten.
  * The order matters, because work can go on meanwhile: what a row points at is read after the row, so it is there. What
  * belongs to work that began after its table was read is taken out when the home is restored. */
 export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a time, where one row can be big. */ few?: number }[] = [
@@ -31,7 +31,7 @@ export const SAVED: { table: string; key: string[]; rest: string[]; /** Few at a
   { table: "events", key: ["run_id", "n"], rest: ["at", "task_id", "helper_id", "ai", "text"] },
   // Without the marks: they are made again from the details.
   { table: "actions", key: ["id"], rest: ["run_id", "task_id", "n", "client_id", "tool", "source", "details", "why", "status", "note", "said", "helper_id", "by_user", "tries", "asked_at", "approved_at",
-    "hold_until", "ended_at"], few: 50 },
+    "hold_until", "ended_at", "alone"], few: 50 },
   { table: "looks", key: ["action_id"], rest: ["tool", "input", "before", "before_at", "tries", "next_at", "helper_id", "found", "found_by"], few: 50 },
   { table: "google", key: ["run_id"], rest: ["client_id", "since", "gone_at"] },
   { table: "proposals", key: ["run_id"], rest: ["data", "team_id", "list_of"] },
@@ -127,7 +127,7 @@ export class SavedHome {
 
   /** Empties every table that a file fills, and those that hang on it. */
   empty(): void {
-    for (const t of [...SAVED.map((s) => s.table), "links", "alerts", "apps", "given", "suggestions"]) this.raw(`DELETE FROM ${t}`);
+    for (const t of [...SAVED.map((s) => s.table), "links", "alerts", "apps", "given", "suggestions", "agent_saves"]) this.raw(`DELETE FROM ${t}`);
   }
 
   /** Writes one part. The same part twice changes nothing. */

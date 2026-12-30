@@ -240,6 +240,18 @@ export class Starts {
     return due.length > 0;
   }
 
+  /** Whether something sent to a private link stands at the beginning of this work, also by way of other teams. */
+  fromLink(run: number): boolean {
+    for (let at = run, seen = 0; seen < 100; seen++) {
+      const a = this.sql("SELECT x.mark, s.from_team FROM arrivals x JOIN starts s ON s.id = x.start_id WHERE x.run_id = ?", at)[0];
+      if (!a) return false;
+      const before = a.from_team === null ? null : /^id:run:(\d+)$/.exec(String(a.mark));
+      if (!before) return true;
+      at = Number(before[1]);
+    }
+    return true;
+  }
+
   /** What came with the event that started this work, if one did. */
   eventOf(once: unknown): { details: string; at: number; /** The team it started after. */ after: string | null; /** Which of that team's work, if its answer came along. */ from: number | null } | null {
     const m = /^event:(\d+):(\d+)$/.exec(String(once));

@@ -511,6 +511,9 @@ export interface ToolOffer {
   changes?: true;
   /** Its name sounds as if it only looks, but it doesn't say so clearly, so it counts as a change. */
   unsure?: true;
+  /** It only writes something down for the user's own review. Only such a change can go in without a question, and only
+   * where the user ticked that. */
+  saves?: true;
   /** One of Google's own tools. What it finds is kept for 30 days at most. */
   google?: true;
 }

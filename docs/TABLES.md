@@ -41,6 +41,7 @@ Each job has a list of what it was given: the versions of its agent's skills, th
 | agent_accounts | The accounts the user ticked for an agent, and what is switched off in each | one agent |
 | accounts | What each account can do, as last seen, and what the user hasn't been told yet | one client |
 | agent_asks | The tools with which an agent may ask the user for a change | one agent |
+| agent_saves | Of those, the saves that go in without a question. In no file, so a restored home asks for each again | one agent |
 | actions | One row per change to a client's live tools: the exact details, the approval, which computer made it, and what became of it | one job |
 | uses | Which tools a job used, how often, how often that failed, and how many keys or passwords of which kind were hidden from the AI | one job |
 | ties | The only computers for an agent, or for one connection of a client | one agent, or one client |
@@ -83,6 +84,7 @@ That is 43, twenty-nine more than in the step 0 report. "rules" takes the place 
 - **links** and **agent_tools**, because what a computer has and what an agent may use are two different things, and only the user decides the second.
 - **agent_accounts** and **accounts**, because one tick stands for whatever an account can look up, and the home can only tell what is new if it knows what was there.
 - **agent_asks**, apart from agent_tools, so that nothing ticked for asking can ever be used without asking.
+- **agent_saves**, apart from agent_asks, because only the user's own tick may put something there, never an AI app or a file.
 - **actions**, because a change to a live service has to be known for certain, whatever becomes of the job. The details in a row are never changed: other details are another row, with a question of their own.
 - **looks**, apart from actions, because a row there is the change itself and never holds how it is checked.
 - **google**, because the 30 days, the key and the deletion belong to the whole run, and have to be known after its texts are gone.

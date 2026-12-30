@@ -274,8 +274,8 @@ const changeWords = { asked: "Needs you", unsure: "Needs you", approved: "Approv
 
 function changeBox(c, more) {
   const go = (text, how, kind) => el("button", { class: kind, onclick: decide(() => api("changes/" + c.id, { do: how })) }, text);
-  return el("div", { class: "item" + (c.state === "asked" || c.state === "unsure" ? " decide" : "") }, el("div", { class: "row" }, el("h3", {}, c.what), tag(c.state, changeWords[c.state])),
-    el("p", { class: "soft" }, c.member + " asks for this" + (more ? "" : ", for " + c.client)), more,
+  return el("div", { class: "item" + (c.state === "asked" || c.state === "unsure" ? " decide" : "") }, el("div", { class: "row" }, el("h3", {}, c.what), tag(c.state, c.alone && c.state === "approved" ? "Goes in" : changeWords[c.state])),
+    el("p", { class: "soft" }, c.member + " asks for this" + (more ? "" : ", for " + c.client) + (c.alone ? ". You weren't asked, because you ticked this save to go in once the reviewer passed it." : "")), more,
     c.state === "asked" ? null : el("p", {}, c.outcome), c.state === "asked" && c.note ? el("p", {}, c.note) : null, c.same ? el("p", {}, c.same) : null, c.look && c.state === "unsure" ? el("p", {}, c.look) : null,
     c.found ? el("details", { open: true }, el("summary", {}, "What was found"), el("p", { class: "answer" }, seen(c.found))) : null,
     el("p", { class: "answer" }, "Why: " + seen(c.why)), el("p", { class: "soft" }, c.state === "asked" ? "Exactly this will be sent:" : "The details:"), details(c), c.look && c.state === "asked" ? el("p", { class: "soft" }, c.look) : null,
@@ -633,7 +633,7 @@ const sendBackWords = ({ sendBacks: n, alone }) => n ? "A result is sent back at
 const button = (href, text) => el("a", { class: "button", href }, text);
 
 const URGENT = "If an AI has a problem, its backup goes on at once. Otherwise that AI is tried again for 10 minutes first.";
-const ALONE = "If a result is still sent back after the last try, the team uses it and goes on, and the answer says so. The lead asks you nothing. A change to a client's tools still waits for you.";
+const ALONE = "If a result is still sent back after the last try, the team uses it and goes on, and the answer says so. The lead asks you nothing. A change to a client's tools still waits for you then.";
 let urgent = false;
 /** The user's choice for this one request. null: as the team does it. */
 let alone = null;
@@ -1014,7 +1014,8 @@ function teamPage(t) {
         a.accounts.length ? el("p", { class: "soft" }, "Can look things up in: " + a.accounts.map((x) => x.name + (x.off.length ? " (" + x.off.length + " switched off)" : "")).join(", ")) : null,
         a.tools.length ? el("p", { class: "soft" }, lookUpWords(a.tools)) : null,
         a.pictures ? el("p", { class: "soft" }, "Can make pictures, with " + (a.mainAi === "OpenRouter" ? "OpenRouter" : "Codex")) : null,
-        stillAsks(t, a).length ? el("p", { class: "soft" }, "Can ask you to approve: " + stillAsks(t, a).map(toolWords).join(", ")) : null,
+        a.saves.length ? el("p", { class: "soft" }, "Saves without asking you: " + a.saves.map(toolWords).join(", ")) : null,
+        stillAsks(t, a).some((n) => !a.saves.includes(n)) ? el("p", { class: "soft" }, "Can ask you to approve: " + stillAsks(t, a).filter((n) => !a.saves.includes(n)).map(toolWords).join(", ")) : null,
         a.tied ? el("p", {}, "Works only on " + tiedWords(a.tied)) : null,
         el("div", { class: "buttons" }, button(at + "/agent/" + a.id, "Change"), button(at + "/copy/" + a.id, "Copy to a team"),
           a.role !== "reviewer" && (a.role !== "lead" || t.offers.length || a.tools.length || a.asks.length || a.accounts.length) ? button(at + "/agent/" + a.id + "/tools", "What it can use") : null,
@@ -1862,23 +1863,26 @@ function toolsForm(t, a, connect) {
       hint: a.role === "lead" ? "The lead sees everything the team finds, so it can't read the web." : "Never both the web and the client's tools: a web page could talk an agent into giving away what it found there. Use two members for that." + (some ? "" : " This client has no tools connected yet.") },
     { note: "Searches the web and opens public pages, on whichever computer does the job. While none is on, your home can open pages with a key of its own. It can't sign in, fill in forms or buy anything. Only Claude can search for now. Codex opens addresses it is given and follows links, so choose Claude for " + a.name + " if it has to search.", after: "use", when: (i) => i.use.value === "web" },
     ...(some ? [] : [{ show: el("div", {}, noToolsYet(t, connect)), ...later }]),
-    some && { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval."), ...later },
+    some && { note: "Tick what " + a.name + " may look things up in." + (a.role === "lead" ? "" : " Nothing is changed or sent without your approval, unless you tick a save to go in by itself."), ...later },
     ...(all.some((o) => o.google) ? [{ note: "Google allows keeping what its tools find for 30 days at most. So 30 days after a work first gets one of them, your home deletes everything that work wrote since, also the final answer. The same happens when Google is disconnected. Copy what you need before.", ...later }] : []),
     ...accounts.flatMap((x) => [
       x.looks.length || x.had ? { name: x.field, type: "checkbox", value: x.on, label: x.name + ": look things up", ...later } : null,
       { group: x.id, title: (x.looks.length ? "See what's included in " + x.name : x.name + ": what " + a.name + " may ask you to change") + (x.asks ? " (may ask for " + plural(x.asks, "change") + ")" : ""), ...later },
       x.looks.length ? { in: x.id, note: "These only look something up. If " + x.name + " gets a new one later, it is included and your home tells you." } : x.had ? { in: x.id, note: "No computer has anything of this at the moment." } : null,
       ...x.looks.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: x.has(o), label: rest(o), hint: about(o), after: x.field, when: (i) => i[x.field].checked })),
-      ...(x.changes.length ? [{ in: x.id, heading: "Can change something" }, { in: x.id, note: "Off until you switch it on, at most 20 for one agent. " + a.name + " can then ask for it, and nothing happens until you approve that exact change." }] : []),
-      ...x.changes.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: a.asks.includes(o.name), label: rest(o), hint: about(o, o.unsure ? "It doesn't say clearly that it only looks, so it waits for your approval too." : "") })),
+      ...(x.changes.length ? [{ in: x.id, heading: "Can change something" }, { in: x.id, note: "Off until you switch it on, at most 20 for one agent. " + a.name + " can then ask for it, and nothing happens until you approve that exact change." },
+        ...(x.changes.some((o) => o.saves) ? [{ in: x.id, note: "Some only write something down for you to look at. Those can go in without asking you, once the team's reviewer passed the result. Anything unclear still asks you, and so does work that began with a private link." + (t.agents.some((y) => y.role === "reviewer") ? "" : " This team has no reviewer, so they all ask you.") }] : [])] : []),
+      ...x.changes.map((o) => ({ in: x.id, name: o.field, type: "checkbox", value: a.asks.includes(o.name), label: rest(o), hint: about(o, o.unsure ? "It doesn't say clearly that it only looks, so it waits for your approval too." : "") })).flatMap((f, n) => { const o = x.changes[n]; return o.saves || a.saves.includes(o.name)
+        ? [f, { in: x.id, name: o.field + "s", type: "checkbox", value: a.saves.includes(o.name), label: rest(o) + " without asking me", after: o.field, when: (i) => i[o.field].checked }] : [f]; }),
     ]),
     ...(hidden ? [{ note: "Never offered: " + plural(hidden, "action") + " that can show or make keys, passwords or sign-in settings.", ...later }] : []),
     ...(missing.length ? [{ heading: "Not there right now", ...later }] : []), ...missing.map((o) => ({ name: o.field, type: "checkbox", value: true, label: toolWords(o.name), hint: "No computer has this at the moment.", ...later })),
   ], (v) => {
     const on = v.use === "client";
     if (on && !some) throw new Error("Nothing of " + t.client.name + " is connected yet, so there is nothing to choose.");
-    return api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks, accounts: a.accounts.map(({ account, off }) => ({ account, off })) },
+    return api("edit/save-tools", { team: t.id, agent: a.id, before: { tools: a.tools, asks: a.asks, saves: a.saves, accounts: a.accounts.map(({ account, off }) => ({ account, off })) },
       tools: v.use === "web" ? ["web"] : [], asks: on ? [...all.filter((o) => o.changes && v[o.field]), ...missing.filter((o) => v[o.field])].map((o) => o.name) : [],
+      saves: on ? [...all.filter((o) => o.changes && v[o.field] && v[o.field + "s"]).map((o) => o.name), ...missing.filter((o) => v[o.field] && a.saves.includes(o.name)).map((o) => o.name)] : [],
       accounts: on ? accounts.filter((x) => v[x.field] && (x.had || x.looks.some((o) => v[o.field]))).map((x) => ({ account: x.id,
         off: [...x.looks.filter((o) => !v[o.field]).map((o) => o.name), ...(x.had ? x.had.off.filter((n) => !x.looks.some((o) => o.name === n)) : [])] })) : [] });
   });

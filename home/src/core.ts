@@ -225,6 +225,7 @@ const NEW_COLUMNS = [
   ["agents", "main_effort", "TEXT NOT NULL DEFAULT ''"], ["agents", "level", "TEXT NOT NULL DEFAULT 'standard'"], ["agents", "backups", "TEXT NOT NULL DEFAULT '[]'"],
   ["agents", "pictures", "INTEGER NOT NULL DEFAULT 0"], ["documents", "client", "INTEGER"], ["documents", "only_run", "INTEGER"], ["proposals", "list_of", "INTEGER"],
   ["apps", "suggest", "INTEGER NOT NULL DEFAULT 0"], ["clients", "removed", "INTEGER NOT NULL DEFAULT 0"], ["runs", "ending", "TEXT"], ["rules", "said", "TEXT"],
+  ["actions", "alone", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 const sentence = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -284,6 +285,8 @@ export interface ShownChange {
   same: string;
   /** Something like it may have gone through, and has to be looked at first. */
   locked: boolean;
+  /** Nobody was asked, because the user ticked that. */
+  alone: boolean;
 }
 
 /** What came of restoring a home, to tell the user what to do next. */
@@ -522,7 +525,7 @@ export class Core {
     if (version === "3" || version === "4") this.sql("ALTER TABLE rules ADD COLUMN code TEXT");
     if (!/\brun_id\b/.test(String(this.sql("SELECT sql FROM sqlite_master WHERE name = 'rules'")[0].sql))) for (const change of RULES_FROM_WORK) this.sql(change);
     this.sql(RULES_INDEX);
-    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"].includes(String(version))) {
+    if (["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18"].includes(String(version))) {
       if (Number(version) < 9) this.teams.hearAll();
       if (Number(version) < 10) this.teams.allowBefore(true);
       return this.set("version", String(DATA));
@@ -607,13 +610,13 @@ export class Core {
     if (this.sql("SELECT 1 FROM teams WHERE client_id NOT IN (SELECT id FROM clients)").length) throw damaged();
     this.changes.markAll();
     const open = this.sql("SELECT * FROM runs WHERE status = 'working'");
-    const changes = this.sql("SELECT id, status FROM actions WHERE status IN ('planned', 'asked', 'approved')");
+    const changes = this.sql("SELECT id, status, alone FROM actions WHERE status IN ('planned', 'asked', 'approved')");
     for (const run of open) this.endRun(run, "stopped", "This was still open when the home was saved, so it stopped here. The other home may have gone on with it. Everything finished until then is kept.");
     // Left over where a job went on while the file was being saved.
     this.sql("UPDATE tasks SET status = 'stopped' WHERE status IN ('waiting', 'working', 'checking', 'asking', 'changing')");
     this.sql("UPDATE actions SET status = 'dropped', ended_at = ? WHERE status IN ('planned', 'asked', 'approved')", this.now());
     // Not the usual note: with this one, a change isn't taken up again if the user lets the work go on here.
-    for (const a of changes) this.sql("UPDATE actions SET note = ? WHERE id = ?", `${a.status === "approved" ? "You approved it, and it" : "It"} wasn't made yet when the home was saved. The other home may have made it since. Look there before you ask for it again.`, a.id);
+    for (const a of changes) this.sql("UPDATE actions SET note = ? WHERE id = ?", `${a.status === "approved" && !a.alone ? "You approved it, and it" : "It"} wasn't made yet when the home was saved. The other home may have made it since. Look there before you ask for it again.`, a.id);
     this.sql("DELETE FROM settings WHERE key = 'restoring'");
     this.event(0, "This home was restored from a file.");
     const count = (q: string) => Number(this.sql(`SELECT COUNT(*) AS n FROM ${q}`)[0].n);
@@ -1349,6 +1352,7 @@ export class Core {
       }
       const done = what === "save-claude" ? this.claude.save(sent) : what === "remove-claude" ? this.claude.remove(sent.id)
         : what === "make-team" && sent.suggestion !== undefined ? this.suggestions.makeTeam(sent) : what === "save-suggestion" ? this.suggestions.saveChange(sent) : what === "decline-suggestion" ? this.suggestions.decline(sent.id) : this.teams.edit(what, sent);
+      if (what === "save-tools") this.askAgain();
       if (what === "remove-team") this.suggestions.teamRemoved(done.id);
       // The next new client can get the same number, and must not find anything of this one.
       if (what === "remove-client") { this.suggestions.clientRemoved(done.id); this.claude.clientRemoved(done.id); this.projects.clientRemoved(done.id); }
@@ -1915,6 +1919,26 @@ export class Core {
     if (left) this.event(Number(t.run_id), `${left === 1 ? "A change" : `${left} changes`} that result ${n} of "${t.title}" asked for ${left === 1 ? "was" : "were"} left out: ${this.memberName(t)} may not ask for ${left === 1 ? "it" : "them"}, or ${left === 1 ? "it" : "one"} held a key.`, { task: Number(t.id) });
   }
 
+  /** Whether this change goes in without a question. The user ticked that for exactly this save, the reviewer passed this
+   * very version, and nothing exactly the same was asked for or made before. Never in work that began with a private link:
+   * what comes through one is written by somebody else. */
+  private goesAlone(t: Row, p: Row, a: Row): boolean {
+    if (!this.teams.savesAlone(Number(t.agent_id), String(a.tool))) return false;
+    const last = this.sql("SELECT by_whom, verdict FROM checks WHERE task_id = ? AND n = ? AND version = ? ORDER BY k DESC LIMIT 1", t.id, p.n, p.version)[0];
+    return last?.by_whom === "reviewer" && last.verdict === "ok" && !this.changes.locked(a) && !this.changes.alike(a, "asked", "approved", "started", "unsure", "done")
+      && !this.teams.starts.fromLink(Number(t.run_id));
+  }
+
+  /** The user can take a tick away at any time. What isn't on its way yet is then asked for. */
+  private askAgain(): void {
+    for (const a of this.openChanges("approved")) {
+      const t = this.task(a.task_id)!;
+      if (!a.alone || this.teams.savesAlone(Number(t.agent_id), String(a.tool))) continue;
+      this.changes.to(a, "asked", { note: "It was about to go in without asking you. That isn't switched on any more, so you are asked." });
+      this.goOn(a);
+    }
+  }
+
   /** Asks the user for what the passed results want. What a dropped result wanted is gone. */
   private askForChanges(t: Row): void {
     const planned = this.changes.ofJob(t).filter((a) => a.status === "planned");
@@ -1925,13 +1949,19 @@ export class Core {
       if (state === "dropped") this.changes.to(a, "dropped", { note: "It wasn't made, because the user dropped the result." });
       if (state !== "ok") continue;
       const doubt = this.openNote(t, now.get(Number(a.n))!);
+      if (!doubt && this.goesAlone(t, now.get(Number(a.n))!, a)) {
+        this.changes.to(a, "approved", { alone: true });
+        this.event(Number(t.run_id), `The reviewer passed it, so this goes in without asking you, as you ticked. ${changeName(a)}.`, { task: Number(t.id) });
+        this.signals = { look: true, news: true };
+        continue;
+      }
       this.changes.to(a, "asked", doubt ? { note: `The result that asks for this was used without the reviewer's OK. ${oneLine(doubt, 400)}` } : {});
       this.event(Number(t.run_id), `${this.memberName(t)} asks you for a change. ${changeName(a)}.`, { task: Number(t.id) });
       this.signals.news = true;
     }
   }
 
-  /** The user's button: the only way to approve a change, and only this one. Only the signed-in page calls this.
+  /** The user's button: the only way to approve a change that is asked for, and only this one. Only the signed-in page calls this.
    * For one that may have gone through, the user looks in the tool itself and says. */
   decideChange(id: number, sent: Record<string, unknown>): { id: number } {
     return this.tx(() => {
@@ -1963,7 +1993,7 @@ export class Core {
   private mayMake(a: Row, helperId: number): boolean {
     const t = this.task(a.task_id)!;
     return a.status === "approved" && this.runGoesOn(a.run_id) && !this.heldUp(a.run_id) && this.teams.jobTools(Number(t.agent_id), t.gets, "asks").includes(String(a.tool))
-      && !!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => x.changes && x.name === a.tool) && allowed(this.tiesOf(t, [String(a.tool)]), helperId) && !this.changes.locked(a);
+      && !!this.teams.linkOf(helperId, Number(a.client_id))?.tools.some((x) => x.changes && x.name === a.tool) && (!a.alone || this.teams.savesAlone(Number(t.agent_id), String(a.tool), helperId)) && allowed(this.tiesOf(t, [String(a.tool)]), helperId) && !this.changes.locked(a);
   }
 
   /** One by one, each as it is when its turn comes: settling one can end the run, and the others with it. */
@@ -2647,8 +2677,8 @@ export class Core {
     if (this.changes.dueLooks()) this.signals.look = true;
     for (const a of this.openChanges("approved")) {
       if (Number(a.approved_at) + APPROVAL_LASTS > now) continue;
-      this.changes.to(a, "asked", { note: "You approved this before, but no computer could make it within 24 hours. So you are asked again." });
-      this.event(Number(a.run_id), `Your approval wasn't used within 24 hours, so it no longer counts. ${changeName(a)}.`, { task: Number(a.task_id) });
+      this.changes.to(a, "asked", { note: a.alone ? "No computer could make this within 24 hours. So you are asked now." : "You approved this before, but no computer could make it within 24 hours. So you are asked again." });
+      this.event(Number(a.run_id), `${a.alone ? "No computer could make this change within 24 hours, so you are asked" : "Your approval wasn't used within 24 hours, so it no longer counts"}. ${changeName(a)}.`, { task: Number(a.task_id) });
       this.goOn(a);
     }
     for (const run of this.sql(`SELECT * FROM runs WHERE id IN (${WAITING_RUNS}) AND NOT ${held("runs.id")} AND status = 'working' AND ending IS NULL AND ${WAITS_UNTIL} <= ? ORDER BY id`, now)) {
@@ -2973,7 +3003,7 @@ export class Core {
       ? "A change that is exactly the same may already have been made. Say first whether it happened." : `${like.status === "approved" ? "You already approved" : "You are also asked for"} another one that is exactly the same.`;
     return {
       id: Number(a.id), ...told, outcome: told.outcome.replace("the user has", "you have").replace("The user", "You").replace("the user", "you"), member: this.memberName(t), client: String(this.sql("SELECT name FROM clients WHERE id = ?", a.client_id)[0].name),
-      state: a.status as ChangeState, note: String(a.note), look: this.lookShown(a), found: a.status === "unsure" ? String(this.changes.look(a)?.found ?? "") : "", same, locked: a.status === "asked" && this.changes.locked(a),
+      state: a.status as ChangeState, note: String(a.note), look: this.lookShown(a), found: a.status === "unsure" ? String(this.changes.look(a)?.found ?? "") : "", same, locked: a.status === "asked" && this.changes.locked(a), alone: !!a.alone,
     };
   }
 

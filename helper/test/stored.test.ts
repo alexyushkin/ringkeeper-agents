@@ -88,6 +88,8 @@ describe("in a team", () => {
   test("the home hears of all eight. What another connection takes an address for stays out", async () => {
     const [l] = (await connect.report()).links;
     assert.deepEqual(l.tools.filter((t) => t.changes).map((t) => t.name), STAGING.map(full));
+    // Only these may go in without a question, if the user ticks that.
+    assert.deepEqual(l.tools.filter((t) => t.saves).map((t) => t.name), STAGING.map(full));
     assert.deepEqual(l.tools.filter((t) => !t.changes).map((t) => t.name).toSorted(), LOOKING.map(full).toSorted());
     assert.equal(l.left.web, 2);
   });

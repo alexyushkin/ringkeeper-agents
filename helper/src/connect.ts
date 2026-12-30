@@ -43,6 +43,8 @@ interface Found {
   changes: boolean;
   /** Its name says that it looks, but the rest doesn't bear that out. */
   unsure: boolean;
+  /** It only writes something down for the user's own review, so the user may let it go in without being asked. */
+  saves: boolean;
   /** One of Google's own tools. */
   google: boolean;
   input: Tool["input"];
@@ -182,7 +184,7 @@ export class Connect {
       links.push({
         // While something is starting, a tool that isn't there yet isn't gone.
         client: link.client, as: l.as, problem: l.problem, note: l.note || (l.starting ? "Some tools are still starting." : ""), left: l.left,
-        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, most).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 160), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const, ...(t.unsure ? { unsure: true as const } : {}) } : {}), ...(t.google ? { google: true as const } : {}) })),
+        tools: l.tools.toSorted((a, b) => Number(a.changes) - Number(b.changes)).slice(0, most).map((t) => ({ name: t.name, from: t.from, about: plain(t.about, 160), ...(t.shared ? { shared: true as const } : {}), ...(t.changes ? { changes: true as const, ...(t.unsure ? { unsure: true as const } : {}), ...(t.saves ? { saves: true as const } : {}) } : {}), ...(t.google ? { google: true as const } : {}) })),
       });
     }
     return { links };
@@ -413,7 +415,7 @@ function readList(l: Look, as: string, said: string): void {
       if (kind === "never") l.left.keys = (l.left.keys ?? 0) + 1;
       else if (!own && (t.googles || google(`${t.action.replace(/_/g, " ")}. ${t.whole}`))) l.left.google++;
       else if (opensAddresses(t.input, held) && !onlyStores(says)) l.left.web++;
-      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, unsure: changes && reads(t.action), google: own, input: shapeOf(t.input), quiet: changes ? [] : quietAddresses(t.input, held) });
+      else l.tools.push({ name: t.name, from: t.from, about: t.about, shared: t.shared, changes, unsure: changes && reads(t.action), saves: changes && !t.googles && onlyStores(says), google: own, input: shapeOf(t.input), quiet: changes ? [] : quietAddresses(t.input, held) });
     }
   }
 }
