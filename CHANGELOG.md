@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.37
+
+- **Results come back to the chat that asked for them.** When you let Claude Code give a team work, that session now looks about every ten minutes by itself, and goes on with the result when the work is over. Before, it only looked when you asked. Keep the session open. A chat without a timer waits about ten minutes and then asks you to write there. If the work waits for you, the chat says so and gives you the link.
+
+Update your home. The app on your computers can wait.
+
 ## 0.1.36
 
 - **The page buttons fit on one line on a phone.** They are now first page, back, where you are, next and last page. A small list beside them sets how many works to show: 5, 10 or 20. On a computer the page numbers stay, with the same small list. The rows of a team's list use the same page buttons.
