@@ -304,7 +304,7 @@ export class FromClaude {
     // the old home's work, so when Claude was let in belongs to it too.
     const run = this.home.start(team, request, `${a.app === "chatgpt" ? "chatgpt" : "claude"}:${a.made_at}:${a.id}:${n}`, args.unattended === false ? false : undefined);
     this.sql("INSERT INTO given (app_id, n, mark, at, run_id) VALUES (?, ?, ?, ?, ?)", a.id, n, mark, now, run);
-    return { text: `${team.name} has this now, as work ${run}. It can take from minutes to hours, and starts when a computer of the user is on, or with the home's own key if it has one. Tell the user it is on its way, and look with see_work when they ask. If you need the result yourself to go on, use wait_for_work. ${linkTo(at, run)}` };
+    return { text: `${team.name} has this now, as work ${run}. It can take from minutes to hours, and starts when a computer of the user is on, or with the home's own key if it has one. Tell the user it is on its way. Then bring the result back into this chat yourself, unless the user doesn't want that. If you can set yourself a timer, look with see_work about every ten minutes, for a day at most. If you can't, call wait_for_work up to four times, and then ask the user to write here when they want the result. If it waits for the user, say what for, with the link, and look again later. Once it is over, read the results with read_result and go on with what the user wanted them for. ${linkTo(at, run)}` };
   }
 
   private works(clients: number[], args: Record<string, unknown>, at: string): string {

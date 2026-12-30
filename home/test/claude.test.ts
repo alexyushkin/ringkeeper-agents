@@ -291,6 +291,7 @@ describe("what Claude can do", () => {
     const { access_token: k } = await connect([harbor]);
     core.takeSignals();
     const text = await said(k, "give_work", { team: orders, request: "Find shops with flour" });
+    assert.match(text, /bring the result back into this chat yourself[^]*timer[^]*see_work[^]*wait_for_work[^]*waits for the user[^]*read_result/);
     assert.deepEqual(core.takeSignals(), { look: true, news: true });
     const [run] = core.overview().runs;
     assert.ok(text.includes(`as work ${run.id}`) && text.includes(`${AT}/#/work/${run.id}`));

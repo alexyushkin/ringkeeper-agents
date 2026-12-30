@@ -345,6 +345,8 @@ For a goal that takes several teams of one client. You write the steps: which te
 
 **Your own Claude**, in the browser, on the computer, on the phone or in Claude Code, can see your teams, give them work, see how it goes and read results. You tick which clients it sees. None is ticked at first. It can't approve, answer a lead, make rules or change a team, and it doesn't get what a team read from Google: you read that in the home. By default it may give 10 pieces of work in 24 hours, at most 100. Claude only hands the work over. Your computers do it, or the home with its own key.
 
+**The result comes back to the chat that asked.** In Claude Code, the session looks about every ten minutes by itself and goes on with the result when the work is over. It has to stay open for that. A chat without a timer waits about ten minutes and then asks you to write there when you want the result. If the work waits for your decision, the chat tells you and gives you the link.
+
 **It can suggest teams too**, if you tick **It may suggest teams and changes to them**, when you connect it or later with **Change**. Then start a new chat and say what a team should achieve.
 
 - The suggestion waits under **Needs you**, and Claude gives you the link. Nothing is made or changed before you save.
