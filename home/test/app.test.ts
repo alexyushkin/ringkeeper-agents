@@ -353,6 +353,8 @@ describe("the page", () => {
     assert.deepEqual([choice(1, 0), choice(1, 5), choice(2, 5), choice(2, 1), choice(1, 6), choice(1, 20)], [false, false, true, true, true, true]);
     assert.match(page.APP_JS, /pages\(o\.work, o\.runs\.length\)/);
     assert.match(page.APP_JS, /perPage\(w, here\)\)/);
+    // On an iPhone the choice had the phone's own look, lower than the buttons beside it.
+    assert.match(page.APP_JS, /el\("span", \{ class: "count" \}, box\)/);
   });
 
   test("projects that need the user or go on come first", () => {

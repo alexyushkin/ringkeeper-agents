@@ -2,6 +2,12 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.39
+
+- **The page buttons under the list of work look alike.** The page number and the choice of how many works are on a page now have the same height and look as the buttons beside them, also on an iPhone.
+
+Only the home changes. The app on your computers can stay as it is.
+
 ## 0.1.38
 
 - **Saves can go in without asking you.** Some actions only write something down for you to look at later, such as a new find in a register. You can now tick such a save to go in by itself, once the team's reviewer has passed the result. So work on a schedule no longer waits for a tap. Open your team, press **What it can use** at the member, open **See what's included**, and tick **without asking me** under the save. It is off at first, and every save still shows in its work.
