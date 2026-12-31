@@ -326,7 +326,10 @@ describe("the page", () => {
     p.set(true, "", { until: Date.now() - 1 });
     box.value = "half an answer";
     assert.equal(p.renewed(), false);
-    box.value = "";
+    // The team that is chosen stands in a box to type in. It counted as typed, so no open page ever loaded again.
+    assert.match(code, /const settle = \(\) => \{ box\.value = box\.defaultValue = chosen\(\); \};/);
+    assert.equal(code.split("box.value = chosen()").length, 1);
+    box.value = box.defaultValue = "Orders, for Harbor Bakery";
     assert.deepEqual([p.renewed(), p.renewed(), loads], [true, false, 1], "once, not again and again");
   });
 

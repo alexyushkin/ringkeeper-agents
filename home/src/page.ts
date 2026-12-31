@@ -88,7 +88,7 @@ p{margin:.25rem 0}ul{list-style:none;margin:0;padding:0}
 li{padding:.7rem 0;border-top:1px solid var(--line)}li:first-child{border-top:0;padding-top:0}
 label{display:block;margin-bottom:.25rem}
 input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:.6rem;margin-bottom:.75rem}
-select{min-height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
+select{height:2.75rem}textarea{min-height:5.5rem;resize:vertical}textarea.tall{min-height:14rem}
 .buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}.buttons+h2{margin-top:1.25rem}.finder{position:relative}.finder::after,.count::after{content:"";position:absolute;right:1rem;top:1.1rem;width:.5rem;height:.5rem;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}.finder input{padding-right:2.5rem;min-height:2.75rem}.finder ul{position:absolute;z-index:1;left:0;right:0;top:3rem;max-height:17rem;overflow:auto;background:var(--card);border:1px solid var(--soft);border-radius:8px;box-shadow:0 4px 14px #0005}.finder li,.finder li:first-child{display:flex;justify-content:space-between;gap:.75rem;align-items:center;min-height:2.75rem;padding:.4rem .7rem;cursor:pointer}.finder li[aria-selected=true],.finder li[role]:hover{background:var(--bg)}.hint{margin:-.5rem 0 .75rem;color:var(--soft);font-size:.9rem}main.form{max-width:44rem}fieldset{border:1px solid var(--line);border-radius:.6rem;margin:0 0 .75rem;padding:.25rem .9rem .5rem}
 .field{background:var(--bg);border:1px solid var(--soft);border-radius:8px}.field textarea{display:block;border:0;margin:0;background:none}.field textarea:focus-visible{outline:none}.field:has(textarea:focus-visible){outline:3px solid var(--main);outline-offset:2px}.field+.hint{margin:.35rem 0 .5rem}
 .tools{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;padding:0 .4rem .4rem .7rem}.tools button{flex:none;display:grid;place-items:center;width:2.75rem;padding:0;border-radius:50%;border-color:transparent}.tools button:hover{background:var(--card)}.tools svg{width:1.5rem;height:1.5rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tools .drop,.bars{display:none}
@@ -103,7 +103,7 @@ button.main{background:var(--main);border-color:var(--main);color:var(--card);fo
 button.quiet{border-color:transparent;color:var(--soft)}
 button:disabled{opacity:.5;cursor:default}
 a{color:var(--main)}:focus-visible{outline:3px solid var(--main);outline-offset:2px}
-.soft{color:var(--soft);font-size:.9rem}.pages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25rem;margin-top:.75rem}.pages button,.pages .at{min-width:2.25rem;padding-left:.3rem;padding-right:.3rem}.pages span{white-space:nowrap}.pages .at{display:inline-flex;align-items:center;justify-content:center;min-height:2.75rem;border:1px solid;border-radius:8px}.count{position:relative;margin-left:.25rem}.count select{appearance:none;width:auto;margin:0;padding:.4rem 1.5rem .4rem .6rem;background:var(--card);cursor:pointer}.count::after{right:.65rem;top:1rem;width:.4rem;height:.4rem}@media(max-width:400px){.pages{gap:.15rem}.pages button,.pages .at{min-width:2rem;padding-left:.2rem;padding-right:.2rem}.count{margin-left:0}.count select{padding-left:.4rem;padding-right:1.25rem}.count::after{right:.5rem}}.pages [aria-current],.pages .at{border-color:var(--main);color:var(--main);font-weight:700}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.soft{color:var(--soft);font-size:.9rem}.pages{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25rem;margin-top:.75rem}.pages button,.pages .at{min-width:2.25rem;padding-left:.3rem;padding-right:.3rem}.pages span{white-space:nowrap}.pages .at{display:inline-flex;align-items:center;justify-content:center;min-height:2.75rem;border:1px solid;border-radius:8px}.count{position:relative;margin-left:.25rem}.count select{-webkit-appearance:none;appearance:none;width:auto;margin:0;padding:.4rem 1.5rem .4rem .6rem;background:var(--card);cursor:pointer}.count::after{right:.65rem;top:1rem;width:.4rem;height:.4rem}@media(max-width:400px){.pages{gap:.15rem}.pages button,.pages .at{min-width:2rem;padding-left:.2rem;padding-right:.2rem}.count{margin-left:0}.count select{padding-left:.4rem;padding-right:1.25rem}.count::after{right:.5rem}}.pages [aria-current],.pages .at{border-color:var(--main);color:var(--main);font-weight:700}.row{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
 .tag{font-size:.85rem;font-weight:600;color:var(--soft)}.tag.done,.tag.online{color:var(--good)}.tag.working{color:var(--main)}.tag.waiting,.tag.limit,.tag.changing,.tag.approved,.tag.started{color:var(--warn)}.tag.stuck,.tag.asking,.tag.user,.tag.back,.tag.asked,.tag.unsure,.tag.failed{color:var(--bad)}.tag.checking{color:var(--main)}
 .problem{background:var(--card);border:1px solid var(--bad);border-left-width:5px;border-radius:8px;padding:.6rem .8rem;margin:1rem}
 .narrow .problem{margin:0 0 1rem}
@@ -648,6 +648,8 @@ function finder(pick) {
   const chosen = () => { const o = all.find((x) => x.value === pick.value); return o ? o.text + (o.more ? ", for " + o.more : "") : ""; };
   let fits = [], at = -1;
   const box = el("input", { id, type: "text", role: "combobox", autocomplete: "off", spellcheck: "false", "aria-expanded": "false", "aria-controls": id + "-list", "aria-autocomplete": "list" });
+  // What is chosen isn't something typed. Without the second value, a page with this box never loaded again after an update.
+  const settle = () => { box.value = box.defaultValue = chosen(); };
   const menu = el("ul", { id: id + "-list", role: "listbox", hidden: true, onmousedown: (e) => e.preventDefault() });
   const mark = (n) => {
     at = n;
@@ -656,7 +658,7 @@ function finder(pick) {
     box.setAttribute("aria-activedescendant", id + "-" + n);
     menu.children[n].scrollIntoView({ block: "nearest" });
   };
-  const close = () => { menu.hidden = true; box.setAttribute("aria-expanded", "false"); box.removeAttribute("aria-activedescendant"); box.value = chosen(); };
+  const close = () => { menu.hidden = true; box.setAttribute("aria-expanded", "false"); box.removeAttribute("aria-activedescendant"); settle(); };
   const take = (o) => { pick.value = o.value; close(); pick.dispatchEvent(new Event("change")); };
   const open = (typed) => {
     fits = matching(all, typed);
@@ -676,7 +678,7 @@ function finder(pick) {
   });
   pick.removeAttribute("id");
   pick.hidden = true;
-  box.value = chosen();
+  settle();
   return el("div", { class: "finder" }, box, menu, pick);
 }
 
