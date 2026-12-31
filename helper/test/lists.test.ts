@@ -73,6 +73,17 @@ test("each result that passed is a row, a second work adds none twice, and the j
   assert.ok(reviews.length && reviews.every((b) => !/"basis"|"already"/.test(JSON.stringify(b))));
 });
 
+test("a job that fills no list also ends when there is nothing more to do", async () => {
+  const { folder } = await w.pair("Laptop A", "one");
+  const seen: Brief[] = [];
+  w.start(folder, "one", [watched(seen)]);
+  const run = start("Look at 5 mills, nothing after 2");
+  await finished(run);
+  assert.deepEqual(seen.filter((b) => b.kind === "member").map((b) => [b.n, b.ends, b.list]), [[1, true, null], [2, true, null], [3, true, null]], "the third one says so");
+  assert.deepEqual(w.page(run).jobs.filter((j) => j.kind === "member").map((j) => [j.items, j.done.length]), [[3, 3]]);
+  assert.equal(rows().length, 0);
+});
+
 test("an AI asks for rows by a column, and gets them as information", async () => {
   core().edit("save-row", { team: 1, list, cells: { 1: "Golden Flour", 2: "golden-flour.example", 4: "Salem" } });
   core().edit("save-row", { team: 1, list, cells: { 1: "Hill Mill", 2: "hill-mill.example", 4: "Dover" } });

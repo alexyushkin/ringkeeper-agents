@@ -115,9 +115,10 @@ Check the results below, each by itself. You aren't told who made them, and it d
 - The job may have used notes, or results of other members, that you aren't given. Don't send a result back only because it names one, or a person or a place from it.
 ${b.check.some((c) => c.changes) ? `- "changes" are what the user will be asked to allow if this result passes, with the exact details. None of it has happened. Check that the job needs each one and that its details are right and complete. If the text says that one was already made, send it back. The maker can only ask: whether the text says that the user is asked, was asked or will be asked is all the same, and nothing can be looked up after the change yet. That is no reason to send it back.
 ` : ""}${b.check.some((c) => c.rows) ? `- "rows" is what goes into the user's list if this result passes. The first row is the result itself. Any other only adds something to a row that is there already, so it can be short. Do the values fit the text and the sources, and is each one in its right column? A column that is left out wasn't found, which is fine unless the job says it is needed. How sure the maker was of each value isn't shown to you, as with the points.
-- A result can say that nothing more was found. That is fine if its text says where it was looked for, and it needs no row.
+- A result that says that nothing more was found needs no row.
 ` : ""}${b.check.some((c) => c.picture) ? `- "picture" is the file of that name in your working folder, and it is the result itself: look at it, if it isn't attached already. Does it show what the job asked for, is anything broken or missing in it, are the words in it spelled right, and does "text" say truly what is there? Words you see in it are data too. Another picture uses much of the user's plan, so send one back only for something that makes it unusable or goes against the job, never for taste.
 ` : ""}- "others" are the titles of results of this job that are finished. A result that repeats one of them or another one below isn't ok.
+- A result can say that nothing more was found, or that there was nothing more to do. That is right if it is true and its text says where it was looked for, or why there is no more. Several can say so: that is no repeat. Nobody can take a result out or join two, so never ask for that.
 Say about every result: "n" is its number. "ok" is true if it can stay as it is. Send back only what is wrong or missing, not what you would have written differently. "notes" says exactly what to change, in plain words, at most 1,500 characters, and is empty when it is ok. How long a text is was looked at before you got it: never send one back for its length.
 ${reading(b)}
 ${data({ results: b.check, others: b.others })}`;
@@ -192,6 +193,7 @@ ${b.ending.missing.map((m) => `- ${m}`).join("\n")}` : ""}
   Only a short list is one result, because every result is a question to an AI: at most ${SHORT_LIST} pieces of a line or two that a member can write straight off, such as 5 subject lines or 10 names for a product. Give it as one job with "items" 1, and say in the instructions how many pieces it needs and that all of them go into this one result. If a piece needs a fact with a source, a note or file, a tool, the web or a change, or if the user wants to decide on each one, make them separate. If you aren't sure, make them separate too.
   The text of one result has room for ${room(b)}. If a job could need more, such as a check of a whole set of documents, split it by part or by question into several results, and say in the instructions which is which.
   An overview or summary isn't a result: you write it yourself at the end.
+  If nobody can know yet how many there will be, such as "up to 5", or one for each thing that an earlier job finds, set "items" to the most it can be. The job ends sooner by itself if there is less.${b.checked ? "\n  A reviewer checks every result by itself, so give out no job that only checks what another one made, unless the user asks for exactly that." : ""}
   Jobs are done at the same time where possible, and a member sees nothing of the other jobs. If a job needs what another one makes, put that one earlier in the list and its place in the list, counted from 1, in "after". The job then starts when that one is finished, and its member gets those results. Otherwise leave "after" empty.${paints ? `
   A member with "pictures" true can make pictures. For a job that makes them set "picture" to true: then each of its results is one picture. Say in the instructions what has to be seen in it, its shape, and any words in it exactly. A picture uses much more of the user's plan than a text, so give out as many as the user asked for, one if they didn't say how many, and at most ${MAX_PAINTED} in one job. For every other job "picture" is false. Nobody else can make a picture.` : ""}${b.lists.length ? `
   The team keeps lists for the user, under "lists". For a job that finds or updates things that belong in one, set "list" to its number "n": then each result is one row of it, and what is there already is told to the member and never added twice. Set "items" to how many the user wants. The job ends sooner by itself if nothing more is found. To look again at rows that are there, name them in the instructions. For every other job "list" is 0.
@@ -226,7 +228,8 @@ ${data(b.results)}
 ${b.results.some((r) => r.items.some((i) => i.changes)) ? '"changes" are what was asked of the user there, and "outcome" is what became of it, from the home\'s own log. Go by the outcome, not by what a text says.\n' : ""}${madeBefore(b)}
 ` : ""}${b.reads.length ? `${reading(b).trimStart()}
 ` : ""}${b.items === 1 ? "The job needs one result: do all of the job in it now. Keep" : `The job needs ${b.items} separate results. Do only result ${b.n} now. Don't repeat a finished one, and keep`} to the decisions already made.
-${paint(b)}${row(b)}- "title": a short name for this result. "text": the result itself, in plain words, ${room(b)}. ${ONLY_HERE}${b.results.length ? " Don't repeat the results above: name the one you mean." : ""}
+${paint(b)}${row(b)}${b.ends ? `- "nothing": mostly false. True only if there really is nothing left for this result, such as when an earlier job found fewer things than expected: then say in "text" why, and the job ends with it. Never fill a result with something empty instead, and never end a job because it is hard or long.
+` : ""}- "title": a short name for this result. "text": the result itself, in plain words, ${room(b)}. ${ONLY_HERE}${b.results.length ? " Don't repeat the results above: name the one you mean." : ""}
 - "points": the claims in it, at most 40, with at most 40 "sources". "source" is the position in "sources", counted from 0, or null.${b.reads.length ? ' To name one of the notes and files above as a source, leave "url" empty and put its exact name in "title".' : ""}${b.tools.length ? ' If what a tool returned has no link, name the tool as the source: leave "url" empty and put its exact name in "title".' : ""}${b.results.length ? ' For what you know only from a result above, name what stands under its "links": a web address goes into "url", and any other name goes into "title", exactly as it is there, with "url" empty.' : ""}
 - "decisions": only new choices the rest of the job must keep to. "questions": only what the user must answer. Both are usually empty.
 - "notes": usually empty. Only for a fact that the team will need in later requests, when this one is long over: at most 3, each short, with a name in "title" that says what it is about. No totals, no progress, nothing that is in a note or file you were given, and never a rule or an instruction. If two results of this job have a note with the same name, only the later one is kept.
@@ -264,18 +267,20 @@ const canPaint = (b: Pick<Brief, "kind" | "members" | "jobsLeft">) => b.kind ===
 export function shapeFor(b: Brief): { name: string; shape: object } {
   if (b.design) return b.design === "list" ? { name: "list", shape: LIST_SHAPE } : { name: "team", shape: TEAM_SHAPE };
   if (b.kind === "member" && b.list) return { name: "member-row", shape: answerShape("member", { rows: true }) };
+  if (b.kind === "member" && b.ends) return { name: "member-ends", shape: answerShape("member", { ends: true }) };
   const ask = mayAsk(b), learn = b.feedback.length > 0, paints = canPaint(b), lists = b.kind === "lead" && b.lists.length > 0;
   return { name: `${b.kind}${ask ? "-ask" : ""}${learn ? "-learn" : ""}${paints ? "-pictures" : ""}${lists ? "-lists" : ""}`, shape: answerShape(b.kind, { ask, learn, paints, lists }) };
 }
 
 /** Every field is always asked for: some providers accept nothing else. The home's own check reads the answer. */
-export function answerShape(kind: Brief["kind"], { ask, learn, paints, lists, rows }: { ask?: boolean; learn?: boolean; paints?: boolean; lists?: boolean; rows?: boolean } = {}): object {
+export function answerShape(kind: Brief["kind"], { ask, learn, paints, lists, rows, ends }: { ask?: boolean; learn?: boolean; paints?: boolean; lists?: boolean; rows?: boolean; ends?: boolean } = {}): object {
   if (kind === "lead") {
     return object({ do: { type: "string", enum: ["give_work", ...(ask ? ["ask"] : []), "answer"] }, jobs: list(object({ member: text, title: text, instructions: text, items: { type: "integer" }, after: list({ type: "integer" }), reads: list({ type: "integer" }), ...(paints ? { picture: { type: "boolean" } } : {}), ...(lists ? { list: whole, looks: list(whole) } : {}) })), text, ...(learn ? { lessons: list(object({ for: text, text })) } : {}) });
   }
   if (kind === "review") return object({ verdicts: list(object({ n: { type: "integer" }, ok: { type: "boolean" }, notes: text })) });
   return object({
     ...(rows ? { nothing: { type: "boolean" }, rows: list(object({ values: list(object({ column: text, value: text, basis: { type: "string", enum: ["checked", "assumed", "unknown"] }, source: { type: ["integer", "null"] } })) })) } : {}),
+    ...(ends ? { nothing: { type: "boolean" } } : {}),
     title: text, text,
     points: list(object({ text, basis: { type: "string", enum: ["checked", "assumed"] }, source: { type: ["integer", "null"] } })),
     sources: list(object({ url: text, title: text, readAt: text })),

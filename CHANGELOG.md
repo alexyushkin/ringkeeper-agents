@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.41
+
+- **A job ends early when there is nothing more to do.** Sometimes a team plans five results and then finds only one thing. Until now it filled the rest with empty results, the reviewer sent them back, and you had to decide. Now the member says that there is nothing more, the reviewer checks that once, and the work goes on. This already worked for jobs that fill a list.
+- **No extra job only for checking.** The lead now knows that the team's reviewer checks every result, so it doesn't plan a second round of checks, unless you ask for one.
+
+Update your home first, and then the app on your computers. It works once both are done.
+
 ## 0.1.40
 
 - **An open page shows the new version by itself again.** After an update, a page that stayed open, such as the app on a phone's home screen, went on with the old look until you closed it. Now it loads again by itself, but never while you are typing something.

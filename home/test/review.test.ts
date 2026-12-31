@@ -570,3 +570,64 @@ test("one reviewer in a team, added with a button, and copied as a reviewer", ()
   assert.throws(() => core.edit("copy-agent", { team: 1, id: 3, to: shop }), /already has a reviewer/);
   assert.deepEqual(core.teamPage(core.edit("add-team", { name: "Office", client: 1, reviewer: true }).id)!.agents.map((x) => x.role), ["lead", "member", "reviewer"]);
 });
+
+// A lead planned five results for a job that waited for another one, which then found only one thing. The other four were
+// empty, the reviewer asked twice to take them out, and nobody can do that.
+describe("a job of several results that has less to do than the lead expected", () => {
+  const none = (j: Job, n: number, text = "Only one thing was found, so there is nothing more to do.") => save(j, n, text, { nothing: true });
+  const start = () => {
+    plan(job("Find", 1), job("Look closer", 5, 1));
+    const find = take();
+    make(find);
+    judge(take());
+    return take();
+  };
+
+  test("it ends where its member says so, after one check, and nobody is asked", () => {
+    const j = start();
+    assert.deepEqual([j.items, j.ends], [5, true]);
+    save(j, 1);
+    assert.equal(none(j, 2).status, "saved");
+    assert.equal(finish(j).status, "saved");
+    const check = take();
+    assert.deepEqual(check.check!.map((c) => c.n), [1, 2]);
+    judge(check);
+    assert.equal(take().kind, "lead");
+    assert.deepEqual(states("Look closer"), ["1.1 ok", "2.1 ok"]);
+  });
+
+  test("if the reviewer doesn't believe it, the job is as long as before", () => {
+    const j = start();
+    save(j, 1);
+    none(j, 2);
+    finish(j);
+    judge(take(), 2);
+    assert.deepEqual(take().left, [2, 3, 4, 5]);
+  });
+
+  test("empty results that came back can say so too, and then the work goes on", () => {
+    const j = start();
+    make(j);
+    judge(take(), 2, 3, 4, 5);
+    const again = take();
+    assert.deepEqual(again.left, [2, 3, 4, 5]);
+    for (const n of again.left) assert.equal(none(again, n).status, "saved");
+    assert.equal(finish(again).status, "saved");
+    judge(take());
+    assert.equal(take().kind, "lead");
+  });
+
+  test("a job of one result, or of pictures, can't end that way", () => {
+    plan(job("Find", 1));
+    const j = take();
+    assert.equal(j.ends, undefined);
+    none(j, 1);
+    assert.equal(finish(j).status, "saved");
+    assert.deepEqual(home.sql("SELECT items, json_extract(gets, '$.items') AS was FROM tasks WHERE title = 'Find' AND kind = 'member'").map((r) => ({ ...r })), [{ items: 1, was: null }]);
+  });
+
+  test("the lead knows whether somebody checks", () => {
+    ask();
+    assert.equal(take().checked, true);
+  });
+});

@@ -38,7 +38,7 @@ export interface Item {
   picture?: string;
   /** For a job that fills a list: the row this result is. Any after the first only add to rows that are there already. */
   rows?: RowValue[][];
-  /** For a job that fills a list: there is nothing more to find, so this makes no row and the job is over. */
+  /** There is nothing more to find or to do, so the job is over. In a job that fills a list, this makes no row. */
   nothing?: true;
   /** Its text was longer than a home can keep, so its end is missing. */
   cut?: true;
@@ -351,6 +351,11 @@ export interface Job {
   items: number;
   /** Each of its results is a picture. */
   picture?: true;
+  /** It can end sooner, if there is less to do than the lead expected. A job that fills a list always can, and a home from
+   * before 0.1.41 takes it from no other. */
+  ends?: true;
+  /** For the lead: a reviewer checks every result of the members. */
+  checked?: true;
   done: DoneItem[];
   left: number[];
   decisions: string[];

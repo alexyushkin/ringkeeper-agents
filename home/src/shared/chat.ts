@@ -274,7 +274,8 @@ async function turn(s: Service, q: ChatQuestion, messages: Json[], finish: boole
 function answerIn(text: string, shape: object): unknown {
   const plain = /^\s*```(?:json)?\s*\n([\s\S]*?)\n\s*```\s*$/.exec(text)?.[1] ?? text;
   const v = object(parsed(plain));
-  const needs = (shape as { required?: string[] }).required ?? [];
+  // Without a word about it, there is more to do: that alone doesn't cost a good answer.
+  const needs = ((shape as { required?: string[] }).required ?? []).filter((k) => k !== "nothing");
   return v && needs.every((k) => Object.hasOwn(v, k)) ? v : undefined;
 }
 
