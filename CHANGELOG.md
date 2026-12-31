@@ -2,6 +2,13 @@
 
 The section of a version is shown in your home when that version is ready, so it is written for everybody. The newest is on top.
 
+## 0.1.40
+
+- **An open page shows the new version by itself again.** After an update, a page that stayed open, such as the app on a phone's home screen, went on with the old look until you closed it. Now it loads again by itself, but never while you are typing something.
+- **Every drop-down on an iPhone is as high as the buttons.**
+
+After this update, close the app on your phone once and open it again. From then on it does that by itself. Only the home changes. The app on your computers can stay as it is.
+
 ## 0.1.39
 
 - **The page buttons under the list of work look alike.** The page number and the choice of how many works are on a page now have the same height and look as the buttons beside them, also on an iPhone.
