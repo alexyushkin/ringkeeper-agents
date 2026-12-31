@@ -32,6 +32,10 @@ export interface Brief {
   title: string;
   instructions: string;
   items: number;
+  /** This job can end sooner, if there is less to do than the lead expected. */
+  ends?: true;
+  /** For the lead: a reviewer checks every result. */
+  checked?: true;
   /** The result is a picture. */
   picture?: boolean;
   done: { n: number; title: string; text: string; changes?: Change[] }[];
@@ -91,7 +95,7 @@ export function briefFor(job: Job): Brief {
     // A home or a kept job from before M2 has neither.
     skills: job.skills ?? [], rules: job.rules ?? [], lessons: job.lessons ?? [], feedback: job.feedback ?? [], title: job.title, instructions: job.instructions, items: job.items,
     done: job.done.map(({ n, title, text, changes }) => ({ n, title, text, ...wanted(changes) })), decisions: job.decisions, questions: job.questions,
-    ...(job.design ? { design: job.design } : {}), lists: job.lists ?? [], list: job.list ?? null, wrong: job.wrong ?? "", ...(job.longest ? { longest: job.longest } : {}), ...(job.picture ? { picture: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
+    ...(job.design ? { design: job.design } : {}), lists: job.lists ?? [], list: job.list ?? null, wrong: job.wrong ?? "", ...(job.longest ? { longest: job.longest } : {}), ...(job.picture ? { picture: true } : {}), ...(job.ends ? { ends: true } : {}), ...(job.checked ? { checked: true } : {}), ...(job.google ? { google: true } : {}), members: job.members, jobsLeft: job.jobsLeft,
     results: job.results.map((r) => ({ title: r.title, member: r.member, items: r.items.map((i) => ({ n: i.n, title: i.title, text: i.text, links: links(i), ...(job.kind === "lead" && i.rows?.[0] ? { row: i.rows[0].map(({ column, value, basis }) => ({ column, value, basis })) } : {}), ...(i.inList ? { inList: i.inList } : {}), ...(job.kind === "lead" && i.open ? { open: i.open } : {}), ...wanted(i.changes), ...(job.kind === "lead" && i.picture ? { picture: true as const } : file(i)) })), questions: r.items.flatMap((i) => i.questions), dropped: r.dropped ?? [] })),
     asked: job.asked ?? [], asksLeft: job.asksLeft ?? 0, ...(job.alone ? { alone: true } : {}), ...(job.ending ? { ending: job.ending } : {}), reads: (job.reads ?? []).map(({ n, ...r }) => (n ? { ...r, file: pictureFile(n) } : r)), shelf: job.shelf ?? [],
     fix: fix ? { title: fix.title, text: fix.text, links: links(fix), why: fix.why, ...wanted(fix.changes), ...file(fix), ...(fix.rows ? { rows: fix.rows } : {}) } : null, check: (job.check ?? []).map(({ picture, ...c }) => ({ ...c, ...file({ picture }) })), others: job.others ?? [], tools: [], asks: [], web: { open: "", search: false },

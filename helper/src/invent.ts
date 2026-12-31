@@ -48,7 +48,8 @@ export function invent(which: string, brief: Brief, found: string[], trouble = "
     sources: [{ url: `https://example.com/result/${brief.n}`, title: `Example page ${brief.n}`, readAt: new Date().toISOString() }, ...brief.reads.map((r) => ({ url: "", title: r.title, readAt: new Date().toISOString() }))],
     decisions: brief.n === 1 ? ["Only made-up results count."] : [],
     questions: [],
-    // For a list: "nothing after 2" in the request ends it there.
+    // "nothing after 2" in the request ends the job there.
+    ...(brief.ends ? { nothing: Number(/nothing after (\d{1,2})/i.exec(brief.goal)?.[1] ?? 99) < brief.n } : {}),
     ...(!brief.list ? {} : Number(/nothing after (\d{1,2})/i.exec(brief.goal)?.[1] ?? 99) < brief.n ? { nothing: true, rows: [] } : { nothing: false, rows: [{ values: brief.list.columns.map((column, i) => ({ column, value: [`Made-up mill ${brief.n}`, `https://www.mill-${brief.n}.example`, `(555) 010-20${10 + brief.n}`, "Salem"][i] ?? "unknown", basis: i === 3 ? "assumed" : i > 3 ? "unknown" : "checked", source: i > 2 ? null : 0 })) }] }),
     // "keep a note" in the request: one for each result.
     notes: /keep a note/i.test(brief.goal) ? [{ title: `About result ${brief.n}`, text: `Made-up fact ${brief.n} for later work.` }] : [],

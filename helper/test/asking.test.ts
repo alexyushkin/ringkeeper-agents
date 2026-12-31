@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Ai, Brief } from "../src/ai.ts";
-import { answerShape, mayAsk, question } from "../../home/src/shared/question.ts";
+import { answerShape, mayAsk, question, shapeFor } from "../../home/src/shared/question.ts";
 import { World, quickAi, until } from "./kit.ts";
 
 let w: World;
@@ -115,4 +115,19 @@ test("what a real AI would be asked: it may ask only while it can, and the user'
   assert.equal(asked.match(/<\/data>/g)!.length, 2);
   const open = question({ ...lead, results: [{ title: "x", member: "Mia", items: [], questions: ["OPEN-POINT"], dropped: [] }] });
   assert.ok(open.includes("OPEN-POINT") && open.includes("couldn't settle"));
+});
+
+test("what a real AI would be asked: a job of several results can end sooner, and nobody asks to take one out", () => {
+  const b: Brief = {
+    kind: "member", n: 2, goal: "GOAL", member: { name: "Mia", instructions: "HOW", version: 1 }, skills: [], rules: [], lessons: [], feedback: [], title: "T", instructions: "I", items: 5, done: [], decisions: [], questions: [],
+    members: [], jobsLeft: 0, results: [], fix: null, check: [], others: [], asked: [], asksLeft: 0, reads: [], shelf: [], lists: [], list: null, wrong: "", tools: [], asks: [], web: { open: "", search: false },
+  };
+  assert.doesNotMatch(question(b) + JSON.stringify(shapeFor(b).shape), /"nothing"/, "a home from before takes it from no such job");
+  assert.match(question({ ...b, ends: true }), /- "nothing": mostly false\. .*never end a job because it is hard or long/);
+  assert.match(JSON.stringify(shapeFor({ ...b, ends: true }).shape), /"nothing":\{"type":"boolean"\}/);
+  assert.match(question({ ...b, kind: "review", check: [{ n: 1, title: "x", text: "x", points: [], sources: [] } as never] }), /Nobody can take a result out or join two, so never ask for that/);
+  const lead: Brief = { ...b, kind: "lead", n: 1, items: 1, members: [{ name: "Mia", instructions: "x" }], jobsLeft: 5 };
+  assert.match(question(lead), /such as "up to 5", or one for each thing that an earlier job finds, set "items" to the most it can be/);
+  assert.doesNotMatch(question(lead), /give out no job that only checks/);
+  assert.match(question({ ...lead, checked: true }), /A reviewer checks every result by itself, so give out no job that only checks/);
 });

@@ -1683,7 +1683,7 @@ export class Core {
       if (before && before.state !== "back") return { status: "already", message: "This was saved before." };
       if (this.teams.paints(t.gets)) item = { ...item, picture: this.pictureFor(t, n, before, sent) };
       const list = this.teams.filled(t.gets);
-      if (!list) item = { ...item, rows: undefined, nothing: undefined };
+      if (!list) item = { ...item, rows: undefined, ...(this.canEnd(t) ? {} : { nothing: undefined }) };
       const run = this.sql("SELECT * FROM runs WHERE id = ?", t.run_id)[0];
       const rules = this.teams.writing(Number(run.team_id), t.gets);
       if (rules.quotes) item = { ...item, title: straighten(item.title), text: straighten(item.text), points: item.points.map((p) => ({ ...p, text: straighten(p.text) })) };
@@ -2280,6 +2280,12 @@ export class Core {
     if (p.state !== "user" && !said.some((c) => c.verdict === "used")) return "";
     const last = said.findLast((c) => c.verdict === "back");
     return `${last?.by_whom === "code" ? "Your writing rules: " : ""}${last?.notes ?? ""}`;
+  }
+
+  /** The lead says how many results a job makes before anybody knows what an earlier one finds. So a job of several can end
+   * sooner. Without that, a member filled the rest with empty results, which nobody could take out again. */
+  private canEnd(t: Row): boolean {
+    return Number(t.items) > 1 && !this.paints(t);
   }
 
   /** Somebody doesn't think that there is nothing more: the job is as long again as it was. */
@@ -3640,7 +3646,7 @@ export class Core {
       clientId: this.clientOf(run.id), tools: this.teams.jobTools(Number(t.agent_id), t.gets), asks: this.teams.jobTools(Number(t.agent_id), t.gets, "asks"),
       member: { name: String(t.member), instructions: String(t.how), version: Number(t.version) },
       ...this.teams.given(Number(run.team_id), Number(t.agent_id), t.gets),
-      goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), ...(this.paints(t) ? { picture: true as const } : {}), done, left,
+      goal: String(run.request), ...event, title: String(t.title), instructions: String(t.instructions), items: Number(t.items), ...(this.paints(t) ? { picture: true as const } : {}), ...(!lead && !fills && this.canEnd(t) ? { ends: true as const } : {}), ...(lead && reviewed ? { checked: true as const } : {}), done, left,
       decisions: done.flatMap((d) => d.decisions), questions: done.flatMap((d) => d.questions),
       members: lead ? this.members(Number(run.team_id)).map((m) => ({ name: String(m.name), instructions: String(m.instructions), tools: this.teams.looksIn(Number(m.id)), asks: this.teams.tools(Number(m.id), "asks"), ...(m.pictures ? { pictures: true as const } : {}) })) : [],
       ...(lead && this.proposal(run.id) ? { design: this.proposal(run.id)!.list_of === null ? true : "list" as const } : {}),
